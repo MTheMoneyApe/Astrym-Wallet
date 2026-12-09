@@ -12,6 +12,8 @@ import { parseSolToLamports } from '../shared/solToLamports.js';
 import { SppPrivateSend } from './SppPrivateSend.js';
 import { SppAccountPanel } from './SppAccountPanel.js';
 import { recordTxTransport, type TxTransportKind } from '../shared/txTransportHistory.js';
+import { t } from './i18n/locale.js';
+import { useI18n } from './i18n/useI18n.js';
 
 type SendStatus = 'idle' | 'preparing' | 'ready' | 'sending' | 'pending' | 'confirmed' | 'failed' | 'unknown';
 
@@ -29,26 +31,26 @@ export function calculateTransferTotals(amountLamports: string, feeLamports: str
 }
 
 export function validateSolTransferInput(destination: string, amount: string): string | null {
-  if (!destination.trim()) return 'Introduce la dirección destinataria.';
-  if (!isAddress(destination.trim())) return 'La dirección destinataria no es válida.';
+  if (!destination.trim()) return 'Enter the destination address.';
+  if (!isAddress(destination.trim())) return 'That destination address is not valid.';
   try {
     parseSolToLamports(amount);
   } catch {
-    return 'Introduce un importe SOL positivo con hasta 9 decimales.';
+    return 'Enter a positive SOL amount with up to 9 decimal places.';
   }
   return null;
 }
 
 export function validateXlmTransferInput(destination: string, amount: string, sourceAddress?: string): string | null {
   const destTrim = destination.trim();
-  if (!destTrim) return 'Introduce la dirección destinataria de Stellar.';
-  if (!StrKey.isValidEd25519PublicKey(destTrim)) return 'La dirección Stellar no es válida (debe ser un StrKey G... de 56 caracteres).';
-  if (sourceAddress && destTrim === sourceAddress) return 'La dirección destinataria no puede ser la misma que la cuenta de origen.';
+  if (!destTrim) return 'Enter the Stellar destination address.';
+  if (!StrKey.isValidEd25519PublicKey(destTrim)) return 'That Stellar address is not valid (it must be a 56-character G... StrKey).';
+  if (sourceAddress && destTrim === sourceAddress) return 'The destination cannot be the same as the source account.';
   const amtTrim = amount.trim();
-  if (!amtTrim) return 'Introduce un importe en XLM.';
-  if (!/^\d+(\.\d{1,7})?$/.test(amtTrim)) return 'Introduce un importe XLM positivo con hasta 7 decimales.';
+  if (!amtTrim) return 'Enter an XLM amount.';
+  if (!/^\d+(\.\d{1,7})?$/.test(amtTrim)) return 'Enter a positive XLM amount with up to 7 decimal places.';
   const num = Number(amtTrim);
-  if (isNaN(num) || num <= 0) return 'El importe debe ser mayor que cero.';
+  if (isNaN(num) || num <= 0) return 'The amount must be greater than zero.';
   return null;
 }
 
@@ -57,7 +59,7 @@ export function validateStellarMemo(memo: string): string | null {
   const trimmed = memo.trim();
   if (!trimmed) return null;
   const byteLength = new TextEncoder().encode(trimmed).length;
-  if (byteLength > 28) return `El memo no puede superar los 28 bytes (actual: ${byteLength} bytes).`;
+  if (byteLength > 28) return t('Memo cannot exceed 28 bytes (current: {bytes} bytes).', { bytes: byteLength });
   return null;
 }
 
@@ -84,7 +86,7 @@ export function resolveStellarSendFailure(error: unknown): {
     return {
       clearStellarReview: true,
       status: 'idle',
-      errorMessage: 'La comisión de red cambió. Vuelve a revisar la operación.',
+      errorMessage: 'The network fee changed. Review the operation again.',
     };
   }
   return {
@@ -92,7 +94,7 @@ export function resolveStellarSendFailure(error: unknown): {
     status: 'unknown',
     errorMessage:
       (e && typeof e.message === 'string' && e.message) ||
-      'Se perdió la conexión con Stellar Horizon. Comprueba la red antes de volver a enviar.',
+      'The connection to Stellar Horizon was lost. Check the network before sending again.',
   };
 }
 
@@ -128,6 +130,7 @@ export function Send({
     transport: TxTransportKind;
   }) => void;
 }) {
+  useI18n();
   const safeAccountAddress = typeof accountAddress === 'string' ? accountAddress : '';
   const isStellar = safeAccountAddress.startsWith('G') && safeAccountAddress.length === 56;
   const privateMode = paymentMode === 'private' && privatePaymentsEnabled && isStellar;
@@ -200,7 +203,7 @@ export function Send({
       }).catch((err: unknown) => {
         if (balanceRequestId.current !== requestId) return;
         setBalanceXlm(null);
-        setBalanceError(err instanceof Error ? err.message : 'No se pudo consultar el saldo de XLM.');
+        setBalanceError(err instanceof Error ? err.message : 'Could not load the XLM balance.');
       }).finally(() => {
         if (balanceRequestId.current === requestId) setBalanceLoading(false);
       });
@@ -211,7 +214,7 @@ export function Send({
       }).catch((err: unknown) => {
         if (balanceRequestId.current !== requestId) return;
         setBalanceLamports(null);
-        setBalanceError(err instanceof Error ? err.message : 'No se pudo consultar el saldo.');
+        setBalanceError(err instanceof Error ? err.message : 'Could not load the balance.');
       }).finally(() => {
         if (balanceRequestId.current === requestId) setBalanceLoading(false);
       });
@@ -243,13 +246,13 @@ export function Send({
         }).then((response) => {
           if (estimateRequestId.current !== requestId) return;
           if (response.sourceAddress !== accountAddress || response.destinationAddress !== destination.trim()) {
-            throw new Error('La cuenta o el destinatario cambiaron. Vuelve a revisar la operación.');
+            throw new Error('The account or destination changed. Review the operation again.');
           }
           setStellarEstimate(response);
           setBalanceXlm(response.balanceXlm);
         }).catch((err: unknown) => {
           if (estimateRequestId.current !== requestId) return;
-          setEstimateError(err instanceof Error ? err.message : 'Comisión no disponible.');
+          setEstimateError(err instanceof Error ? err.message : 'Fee unavailable.');
         }).finally(() => {
           if (estimateRequestId.current === requestId) setEstimating(false);
         });
@@ -261,13 +264,13 @@ export function Send({
         }).then((response) => {
           if (estimateRequestId.current !== requestId) return;
           if (response.sourceAddress !== accountAddress || response.destinationAddress !== destination.trim()) {
-            throw new Error('La cuenta o el destinatario cambiaron. Vuelve a revisar la operación.');
+            throw new Error('The account or destination changed. Review the operation again.');
           }
           setEstimate(response);
           setBalanceLamports(response.balanceLamports);
         }).catch((err: unknown) => {
           if (estimateRequestId.current !== requestId) return;
-          setEstimateError(err instanceof Error ? err.message : 'Comisión no disponible.');
+          setEstimateError(err instanceof Error ? err.message : 'Fee unavailable.');
         }).finally(() => {
           if (estimateRequestId.current === requestId) setEstimating(false);
         });
@@ -298,12 +301,12 @@ export function Send({
           amountXlm: amountSol.trim(),
           memo: memo.trim() || undefined,
         });
-        if (res.sourceAddress !== accountAddress) throw new Error('La cuenta de origen cambió.');
+        if (res.sourceAddress !== accountAddress) throw new Error('The source account changed.');
         setStellarReview(res);
         setBalanceXlm(res.balanceXlm);
         setStatus('ready');
       } catch (e: any) {
-        setError(e.message || 'No se pudo preparar la transferencia de Stellar.');
+        setError(e.message || 'Could not prepare the Stellar transfer.');
         setStatus('idle');
       } finally {
         operationGate.current!.release();
@@ -323,14 +326,14 @@ export function Send({
         destination: destination.trim(),
         lamports
       });
-      if (res.sourceAddress !== accountAddress) throw new Error('La cuenta de origen cambió. Vuelve a abrir el envío.');
+      if (res.sourceAddress !== accountAddress) throw new Error('The source account changed. Open send again.');
       const finalTotals = calculateTransferTotals(res.lamports, res.feeLamports, res.balanceLamports);
-      if (!finalTotals.sufficient) throw new Error('Saldo insuficiente para cubrir el importe y la comisión estimada.');
+      if (!finalTotals.sufficient) throw new Error('Insufficient balance for the amount and the estimated fee.');
       setReview(res);
       setBalanceLamports(res.balanceLamports);
       setStatus('ready');
     } catch (e: any) {
-      setError(e.message || 'No se pudo preparar la transferencia.');
+      setError(e.message || 'Could not prepare the transfer.');
       setStatus('idle');
     } finally {
       operationGate.current!.release();
@@ -364,8 +367,8 @@ export function Send({
         setStatus('pending');
         const confirmation = await sendIpcMessage('CONFIRM_STELLAR_TRANSFER', { txHash: res.txHash });
         setStatus(confirmation.status === 'CONFIRMED' ? 'confirmed' : confirmation.status === 'FAILED' ? 'failed' : 'unknown');
-        if (confirmation.status === 'FAILED') setError('La red Stellar rechazó la transacción.');
-        if (confirmation.status === 'UNKNOWN') setError('No se pudo determinar el resultado inmediato. Comprueba el estado en Stellar Testnet.');
+        if (confirmation.status === 'FAILED') setError('The Stellar network rejected the transaction.');
+        if (confirmation.status === 'UNKNOWN') setError('Could not determine the immediate result. Check the status on Stellar Testnet.');
       } catch (e: unknown) {
         const failure = resolveStellarSendFailure(e);
         if (failure.clearStellarReview) {
@@ -393,11 +396,11 @@ export function Send({
       setStatus('pending');
       const confirmation = await sendIpcMessage('CONFIRM_TRANSFER', { signature: res.signature });
       setStatus(confirmation.status === 'CONFIRMED' ? 'confirmed' : confirmation.status === 'FAILED' ? 'failed' : 'unknown');
-      if (confirmation.status === 'FAILED') setError('La red rechazó la transacción.');
-      if (confirmation.status === 'UNKNOWN') setError('No se pudo determinar el resultado. Comprueba la firma en la red antes de volver a enviar.');
+      if (confirmation.status === 'FAILED') setError('The network rejected the transaction.');
+      if (confirmation.status === 'UNKNOWN') setError('Could not determine the result. Check the signature on the network before sending again.');
     } catch (e: any) {
       setStatus('unknown');
-      setError(e.message || 'Se perdió la conexión antes de confirmar el resultado. Comprueba la red antes de volver a enviar.');
+      setError(e.message || 'The connection dropped before the result was confirmed. Check the network before sending again.');
     } finally {
       setIsSubmitting(false);
       operationGate.current!.release();
@@ -411,7 +414,7 @@ export function Send({
       // Leave 1.0 XLM minimum reserve + 0.00001 fee
       const max = Math.max(0, bal - 1.00001);
       if (max <= 0) {
-        setError('El saldo disponible no cubre la reserva mínima de Stellar (1 XLM) y la comisión de red.');
+        setError('The available balance does not cover the Stellar minimum reserve (1 XLM) and the network fee.');
         return;
       }
       setError(null);
@@ -424,7 +427,7 @@ export function Send({
     if (!totals || !isEstimateCurrent) return;
     const maxLamports = totals.balance - totals.fee;
     if (maxLamports <= 0n) {
-      setError('El saldo disponible no cubre la comisión de red.');
+      setError('The available balance does not cover the network fee.');
       return;
     }
     setError(null);
@@ -433,35 +436,35 @@ export function Send({
 
   const statusText: Record<SendStatus, string> = {
     idle: '',
-    preparing: 'Preparando transferencia…',
-    ready: 'Revisión lista',
-    sending: isStellar ? 'Enviando a Stellar Horizon…' : 'Enviando al RPC…',
-    pending: 'Pendiente de confirmación de la red…',
-    confirmed: isStellar ? 'Transacción confirmada en Stellar Testnet' : 'Transacción confirmada',
-    failed: 'Transacción fallida',
-    unknown: 'Estado desconocido',
+    preparing: t('Preparing transfer…'),
+    ready: t('Review ready'),
+    sending: isStellar ? t('Sending to Stellar Horizon…') : t('Sending to the RPC…'),
+    pending: t('Waiting for network confirmation…'),
+    confirmed: isStellar ? t('Transaction confirmed on Stellar Testnet') : t('Transaction confirmed'),
+    failed: t('Transaction failed'),
+    unknown: t('Unknown status'),
   };
 
   if (status === 'confirmed' || status === 'failed' || status === 'unknown' || status === 'sending' || status === 'pending') {
     return (
       <div className="view-container" style={{ overflowY: 'auto' }}>
         <div className="header">
-          <button onClick={onBack} className="btn-icon" disabled={isSubmitting}>&larr; Volver</button>
-          <h2>Enviar</h2>
+          <button onClick={onBack} className="btn-icon" disabled={isSubmitting}>&larr; {t('Back')}</button>
+          <h2>{t('Send')}</h2>
           <span style={{ width: 52 }} />
         </div>
         <section className="card" aria-live="polite">
           <h3 style={{ marginTop: 0 }}>{statusText[status]}</h3>
           <p className="text-secondary" style={{ fontSize: '0.88rem' }}>
-            {status === 'confirmed' && (isStellar ? 'Stellar Testnet confirmó esta transferencia.' : 'La red confirmó esta transferencia.')}
-            {status === 'failed' && (isStellar ? 'Stellar Horizon informó que la transferencia falló.' : 'La red informó que la transferencia falló.')}
-            {status === 'unknown' && 'No reenvíes todavía: el resultado puede tardar en conocerse.'}
-            {status === 'sending' && (isStellar ? 'La solicitud se está firmando y transmitiendo a Stellar Testnet.' : 'La solicitud se está enviando mediante el servicio de transacciones del wallet.')}
-            {status === 'pending' && 'Transacción enviada. Esperando confirmación del ledger de Stellar Testnet…'}
+            {status === 'confirmed' && (isStellar ? t('Stellar Testnet confirmed this transfer.') : t('The network confirmed this transfer.'))}
+            {status === 'failed' && (isStellar ? t('Stellar Horizon reported that the transfer failed.') : t('The network reported that the transfer failed.'))}
+            {status === 'unknown' && t('Do not send again yet: the result may still be unknown.')}
+            {status === 'sending' && (isStellar ? t('The request is being signed and submitted to Stellar Testnet.') : t('The request is being sent through the wallet transaction service.'))}
+            {status === 'pending' && t('Transaction submitted. Waiting for Stellar Testnet ledger confirmation…')}
           </p>
           {signature && (
             <div style={{ marginTop: 10 }}>
-              <span className="text-secondary" style={{ fontSize: '0.72rem' }}>{isStellar ? 'Hash de transacción' : 'Firma de transacción'}:</span>
+              <span className="text-secondary" style={{ fontSize: '0.72rem' }}>{isStellar ? t('Transaction hash') : t('Transaction signature')}:</span>
               <p className="tx-hash" style={{ fontSize: '0.74rem', margin: '4px 0 8px' }}>{signature}</p>
               {isStellar && (
                 <a
@@ -471,14 +474,14 @@ export function Send({
                   className="btn-outline"
                   style={{ display: 'inline-block', textAlign: 'center', width: '100%', padding: '6px 10px', fontSize: '0.78rem', textDecoration: 'none', color: 'var(--accent-color)' }}
                 >
-                  Ver en Stellar Expert Testnet &rarr;
+                  {t('View on Stellar Expert Testnet')}
                 </a>
               )}
             </div>
           )}
-          {error && <p role="alert" className="error-text" style={{ marginTop: 10 }}>{error}</p>}
+          {error && <p role="alert" className="error-text" style={{ marginTop: 10 }}>{t(error)}</p>}
           {(status === 'confirmed' || status === 'failed' || status === 'unknown') && (
-            <button onClick={onComplete} className="btn-primary" style={{ width: '100%', marginTop: 12 }}>Listo</button>
+            <button onClick={onComplete} className="btn-primary" style={{ width: '100%', marginTop: 12 }}>{t('Done')}</button>
           )}
         </section>
       </div>
@@ -490,27 +493,27 @@ export function Send({
     return (
       <div className="view-container" style={{ overflowY: 'auto' }}>
         <div className="header">
-          <button onClick={() => { setStellarReview(null); setStatus('idle'); }} className="btn-icon" disabled={isSubmitting}>&larr; Volver</button>
-          <h2>Revisar envío XLM</h2>
+          <button onClick={() => { setStellarReview(null); setStatus('idle'); }} className="btn-icon" disabled={isSubmitting}>&larr; {t('Back')}</button>
+          <h2>{t('Review XLM send')}</h2>
           <span style={{ width: 52 }} />
         </div>
-        {error && <p role="alert" className="error-text">{error}</p>}
+        {error && <p role="alert" className="error-text">{t(error)}</p>}
         <section className="card" style={{ display: 'grid', gap: 12 }}>
-          <div><span className="text-secondary">Red</span><div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-color)' }}>Stellar Testnet</div></div>
-          <div><span className="text-secondary">Operación</span><div style={{ fontSize: '0.82rem' }}>{stellarReview.operationType === 'createAccount' ? 'Crear y fondear cuenta (destino nuevo)' : 'Pago nativo XLM'}</div></div>
-          <div><span className="text-secondary">Desde</span><div className="address-wrap" style={{ fontSize: '0.76rem' }}>{stellarReview.sourceAddress}</div></div>
-          <div><span className="text-secondary">Destinatario</span><div className="address-wrap" style={{ fontSize: '0.76rem' }}>{stellarReview.destinationAddress}</div></div>
+          <div><span className="text-secondary">{t('Network')}</span><div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-color)' }}>{t('Stellar Testnet')}</div></div>
+          <div><span className="text-secondary">{t('Operation')}</span><div style={{ fontSize: '0.82rem' }}>{stellarReview.operationType === 'createAccount' ? t('Create and fund account (new destination)') : t('Native XLM payment')}</div></div>
+          <div><span className="text-secondary">{t('From')}</span><div className="address-wrap" style={{ fontSize: '0.76rem' }}>{stellarReview.sourceAddress}</div></div>
+          <div><span className="text-secondary">{t('To')}</span><div className="address-wrap" style={{ fontSize: '0.76rem' }}>{stellarReview.destinationAddress}</div></div>
           {stellarReview.memo && (
-            <div><span className="text-secondary">Memo</span><div style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{stellarReview.memo}</div></div>
+            <div><span className="text-secondary">{t('Memo')}</span><div style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{stellarReview.memo}</div></div>
           )}
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Importe</span><strong>{stellarReview.amountXlm} XLM</strong></div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Comisión de red (XLM)</span><strong>{stellarReview.feeXlm} XLM</strong></div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 10, borderTop: '1px solid var(--border-dark)' }}><strong>Total estimado</strong><strong>{totalXlm} XLM</strong></div>
-          <p className="text-secondary" style={{ margin: 0, fontSize: '0.74rem' }}>La transacción se firmará de forma segura con tu clave privada Stellar Testnet antes de enviarla a Horizon.</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Amount')}</span><strong>{stellarReview.amountXlm} XLM</strong></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Network fee (XLM)')}</span><strong>{stellarReview.feeXlm} XLM</strong></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 10, borderTop: '1px solid var(--border-dark)' }}><strong>{t('Estimated total')}</strong><strong>{totalXlm} XLM</strong></div>
+          <p className="text-secondary" style={{ margin: 0, fontSize: '0.74rem' }}>{t('The transaction will be signed securely with your Stellar Testnet secret key before it is sent to Horizon.')}</p>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => { setStellarReview(null); setStatus('idle'); }} disabled={isSubmitting} className="btn-secondary" style={{ flex: 1 }}>Cancelar</button>
+            <button onClick={() => { setStellarReview(null); setStatus('idle'); }} disabled={isSubmitting} className="btn-secondary" style={{ flex: 1 }}>{t('Cancel')}</button>
             <button onClick={handleSend} disabled={isSubmitting} className="btn-primary" style={{ flex: 1 }}>
-              {isSubmitting ? 'Enviando…' : 'Confirmar envío'}
+              {isSubmitting ? t('Sending…') : t('Confirm send')}
             </button>
           </div>
         </section>
@@ -523,23 +526,23 @@ export function Send({
     return (
       <div className="view-container" style={{ overflowY: 'auto' }}>
         <div className="header">
-          <button onClick={() => { setReview(null); setStatus('idle'); }} className="btn-icon" disabled={isSubmitting}>&larr; Volver</button>
-          <h2>Revisar envío</h2>
+          <button onClick={() => { setReview(null); setStatus('idle'); }} className="btn-icon" disabled={isSubmitting}>&larr; {t('Back')}</button>
+          <h2>{t('Review send')}</h2>
           <span style={{ width: 52 }} />
         </div>
-        {error && <p role="alert" className="error-text">{error}</p>}
+        {error && <p role="alert" className="error-text">{t(error)}</p>}
         <section className="card" style={{ display: 'grid', gap: 12 }}>
-          <div><span className="text-secondary">Desde</span><div className="address-wrap" style={{ fontSize: '0.78rem' }}>{review.sourceAddress}</div></div>
-          <div><span className="text-secondary">Destinatario</span><div className="address-wrap" style={{ fontSize: '0.78rem' }}>{review.destinationAddress}</div></div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Importe</span><strong>{formatLamportsAsSol(BigInt(review.lamports))} SOL</strong></div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Comisión estimada (SOL)</span><strong>{formatLamportsAsSol(BigInt(review.feeLamports))} SOL</strong></div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 10, borderTop: '1px solid var(--border-dark)' }}><strong>Total estimado</strong><strong>{formatLamportsAsSol(reviewTotals.total)} SOL</strong></div>
-          <p className="text-secondary" style={{ margin: 0, fontSize: '0.76rem' }}>La comisión puede cambiar antes de que la red procese la transacción. El saldo se vuelve a validar antes de firmar.</p>
-          {!reviewTotals.sufficient && <p role="alert" className="error-text">Saldo insuficiente para el importe y la comisión.</p>}
+          <div><span className="text-secondary">{t('From')}</span><div className="address-wrap" style={{ fontSize: '0.78rem' }}>{review.sourceAddress}</div></div>
+          <div><span className="text-secondary">{t('To')}</span><div className="address-wrap" style={{ fontSize: '0.78rem' }}>{review.destinationAddress}</div></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Amount')}</span><strong>{formatLamportsAsSol(BigInt(review.lamports))} SOL</strong></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Estimated fee (SOL)')}</span><strong>{formatLamportsAsSol(BigInt(review.feeLamports))} SOL</strong></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 10, borderTop: '1px solid var(--border-dark)' }}><strong>{t('Estimated total')}</strong><strong>{formatLamportsAsSol(reviewTotals.total)} SOL</strong></div>
+          <p className="text-secondary" style={{ margin: 0, fontSize: '0.76rem' }}>{t('The fee can change before the network processes the transaction. The balance is checked again before signing.')}</p>
+          {!reviewTotals.sufficient && <p role="alert" className="error-text">{t('Insufficient balance for the amount and the fee.')}</p>}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => { setReview(null); setStatus('idle'); }} disabled={isSubmitting} className="btn-secondary" style={{ flex: 1 }}>Cancelar</button>
+            <button onClick={() => { setReview(null); setStatus('idle'); }} disabled={isSubmitting} className="btn-secondary" style={{ flex: 1 }}>{t('Cancel')}</button>
             <button onClick={handleSend} disabled={isSubmitting || !reviewTotals.sufficient} className="btn-primary" style={{ flex: 1 }}>
-              {isSubmitting ? 'Enviando…' : 'Confirmar envío'}
+              {isSubmitting ? t('Sending…') : t('Confirm send')}
             </button>
           </div>
         </section>
@@ -554,20 +557,20 @@ export function Send({
   return (
     <div className="view-container" style={{ overflowY: 'auto' }}>
       <div className="header">
-        <button onClick={onBack} className="btn-icon" disabled={status === 'preparing'}>&larr; Volver</button>
-        <h2>Enviar {isStellar ? 'XLM' : 'SOL'}</h2>
+        <button onClick={onBack} className="btn-icon" disabled={status === 'preparing'}>&larr; {t('Back')}</button>
+        <h2>{t('Send {asset}', { asset: isStellar ? 'XLM' : 'SOL' })}</h2>
         <span style={{ width: 52 }} />
       </div>
 
       <div style={{ display: 'grid', gap: 12, overflowY: 'auto', minHeight: 0 }}>
         <section className="card" style={{ padding: 14, display: 'grid', gap: 12 }}>
           <label style={{ display: 'grid', gap: 6, fontSize: '0.85rem' }}>
-            Activo
-            <div className="input-field" aria-label="Activo seleccionado">
+            {t('Asset')}
+            <div className="input-field" aria-label={t('Selected asset')}>
               {isStellar ? (
-                <>XLM <span className="text-secondary" style={{ float: 'right' }}>Stellar Testnet</span></>
+                <>XLM <span className="text-secondary" style={{ float: 'right' }}>{t('Stellar Testnet')}</span></>
               ) : (
-                <>SOL <span className="text-secondary" style={{ float: 'right' }}>SPL no disponible</span></>
+                <>SOL <span className="text-secondary" style={{ float: 'right' }}>{t('SPL is not available')}</span></>
               )}
             </div>
           </label>
@@ -575,7 +578,7 @@ export function Send({
             <div
               style={{ display: 'flex', gap: 8 }}
               role="group"
-              aria-label="Tipo de transferencia"
+              aria-label={t('Transfer type')}
               data-testid="send-payment-mode"
             >
               <button
@@ -585,7 +588,7 @@ export function Send({
                 data-testid="send-mode-standard"
                 onClick={() => onPaymentModeChange?.('clear')}
               >
-                Estándar (Horizon)
+                {t('Standard (Horizon)')}
               </button>
               <button
                 type="button"
@@ -594,7 +597,7 @@ export function Send({
                 data-testid="send-mode-private"
                 onClick={() => onPaymentModeChange?.('private')}
               >
-                Privada (SPP)
+                {t('Private (SPP)')}
               </button>
             </div>
           ) : null}
@@ -618,13 +621,13 @@ export function Send({
           ) : null}
           {!privateMode ? (
           <label style={{ display: 'grid', gap: 6, fontSize: '0.85rem' }}>
-            Destinatario
+            {t('To')}
             <input
               type="text"
               autoComplete="off"
               spellCheck={false}
               inputMode="text"
-              placeholder={isStellar ? 'Dirección Stellar (G...)' : 'Dirección Solana'}
+              placeholder={isStellar ? t('Stellar address (G...)') : t('Solana address')}
               value={destination}
               aria-invalid={Boolean(destination) && Boolean(currentInputError)}
               onChange={(event) => { setDestination(event.target.value); setError(null); }}
@@ -636,7 +639,7 @@ export function Send({
           ) : null}
           {!privateMode ? (
           <label style={{ display: 'grid', gap: 6, fontSize: '0.85rem' }}>
-            Importe ({isStellar ? 'XLM' : 'SOL'})
+            {t('Amount ({asset})', { asset: isStellar ? 'XLM' : 'SOL' })}
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 type="text"
@@ -657,20 +660,20 @@ export function Send({
                 className="btn-secondary"
                 style={{ padding: '8px 10px' }}
               >
-                Máximo
+                {t('Max')}
               </button>
             </div>
           </label>
           ) : null}
           {!privateMode && isStellar ? (
             <label style={{ display: 'grid', gap: 6, fontSize: '0.85rem' }}>
-              Memo (opcional, máx 28 car.)
+              {t('Memo (optional, max 28 bytes)')}
               <input
                 type="text"
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={28}
-                placeholder="Texto opcional"
+                placeholder={t('Optional text')}
                 value={memo}
                 onChange={(event) => setMemo(event.target.value)}
                 disabled={status === 'preparing'}
@@ -680,53 +683,53 @@ export function Send({
             </label>
           ) : null}
           <div style={{ minHeight: 18, display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: '0.76rem' }}>
-            <span className="text-secondary">Saldo disponible</span>
+            <span className="text-secondary">{t('Available balance')}</span>
             <span>
               {balanceLoading
-                ? 'Consultando…'
+                ? t('Checking balance…')
                 : isStellar
-                  ? balanceXlm === null ? 'No disponible' : `${balanceXlm} XLM`
-                  : balanceLamports === null ? 'No disponible' : `${formatLamportsAsSol(BigInt(balanceLamports))} SOL`}
+                  ? balanceXlm === null ? t('Unavailable') : `${balanceXlm} XLM`
+                  : balanceLamports === null ? t('Unavailable') : `${formatLamportsAsSol(BigInt(balanceLamports))} SOL`}
             </span>
           </div>
-          {balanceError && <p role="alert" className="error-text" style={{ margin: 0, fontSize: '0.8rem' }}>No se pudo verificar el saldo: {balanceError}</p>}
+          {balanceError && <p role="alert" className="error-text" style={{ margin: 0, fontSize: '0.8rem' }}>{t('Could not verify the balance: {error}', { error: balanceError })}</p>}
         </section>
 
-        {!privateMode && error ? <p role="alert" className="error-text" style={{ margin: 0 }}>{error}</p> : null}
+        {!privateMode && error ? <p role="alert" className="error-text" style={{ margin: 0 }}>{t(error)}</p> : null}
         {!privateMode && currentInputError && (destination || amountSol) ? (
-          <p role="alert" className="error-text" style={{ margin: 0, fontSize: '0.8rem' }}>{currentInputError}</p>
+          <p role="alert" className="error-text" style={{ margin: 0, fontSize: '0.8rem' }}>{t(currentInputError)}</p>
         ) : null}
 
         {!privateMode ? (
         <section className="card" aria-live="polite" style={{ padding: 14, display: 'grid', gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: '0.94rem' }}>Resumen estimado</h3>
+          <h3 style={{ margin: 0, fontSize: '0.94rem' }}>{t('Estimated summary')}</h3>
           {estimating ? (
-            <p className="text-secondary" style={{ margin: 0 }}>Calculando importe y comisión…</p>
+            <p className="text-secondary" style={{ margin: 0 }}>{t('Calculating amount and fee…')}</p>
           ) : isStellar && stellarEstimate ? (
             <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Importe</span><span>{stellarEstimate.amountXlm} XLM</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Comisión de red</span><span>{stellarEstimate.feeXlm} XLM</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Amount')}</span><span>{stellarEstimate.amountXlm} XLM</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Network fee')}</span><span>{stellarEstimate.feeXlm} XLM</span></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <span>Tipo de operación</span>
+                <span>{t('Operation type')}</span>
                 <span style={{ color: 'var(--accent-color)' }}>
-                  {stellarEstimate.destinationExists ? 'Pago existente' : 'Crear cuenta (nueva)'}
+                  {stellarEstimate.destinationExists ? t('Existing payment') : t('Create account (new)')}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border-dark)', fontWeight: 700 }}>
-                <span>Total estimado</span>
+                <span>{t('Estimated total')}</span>
                 <span>{(Number(stellarEstimate.amountXlm) + Number(stellarEstimate.feeXlm)).toFixed(7)} XLM</span>
               </div>
-              <p className="text-secondary" style={{ margin: 0, fontSize: '0.72rem' }}>Reserva mínima de cuenta: 1 XLM. Operación en Stellar Testnet.</p>
+              <p className="text-secondary" style={{ margin: 0, fontSize: '0.72rem' }}>{t('Minimum account reserve: 1 XLM. This operation is on Stellar Testnet.')}</p>
             </>
           ) : !isStellar && totals ? (
             <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Importe</span><span>{formatLamportsAsSol(totals.amount)} SOL</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>Comisión de red (SOL)</span><span>{formatLamportsAsSol(totals.fee)} SOL</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border-dark)', fontWeight: 700 }}><span>Total estimado</span><span>{formatLamportsAsSol(totals.total)} SOL</span></div>
-              {!totals.sufficient && <p role="alert" className="error-text" style={{ margin: 0 }}>Saldo insuficiente para cubrir el importe y la comisión.</p>}
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Amount')}</span><span>{formatLamportsAsSol(totals.amount)} SOL</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{t('Network fee (SOL)')}</span><span>{formatLamportsAsSol(totals.fee)} SOL</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border-dark)', fontWeight: 700 }}><span>{t('Estimated total')}</span><span>{formatLamportsAsSol(totals.total)} SOL</span></div>
+              {!totals.sufficient && <p role="alert" className="error-text" style={{ margin: 0 }}>{t('Insufficient balance for the amount and the estimated fee.')}</p>}
             </>
           ) : (
-            <p className="text-secondary" style={{ margin: 0 }}>{estimateError || (currentInputError ? 'Introduce un destinatario y un importe válidos.' : 'Comisión no disponible hasta completar los datos.')}</p>
+            <p className="text-secondary" style={{ margin: 0 }}>{estimateError ? t(estimateError) : (currentInputError ? t('Enter a valid destination and amount.') : t('The fee is unavailable until the details are complete.'))}</p>
           )}
         </section>
         ) : null}
@@ -741,9 +744,9 @@ export function Send({
               className="btn-primary"
               style={{ width: '100%' }}
             >
-              {status === 'preparing' ? 'Preparando…' : 'Revisar envío'}
+              {status === 'preparing' ? t('Preparing…') : t('Review send')}
             </button>
-            {estimateError && <p role="alert" className="error-text" style={{ margin: 0, fontSize: '0.76rem' }}>No se puede enviar sin una comisión fiable: {estimateError}</p>}
+            {estimateError && <p role="alert" className="error-text" style={{ margin: 0, fontSize: '0.76rem' }}>{t('Cannot send without a reliable fee: {error}', { error: t(estimateError) })}</p>}
           </>
         ) : null}
       </div>

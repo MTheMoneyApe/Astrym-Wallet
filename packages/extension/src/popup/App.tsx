@@ -4,6 +4,8 @@ import { Onboarding } from './Onboarding.js';
 import { Unlock } from './Unlock.js';
 import { Dashboard } from './Dashboard.js';
 import { OpenAndroidWebappBar } from './OpenAndroidWebappBar.js';
+import { t } from './i18n/locale.js';
+import { useI18n } from './i18n/useI18n.js';
 // Founder Decision A: ApproveConnect and ApproveSign removed from active startup flow.
 // Legacy component sources preserved in ./ApproveConnect.tsx and ./ApproveSign.tsx.
 
@@ -30,7 +32,7 @@ export class PopupErrorBoundary extends Component<
     const message =
       error instanceof Error && error.message
         ? error.message
-        : 'Error inesperado al mostrar esta pantalla.';
+        : 'Something unexpected happened while showing this screen.';
     return { hasError: true, errorMessage: message };
   }
 
@@ -46,32 +48,39 @@ export class PopupErrorBoundary extends Component<
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="view-container" role="alert" data-testid="popup-error-boundary">
-          <div className="card" style={{ display: 'grid', gap: 12, marginTop: 12 }}>
-            <h2 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--error-color)' }}>
-              Ocurrió un error inesperado
-            </h2>
-            <p
-              className="text-secondary"
-              style={{ margin: 0, fontSize: '0.82rem', lineHeight: 1.45, overflowWrap: 'anywhere' }}
-              data-testid="popup-error-message"
-            >
-              {this.state.errorMessage}
-            </p>
-            <button
-              type="button"
-              className="btn-primary"
-              data-testid="popup-error-reset"
-              onClick={this.handleReset}
-            >
-              Volver al inicio
-            </button>
-          </div>
-        </div>
+        <PopupErrorFallback message={this.state.errorMessage} onReset={this.handleReset} />
       );
     }
     return this.props.children;
   }
+}
+
+function PopupErrorFallback({ message, onReset }: { message: string; onReset: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="view-container" role="alert" data-testid="popup-error-boundary">
+      <div className="card" style={{ display: 'grid', gap: 12, marginTop: 12 }}>
+        <h2 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--error-color)' }}>
+          {t('Something unexpected happened')}
+        </h2>
+        <p
+          className="text-secondary"
+          style={{ margin: 0, fontSize: '0.82rem', lineHeight: 1.45, overflowWrap: 'anywhere' }}
+          data-testid="popup-error-message"
+        >
+          {t(message)}
+        </p>
+        <button
+          type="button"
+          className="btn-primary"
+          data-testid="popup-error-reset"
+          onClick={onReset}
+        >
+          {t('Back to start')}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export type ThemePalette = {
@@ -123,6 +132,7 @@ export const THEME_PRESETS: Record<string, ThemePalette> = {
 };
 
 export function App() {
+  const { t } = useI18n();
   const [appState, setAppState] = useState<AppState>('LOADING');
   const [error, setError] = useState<string | null>(null);
   const [boundaryKey, setBoundaryKey] = useState(0);
@@ -210,10 +220,10 @@ export function App() {
   };
 
   const screen = error ? (
-    <div style={{ padding: 20, color: 'red' }}>
-      <h2>Error</h2>
-      <p>{error}</p>
-      <button onClick={() => { setError(null); checkWalletState(); }}>Retry</button>
+    <div className="view-container" role="alert">
+      <h2>{t('Error')}</h2>
+      <p>{t(error)}</p>
+      <button type="button" className="btn-primary" onClick={() => { setError(null); checkWalletState(); }}>{t('Retry')}</button>
     </div>
   ) : (
     renderWalletScreen(appState, checkWalletState)
@@ -244,7 +254,7 @@ export function App() {
 function renderWalletScreen(appState: AppState, checkWalletState: () => Promise<void>) {
   switch (appState) {
     case 'LOADING':
-      return <div className="center-content">Loading Astrym...</div>;
+      return <div className="center-content">{t('Loading Astrym...')}</div>;
     case 'ONBOARDING':
       return <Onboarding onComplete={checkWalletState} />;
     case 'LOCKED':

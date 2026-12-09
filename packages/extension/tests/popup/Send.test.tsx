@@ -23,22 +23,22 @@ describe('Send SOL screen', () => {
       onComplete: vi.fn(),
     }));
 
-    expect(markup).toContain('Enviar');
-    expect(markup).toContain('Destinatario');
-    expect(markup).toContain('Importe (SOL)');
-    expect(markup).toContain('Máximo');
-    expect(markup).toContain('Saldo disponible');
-    expect(markup).toContain('Resumen estimado');
-    expect(markup).toContain('SPL no disponible');
-    expect(markup).toContain('Consultando…');
+    expect(markup).toContain('Send SOL');
+    expect(markup).toContain('To');
+    expect(markup).toContain('Amount (SOL)');
+    expect(markup).toContain('Max');
+    expect(markup).toContain('Available balance');
+    expect(markup).toContain('Estimated summary');
+    expect(markup).toContain('SPL is not available');
+    expect(markup).toContain('Checking balance…');
   });
 
   it('validates recipient and exact SOL amount input', () => {
     expect(validateSolTransferInput(DESTINATION, '0.125')).toBeNull();
-    expect(validateSolTransferInput('', '1')).toContain('destinataria');
-    expect(validateSolTransferInput('not-an-address', '1')).toContain('no es válida');
-    expect(validateSolTransferInput(DESTINATION, '1e-3')).toContain('importe SOL');
-    expect(validateSolTransferInput(DESTINATION, '0')).toContain('importe SOL');
+    expect(validateSolTransferInput('', '1')).toContain('destination address');
+    expect(validateSolTransferInput('not-an-address', '1')).toContain('not valid');
+    expect(validateSolTransferInput(DESTINATION, '1e-3')).toContain('SOL amount');
+    expect(validateSolTransferInput(DESTINATION, '0')).toContain('SOL amount');
   });
 
   it('formats lamports exactly without floating point conversion', () => {

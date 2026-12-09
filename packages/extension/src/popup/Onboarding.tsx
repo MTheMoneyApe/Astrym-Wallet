@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { validateMnemonic } from '@solanym/wallet-core/src/crypto/mnemonic.js';
 import { sendIpcMessage } from './ipc.js';
+import { LanguageSelect } from './i18n/LanguageSelect.js';
+import { useI18n } from './i18n/useI18n.js';
 
 type PhraseParseResult =
   | { ok: true; words: string[] }
@@ -38,6 +40,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 }
 
 export function Onboarding({ onComplete }: { onComplete: () => void }) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<'welcome' | 'create' | 'import'>('welcome');
   const [importStep, setImportStep] = useState<'phrase' | 'password'>('phrase');
   const [password, setPassword] = useState('');
@@ -174,7 +177,7 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
   const passwordFields = (
     <div className="onboarding-fields">
       <label className="onboarding-field">
-        <span>Password <small>(at least 8 characters)</small></span>
+        <span>{t('Password (at least 8 characters)')}</span>
         <input
           type="password"
           autoComplete="new-password"
@@ -184,7 +187,7 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
         />
       </label>
       <label className="onboarding-field">
-        <span>Confirm password</span>
+        <span>{t('Confirm password')}</span>
         <input
           type="password"
           autoComplete="new-password"
@@ -445,9 +448,10 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
       {mode === 'welcome' ? (
         <main className="onboarding-welcome" aria-labelledby="onboarding-title">
           <img className="onboarding-logo" src="/icons/sym-logo.png" alt="Astrym" />
-          <h1 className="onboarding-title" id="onboarding-title">Welcome to Astrym</h1>
-          <p className="onboarding-subtitle">Your privacy-first Stellar wallet.</p>
+          <h1 className="onboarding-title" id="onboarding-title">{t('Welcome to Astrym')}</h1>
+          <p className="onboarding-subtitle">{t('Your privacy-first Stellar wallet.')}</p>
           <div className="onboarding-actions">
+            <LanguageSelect />
             <button
               className="onboarding-action onboarding-action--primary"
               type="button"
@@ -456,7 +460,7 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
                 setMode('create');
               }}
             >
-              Create New Wallet
+              {t('Create New Wallet')}
             </button>
             <button
               className="onboarding-action onboarding-action--secondary"
@@ -469,7 +473,7 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
                 setMode('import');
               }}
             >
-              Import Existing Wallet
+              {t('Import Existing Wallet')}
             </button>
           </div>
         </main>
@@ -479,9 +483,9 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
             <span />
             <img className="onboarding-logo onboarding-logo--small" src="/icons/sym-logo.png" alt="Astrym" />
           </header>
-          <h1 className="onboarding-title" id="onboarding-title">Back up your recovery phrase</h1>
-          <p className="onboarding-copy">Write these 24 words down in order and keep them somewhere private. They will not be shown again.</p>
-          <ol className="onboarding-phrase-grid" aria-label="Recovery phrase">
+          <h1 className="onboarding-title" id="onboarding-title">{t('Back up your recovery phrase')}</h1>
+          <p className="onboarding-copy">{t('Write these 24 words down in order and keep them somewhere private. They will not be shown again.')}</p>
+          <ol className="onboarding-phrase-grid" aria-label={t('Recovery phrase')}>
             {phrase.map((word, index) => (
               <li className="onboarding-phrase-word" key={`${index}-${word}`}>
                 <strong>{index + 1}.</strong>{word}
@@ -493,21 +497,21 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
             type="button"
             onClick={copyPhrase}
           >
-            Copy Recovery Phrase
+            {t('Copy Recovery Phrase')}
           </button>
           <p className="onboarding-status" role={copyStatus === 'failed' ? 'alert' : 'status'} aria-live="polite">
             {copyStatus === 'copied'
-              ? 'Recovery phrase copied.'
+              ? t('Recovery phrase copied.')
               : copyStatus === 'failed'
-                ? 'Could not access the clipboard. You can select and copy the words above manually.'
+                ? t('Could not access the clipboard. You can select and copy the words above manually.')
                 : ''}
           </p>
-          <h2 className="onboarding-title" style={{ marginTop: 6, fontSize: '1rem' }}>Verify your backup</h2>
-          <p className="onboarding-copy">Enter the requested words to confirm you saved the phrase.</p>
+          <h2 className="onboarding-title" style={{ marginTop: 6, fontSize: '1rem' }}>{t('Verify your backup')}</h2>
+          <p className="onboarding-copy">{t('Enter the requested words to confirm you saved the phrase.')}</p>
           <div className="onboarding-quiz">
             {quizIndices.map((index, answerIndex) => (
               <label key={index}>
-                Word {index + 1}
+                {t('Word {n}', { n: index + 1 })}
                 <input
                   type="text"
                   autoCapitalize="none"
@@ -524,9 +528,9 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
               </label>
             ))}
           </div>
-          {error && <p className="onboarding-error" role="alert">{error}</p>}
+          {error && <p className="onboarding-error" role="alert">{t(error)}</p>}
           <button className="onboarding-action onboarding-action--primary" type="button" onClick={verifyQuiz}>
-            Verify and Finish
+            {t('Verify and Finish')}
           </button>
         </main>
       ) : (
@@ -544,23 +548,23 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
                   }
                 : backToWelcome}
             >
-              ← Back
+              ← {t('Back')}
             </button>
             <img className="onboarding-logo onboarding-logo--small" src="/icons/sym-logo.png" alt="Astrym" />
           </header>
           <h1 className="onboarding-title" id="onboarding-title">
             {mode === 'create'
-              ? 'Create your wallet'
+              ? t('Create your wallet')
               : importStep === 'phrase'
-                ? 'Import your wallet'
-                : 'Set a wallet password'}
+                ? t('Import your wallet')
+                : t('Set a wallet password')}
           </h1>
           <p className="onboarding-copy">
             {mode === 'create'
-              ? 'Choose a password to encrypt and protect your wallet.'
+              ? t('Choose a password to encrypt and protect your wallet.')
               : importStep === 'phrase'
-                ? 'Enter your 12- or 24-word BIP39 recovery phrase to continue.'
-                : 'Choose a password to encrypt your imported wallet.'}
+                ? t('Enter your 12- or 24-word BIP39 recovery phrase to continue.')
+                : t('Choose a password to encrypt your imported wallet.')}
           </p>
 
           {mode === 'import' && importStep === 'phrase' ? (
@@ -572,7 +576,7 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
               }}
             >
               <label className="onboarding-field">
-                <span>Recovery phrase</span>
+                <span>{t('Recovery phrase')}</span>
                 <textarea
                   autoCapitalize="none"
                   autoComplete="off"
@@ -582,14 +586,14 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
                     setImportPhraseStr(event.target.value);
                     setError('');
                   }}
-                  placeholder="Enter your words separated by spaces"
+                  placeholder={t('Enter your words separated by spaces')}
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? 'onboarding-error' : undefined}
                 />
               </label>
-              {error && <p className="onboarding-error" id="onboarding-error" role="alert">{error}</p>}
+              {error && <p className="onboarding-error" id="onboarding-error" role="alert">{t(error)}</p>}
               <button className="onboarding-action onboarding-action--primary" type="submit">
-                Continue
+                {t('Continue')}
               </button>
             </form>
           ) : (
@@ -603,11 +607,11 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
             >
               {mode === 'import' && (
                 <p className="onboarding-warning">
-                  Recovery phrase validated: {validatedImportPhrase?.length ?? 0} words. Your phrase stays in this wallet and is not sent to an external service.
+                  {t('Recovery phrase validated: {count} words. Your phrase stays in this wallet and is not sent to an external service.', { count: validatedImportPhrase?.length ?? 0 })}
                 </p>
               )}
               {passwordFields}
-              {error && <p className="onboarding-error" id="onboarding-error" role="alert">{error}</p>}
+              {error && <p className="onboarding-error" id="onboarding-error" role="alert">{t(error)}</p>}
               <button
                 className="onboarding-action onboarding-action--primary"
                 type="submit"
@@ -615,8 +619,8 @@ export function Onboarding({ onComplete }: { onComplete: () => void }) {
                 aria-busy={loading}
               >
                 {loading
-                  ? mode === 'create' ? 'Creating wallet…' : 'Importing wallet…'
-                  : mode === 'create' ? 'Create Wallet' : 'Import Wallet'}
+                  ? mode === 'create' ? t('Creating wallet…') : t('Importing wallet…')
+                  : mode === 'create' ? t('Create Wallet') : t('Import Wallet')}
               </button>
             </form>
           )}
