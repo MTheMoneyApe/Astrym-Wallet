@@ -3,7 +3,7 @@
  * and on-chain registerPublicKeys). Default OFF until an operator explicitly
  * authorizes a concrete approval packet (accounts, amounts, fees, operation).
  *
- * Never flip this for Mainnet. Never invent success when the gate refuses.
+ * Public-network denylist: this gate authorizes Testnet only. Never invent success when the gate refuses.
  */
 
 export type SppBroadcastApprovalPacket = {
