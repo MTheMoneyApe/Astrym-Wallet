@@ -55,7 +55,7 @@ describe('PopupErrorBoundary', () => {
       '[data-testid="popup-error-reset"]',
     ) as HTMLButtonElement | null;
     expect(resetBtn).not.toBeNull();
-    expect(resetBtn?.textContent).toBe('Volver al inicio');
+    expect(resetBtn?.textContent).toBe('Back to start');
 
     shouldThrow = false;
     await act(async () => {

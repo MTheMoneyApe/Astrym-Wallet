@@ -5,6 +5,7 @@
  */
 
 import React from 'react';
+import { useI18n } from './i18n/useI18n.js';
 
 export type PrivacyIndicatorTone = 'loading' | 'blocked' | 'nym' | 'direct';
 
@@ -125,6 +126,7 @@ export function PrivacyModeIndicator({
 }: {
   snapshot: PrivacyIndicatorSnapshot;
 }): React.ReactElement {
+  const { t } = useI18n();
   const view = describeWalletPrivacy(snapshot);
   const hydrated =
     snapshot.preferenceHydrated === true
@@ -143,7 +145,7 @@ export function PrivacyModeIndicator({
       data-privacy-preference={snapshot.privacyPreference ?? 'none'}
     >
       <span className={`privacy-dot privacy-dot--${view.tone}`} aria-hidden="true" />
-      <span>{view.label}</span>
+      <span>{t(view.label)}</span>
     </div>
   );
 }

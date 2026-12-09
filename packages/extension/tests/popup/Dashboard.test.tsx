@@ -109,7 +109,7 @@ describe('Dashboard account menu', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const selectAccount = vi.fn();
 
-    await expect(copyPublicAddress(accounts[0]!.publicKey, writeText)).resolves.toBe('¡Dirección copiada!');
+    await expect(copyPublicAddress(accounts[0]!.publicKey, writeText)).resolves.toBe('Address copied!');
     expect(writeText).toHaveBeenCalledWith(accounts[0]!.publicKey);
     expect(sendIpcMessage).not.toHaveBeenCalled();
     expect(selectAccount).not.toHaveBeenCalled();
@@ -249,7 +249,7 @@ describe('Friendbot fund button', () => {
     expect(nymConnected).not.toContain(FRIENDBOT_NYM_NOTICE);
     expect(nymConnected).not.toContain(FRIENDBOT_MODE_CHECKING_NOTICE);
     expect(nymConnected).not.toContain('aria-describedby');
-    expect(nymConnected).toContain('Fondear Testnet (10,000 XLM)');
+    expect(nymConnected).toContain('Fund Testnet (10,000 XLM)');
 
     const directGate = applyFriendbotModeStatus({ ok: true, mode: 'direct' });
     const direct = renderFriendbot(directGate.mode, directGate.modeKnown, directGate.nymConnected);
@@ -257,7 +257,7 @@ describe('Friendbot fund button', () => {
     expect(direct).not.toContain(FRIENDBOT_NYM_NOTICE);
     expect(direct).not.toContain(FRIENDBOT_MODE_CHECKING_NOTICE);
     expect(direct).not.toContain('aria-describedby');
-    expect(direct).toContain('Fondear Testnet (10,000 XLM)');
+    expect(direct).toContain('Fund Testnet (10,000 XLM)');
   });
 });
 
@@ -281,8 +281,8 @@ describe('PrivacyModeSelector', () => {
       }),
     );
     expect(directMarkup).toContain('data-testid="dashboard-privacy-selector"');
-    expect(directMarkup).toContain('Modo Normal');
-    expect(directMarkup).toContain('Modo Privado Nym');
+    expect(directMarkup).toContain('Normal mode');
+    expect(directMarkup).toContain('Nym private mode');
     expect(directMarkup).toContain('data-testid="dashboard-mode-direct" aria-pressed="true"');
     expect(directMarkup).toContain('data-testid="dashboard-mode-nym" aria-pressed="false"');
     expect(directMarkup).toContain('data-testid="privacy-mode-indicator"');
@@ -305,7 +305,7 @@ describe('PrivacyModeSelector', () => {
       }),
     );
     expect(nymDisconnectedMarkup).toContain('data-testid="dashboard-mode-nym" aria-pressed="true"');
-    expect(nymDisconnectedMarkup).toContain('Red bloqueada por seguridad');
+    expect(nymDisconnectedMarkup).toContain('Network blocked for safety');
   });
 });
 
@@ -452,15 +452,15 @@ describe('RecentActivityCard and txTransportHistory', () => {
     const markup = renderToStaticMarkup(
       React.createElement(RecentActivityCard, { items: merged }),
     );
-    expect(markup).toContain('Historial reciente');
-    expect(markup).toContain('Enviado');
-    expect(markup).toContain('Recibido');
+    expect(markup).toContain('Recent activity');
+    expect(markup).toContain('Sent');
+    expect(markup).toContain('Received');
     expect(markup).toContain('-25.50 XLM');
     expect(markup).toContain('+10,000.00 XLM');
     expect(markup).toContain('tx-badge--nym');
     expect(markup).toContain('>Nym<');
     expect(markup).toContain('tx-badge--direct');
-    expect(markup).toContain('>Directo<');
+    expect(markup).toContain('>Direct<');
     expect(markup).toContain('https://stellar.expert/explorer/testnet/tx/hash_nym_1111111111');
   });
 
@@ -468,6 +468,6 @@ describe('RecentActivityCard and txTransportHistory', () => {
     const markup = renderToStaticMarkup(
       React.createElement(RecentActivityCard, { items: [], blockedByNym: true }),
     );
-    expect(markup).toContain('Conecta Nym para cargar el historial desde Horizon.');
+    expect(markup).toContain('Connect Nym to load history from Horizon.');
   });
 });

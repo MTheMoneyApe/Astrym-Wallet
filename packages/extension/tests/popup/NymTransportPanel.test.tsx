@@ -78,9 +78,9 @@ describe('NymTransportPanel', () => {
         advancedChildren: React.createElement('div', { 'data-testid': 'spp-slot' }, 'SPP'),
       }),
     );
-    expect(markup).toContain('Bloqueo automático de protección');
+    expect(markup).toContain('Automatic safety lock');
     expect(markup).toContain('<details class="advanced-accordion" data-testid="nym-advanced-diagnostics">');
-    expect(markup).toContain('Opciones avanzadas y diagnóstico');
+    expect(markup).toContain('Advanced options and diagnostics');
     expect(markup).toContain('data-testid="nym-stellar-horizon-panel"');
     expect(markup).toContain('data-testid="spp-slot"');
 

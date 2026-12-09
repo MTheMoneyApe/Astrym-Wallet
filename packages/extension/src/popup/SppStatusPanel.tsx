@@ -5,7 +5,9 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import type { SppIntegrationSnapshot } from '@solanym/wallet-core/src/stellar/spp/SppIntegrationStatus.js';
-import { describeSppIntegrationAvailability } from '@solanym/wallet-core/src/stellar/spp/SppIntegrationStatus.js';
+import {
+  type SppIntegrationAvailability,
+} from '@solanym/wallet-core/src/stellar/spp/SppIntegrationStatus.js';
 import { parseSppContractConfig } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import {
   classifySppDeploymentOwnership,
@@ -15,10 +17,62 @@ import {
   type SppDeploymentOwnership,
 } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import {
-  describeSppPreparePhase,
+  type SppPreparePhase,
   type SppPrepareStatus,
 } from '../shared/sppPrepareStatus.js';
+import { t } from './i18n/locale.js';
+import { useI18n } from './i18n/useI18n.js';
 import { SppAccountPanel } from './SppAccountPanel.js';
+
+function sppAvailabilityTitle(availability: SppIntegrationAvailability): string {
+  switch (availability) {
+    case 'unavailable':
+      return 'SPP unavailable';
+    case 'not_initialized':
+      return 'SPP is installed, but not initialized';
+    case 'ready':
+      return 'SPP ready (read only)';
+    case 'error':
+      return 'SPP integration error';
+    default: {
+      const unexpected: never = availability;
+      return unexpected;
+    }
+  }
+}
+
+function sppPhaseTitle(phase: SppPreparePhase): string {
+  switch (phase) {
+    case 'idle':
+      return 'Waiting';
+    case 'opening_host':
+      return 'Opening SPP host…';
+    case 'probing_assets':
+      return 'Checking SDK / assets…';
+    case 'assets_ready':
+      return 'Assets ready';
+    case 'missing_configuration':
+      return 'Missing deployments.json (ContractConfig)';
+    case 'missing_proving_keys':
+      return 'Packaged proving keys are missing';
+    case 'awaiting_pool_config':
+      return 'Missing pool contract (C…)';
+    case 'initializing_session':
+      return 'Initializing SPP session…';
+    case 'read_only':
+      return 'Read-only session ready';
+    case 'initializing_write_pool':
+      return 'Preparing PrivatePool…';
+    case 'ready':
+      return 'Ready for private payments (write)';
+    case 'failed':
+      return 'Preparation failed';
+    default: {
+      const unexpected: never = phase;
+      return unexpected;
+    }
+  }
+}
 
 export type SppStatusPanelProps = {
   snapshot: SppIntegrationSnapshot;
@@ -72,12 +126,13 @@ export function SppStatusPanel({
   onBootnodeUrlChange,
   onUseNethermindPublic,
 }: SppStatusPanelProps) {
+  useI18n();
   const writeReady = prepareStatus?.phase === 'ready';
   const title = probing
-    ? 'Comprobando assets SPP…'
+    ? t('Checking SPP assets…')
     : writeReady
-      ? 'SPP READY (write_pool_ready verificado)'
-      : describeSppIntegrationAvailability(snapshot.availability);
+      ? t('SPP ready (write_pool_ready verified)')
+      : t(sppAvailabilityTitle(snapshot.availability));
   const showPaymentsOff = !snapshot.capabilities.private_payments;
   const showRoOff = !snapshot.capabilities.read_only_session;
   const nymReady = nymMode === 'nym' && nymConnected;
@@ -143,7 +198,7 @@ export function SppStatusPanel({
       data-spp-generation={sessionGeneration}
       data-spp-ownership={ownership.ownership}
     >
-      <h3 style={{ marginTop: 0, fontSize: '0.95rem' }}>Stellar Private Payments</h3>
+      <h3 style={{ marginTop: 0, fontSize: '0.95rem' }}>{t('Stellar Private Payments')}</h3>
       <p
         style={{ margin: '0 0 8px', fontSize: '0.85rem' }}
         data-spp-availability={probing ? 'probing' : writeReady ? 'ready' : snapshot.availability}
@@ -162,13 +217,13 @@ export function SppStatusPanel({
         data-testid="spp-deployment-ownership"
         data-spp-ownership={ownership.ownership}
       >
-        Deployment: {ownership.label}
+        {t('Deployment: {label}', { label: ownership.label })}
       </p>
       <p style={{ margin: '0 0 8px', fontSize: '0.72rem', color: 'var(--muted, #888)' }}>
         {ownership.ownership === 'nethermind_public'
-          ? 'Pool público Nethermind (no Astrym-owned). Admin/ASP/fees/KDF son de Nethermind. Deposit, transfer y withdraw usan el mismo pool compartido.'
+          ? t('Nethermind public pool (not Astrym-owned). Admin, ASP, fees, and KDF belong to Nethermind. Deposit, transfer, and withdraw use the same shared pool.')
           : ownership.ownership === 'astrym_owned'
-            ? 'Deployment Astrym-owned (futuro / propio). Distinto del pin público Nethermind.'
+            ? t('Astrym-owned deployment (future / our own). Different from the public Nethermind pin.')
             : ownership.detail}
       </p>
       {snapshot.error && !probing ? (
@@ -177,23 +232,23 @@ export function SppStatusPanel({
         </p>
       ) : null}
       <ul style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.78rem', color: 'var(--muted, #888)' }}>
-        <li data-spp-cap="facade">{snapshot.facadePackaged ? 'Fachada empaquetada' : 'Fachada no empaquetada'}</li>
+        <li data-spp-cap="facade">{snapshot.facadePackaged ? t('Facade packaged') : t('Facade not packaged')}</li>
         <li data-spp-cap="session" data-spp-session-state={snapshot.sessionState ?? 'none'}>
-          Sesión: {snapshot.sessionState ?? 'ninguna'}
-          {snapshot.sessionState === 'uninitialized' ? ' (construida, no inicializada)' : ''}
+          {t('Session: {state}', { state: snapshot.sessionState ?? t('none') })}
+          {snapshot.sessionState === 'uninitialized' ? t(' (built, not initialized)') : ''}
         </li>
         <li data-spp-cap="read_only_session">
-          Sesión solo lectura: {showRoOff ? 'no activa' : 'activa'}
+          {t('Read-only session: {value}', { value: showRoOff ? t('not active') : t('active') })}
         </li>
         <li data-spp-cap="private_payments">
-          Pagos privados: {showPaymentsOff ? 'no disponibles' : 'disponibles'}
+          {t('Private payments: {value}', { value: showPaymentsOff ? t('unavailable') : t('available') })}
         </li>
         <li data-testid="spp-prepare-phase" data-spp-prepare={prepareStatus?.phase ?? 'idle'}>
-          Preparación: {describeSppPreparePhase(prepareStatus?.phase ?? 'idle')}
-          {prepareStatus?.message ? ` — ${prepareStatus.message}` : ''}
+          {t('Preparation: {value}', { value: t(sppPhaseTitle(prepareStatus?.phase ?? 'idle')) })}
+          {prepareStatus?.message ? ` — ${t(prepareStatus.message)}` : ''}
         </li>
         <li data-testid="spp-write-ready" data-spp-write-ready={prepareStatus?.phase === 'ready' ? 'yes' : 'no'}>
-          write_pool_ready: {prepareStatus?.phase === 'ready' ? 'sí (verificado)' : 'no'}
+          {t('write_pool_ready: {value}', { value: prepareStatus?.phase === 'ready' ? t('yes (verified)') : t('No') })}
         </li>
       </ul>
       <p
@@ -201,8 +256,8 @@ export function SppStatusPanel({
         data-spp-nym-gate={nymReady ? 'open' : 'closed'}
       >
         {nymReady
-          ? 'Nym conectado. SPP se prepara en segundo plano (host interno). El RPC Soroban no cae a clearnet.'
-          : 'Horizon funciona sin Nym. Los pagos privados SPP requieren conectar Nym.'}
+          ? t('Nym is connected. SPP prepares in the background (internal host). Soroban RPC does not fall back to clearnet.')
+          : t('Horizon works without Nym. Private SPP payments require Nym to be connected.')}
       </p>
       <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: '0.85rem' }}>
         <input
@@ -212,7 +267,7 @@ export function SppStatusPanel({
           disabled={!nymReady || !onToggleSpp}
           onChange={(event) => onToggleSpp?.(event.target.checked)}
         />
-        Usar pagos privados con Nym
+        {t('Use private payments with Nym')}
       </label>
       {nymReady ? (
         <>
@@ -233,11 +288,11 @@ export function SppStatusPanel({
                 onUseNethermindPublic?.();
               }}
             >
-              Usar pool público Nethermind (XLM)
+              {t('Use Nethermind public pool (XLM)')}
             </button>
           </div>
           <label style={{ display: 'grid', gap: 4, marginTop: 10, fontSize: '0.8rem' }}>
-            Contrato del pool (C…)
+            {t('Pool contract (C…)')}
             <input
               className="input-field address-wrap"
               data-testid="spp-pool-contract"
@@ -250,18 +305,19 @@ export function SppStatusPanel({
               }}
             />
             <span className="text-secondary" style={{ fontSize: '0.7rem' }}>
-              Por defecto: {NETHERMIND_PUBLIC_XLM_POOL_CONTRACT} (Nethermind public XLM). Mismo pool
-              para deposit / transfer / withdraw.
+              {t('Default: {contract} (Nethermind public XLM). Same pool for deposit, transfer, and withdraw.', {
+                contract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+              })}
             </span>
           </label>
           <label style={{ display: 'grid', gap: 4, marginTop: 10, fontSize: '0.8rem' }}>
-            ContractConfig (deployments.json)
+            {t('ContractConfig (deployments.json)')}
             <textarea
               className="input-field"
               data-testid="spp-contract-config"
               style={{ width: '100%', minHeight: 120, fontFamily: 'var(--font-mono)', fontSize: 12 }}
               value={localConfig}
-              placeholder="Pin Nethermind public Testnet o deployments.json verificado"
+              placeholder={t('Pin the Nethermind public Testnet config or a verified deployments.json')}
               onChange={(event) => {
                 const next = event.target.value;
                 setLocalConfig(next);
@@ -270,21 +326,21 @@ export function SppStatusPanel({
               }}
             />
             <span className="text-secondary" style={{ fontSize: '0.7rem' }}>
-              Fuente oficial Nethermind:{' '}
+              {t('Official Nethermind source:')}{' '}
               <span style={{ wordBreak: 'break-all' }}>
                 {NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS_SOURCE}
               </span>
-              . No se inventan direcciones. Astrym-owned = deployment futuro distinto.
+              . {t('Addresses are not invented. Astrym-owned means a different future deployment.')}
             </span>
           </label>
           <label style={{ display: 'grid', gap: 4, marginTop: 10, fontSize: '0.8rem' }}>
-            Bootnode URL (opcional)
+            {t('Bootnode URL (optional)')}
             <input
               className="input-field"
               data-testid="spp-bootnode-url"
               style={{ width: '100%' }}
               value={localBootnode}
-              placeholder="https://… (solo si bootnodeRequired; Nethermind no publica uno)"
+              placeholder={t('https://… (only if bootnodeRequired; Nethermind does not publish one)')}
               onChange={(event) => {
                 const next = event.target.value;
                 setLocalBootnode(next);
@@ -292,8 +348,7 @@ export function SppStatusPanel({
               }}
             />
             <span className="text-secondary" style={{ fontSize: '0.7rem' }}>
-              Si el SDK exige bootnode y falta esta URL, la sesión falla cerrada. No hay fallback
-              inventado.
+              {t('If the SDK requires a bootnode and this URL is missing, the session fails closed. There is no invented fallback.')}
             </span>
           </label>
           {configError ? (

@@ -58,7 +58,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canAuthorize: false,
       canSubmit: false,
       blockPublicFallback,
-      message: 'Conecta Nym y activa pagos privados para continuar.',
+      message: 'Connect Nym and turn on private payments to continue.',
     };
   }
 
@@ -68,7 +68,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canAuthorize: false,
       canSubmit: false,
       blockPublicFallback,
-      message: input.lastErrorMessage ?? 'La preparación SPP falló. No se enviará por clearnet.',
+      message: input.lastErrorMessage ?? 'SPP preparation failed. It will not be sent over clearnet.',
     };
   }
 
@@ -84,10 +84,10 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       blockPublicFallback,
       message:
         input.preparePhase === 'missing_proving_keys'
-          ? 'Faltan proving keys empaquetadas. Sin ellas no hay write path.'
+          ? 'Packaged proving keys are missing. There is no write path without them.'
           : input.preparePhase === 'missing_configuration'
-            ? 'Falta ContractConfig (deployments.json) verificado. No se inventan direcciones.'
-            : 'Falta contrato de pool C… válido en la configuración.',
+            ? 'A verified ContractConfig (deployments.json) is missing. Addresses are not invented.'
+            : 'A valid pool contract C… is missing from the configuration.',
     };
   }
 
@@ -97,7 +97,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canAuthorize: false,
       canSubmit: false,
       blockPublicFallback,
-      message: 'Sesión SPP en solo lectura. El write pool aún no está listo.',
+      message: 'SPP session is read-only. The write pool is not ready yet.',
     };
   }
 
@@ -107,7 +107,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canAuthorize: false,
       canSubmit: false,
       blockPublicFallback,
-      message: 'Preparando Stellar Private Payments en segundo plano…',
+      message: 'Preparing Stellar Private Payments in the background…',
     };
   }
 
@@ -123,7 +123,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       blockPublicFallback,
       message:
         input.lastErrorMessage ??
-        'Resultado desconocido. Verifica el estado de la transacción antes de reintentar.',
+        'Unknown result. Check the transaction status before retrying.',
     };
   }
 
@@ -134,7 +134,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
         canAuthorize: false,
         canSubmit: false,
         blockPublicFallback,
-        message: 'Pago privado fallido en ledger (getTransaction FAILED).',
+        message: 'Private payment failed on the ledger (getTransaction FAILED).',
       };
     }
     const confirmed = input.ledgerConfirmation === 'confirmed';
@@ -144,8 +144,8 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canSubmit: false,
       blockPublicFallback,
       message: confirmed
-        ? 'Pago privado confirmado en ledger (getTransaction SUCCESS).'
-        : 'Pago privado enviado. Sigue submitted hasta getTransaction SUCCESS.',
+        ? 'Private payment confirmed on the ledger (getTransaction SUCCESS).'
+        : 'Private payment submitted. It stays submitted until getTransaction SUCCESS.',
     };
   }
 
@@ -156,8 +156,8 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canSubmit: false,
       blockPublicFallback,
       message: input.authorized
-        ? 'Enviando por Nym (Soroban). Sin fallback a Horizon público.'
-        : 'Esperando autorización…',
+        ? 'Sending over Nym (Soroban). No fallback to public Horizon.'
+        : 'Waiting for authorization…',
     };
   }
 
@@ -172,7 +172,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       blockPublicFallback,
       message:
         input.lastErrorMessage ??
-        'El pago privado falló. No se convertirá automáticamente en un pago público.',
+        'The private payment failed. It will not automatically become a public payment.',
     };
   }
 
@@ -186,7 +186,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canAuthorize: false,
       canSubmit: false,
       blockPublicFallback,
-      message: 'Introduce importe y, si aplica, destinatario.',
+      message: 'Enter an amount and, if needed, a recipient.',
     };
   }
 
@@ -196,7 +196,7 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
       canAuthorize: true,
       canSubmit: false,
       blockPublicFallback,
-      message: 'Revisa y autoriza el movimiento de fondos privado.',
+      message: 'Review and authorize the private funds movement.',
     };
   }
 
@@ -205,6 +205,6 @@ export function routePrivatePayment(input: PrivatePaymentRouteInput): PrivatePay
     canAuthorize: false,
     canSubmit: true,
     blockPublicFallback,
-    message: 'Autorizado. Confirma para ejecutar el pago privado.',
+    message: 'Authorized. Confirm to run the private payment.',
   };
 }

@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { sendIpcMessage } from './ipc.js';
+import { LanguageSelect } from './i18n/LanguageSelect.js';
+import { useI18n } from './i18n/useI18n.js';
 
 export function Unlock({ onUnlock }: { onUnlock: () => void }) {
+  const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -28,15 +31,16 @@ export function Unlock({ onUnlock }: { onUnlock: () => void }) {
       <div className="unlock-brand">
         <img className="unlock-logo" src="/icons/sym-logo.png" alt="Astrym" />
         <h2 className="unlock-title">Astrym</h2>
-        <span className="unlock-tagline">PRIVATE BY DESIGN</span>
+        <span className="unlock-tagline">{t('PRIVATE BY DESIGN')}</span>
       </div>
 
       <form className="unlock-form" onSubmit={handleUnlock}>
+        <LanguageSelect />
         <div className="unlock-field">
           <input
             className="input-field"
             type={showPassword ? 'text' : 'password'}
-            placeholder="Enter your password"
+            placeholder={t('Enter your password')}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
@@ -45,19 +49,19 @@ export function Unlock({ onUnlock }: { onUnlock: () => void }) {
             type="button"
             className="unlock-toggle"
             onClick={() => setShowPassword(!showPassword)}
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            aria-label={showPassword ? t('Hide password') : t('Show password')}
           >
-            {showPassword ? 'Hide' : 'Show'}
+            {showPassword ? t('Hide') : t('Show')}
           </button>
         </div>
-        {error ? <p className="error-text" role="alert" style={{ margin: 0 }}>{error}</p> : null}
+        {error ? <p className="error-text" role="alert" style={{ margin: 0 }}>{t(error)}</p> : null}
         <button
           type="submit"
           className="btn-primary"
           disabled={loading || !password}
           style={{ width: '100%' }}
         >
-          {loading ? 'Unlocking...' : 'Unlock'}
+          {loading ? t('Unlocking...') : t('Unlock')}
         </button>
       </form>
     </div>

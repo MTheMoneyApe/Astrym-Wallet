@@ -9,6 +9,8 @@ import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/
 import { sppKeyDerivationMessage, sppRegistrationDigest } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import { sendIpcMessage } from './ipc.js';
+import { t } from './i18n/locale.js';
+import { useI18n } from './i18n/useI18n.js';
 
 export type SppAccountPanelProps = {
   preparePhase: string;
@@ -63,7 +65,7 @@ export function sppDerivationV3RegisterFields(kdfDomain: string): {
   };
 }
 
-const HELD_REGISTRATION_NOTE = 'Registro retenido: aún no hay firma Registration v1';
+const HELD_REGISTRATION_NOTE = 'Registration held: there is no Registration v1 signature yet';
 
 function isBroadcastAwaitingApproval(cause: unknown): boolean {
   if (typeof cause !== 'object' || cause === null || !('code' in cause)) return false;
@@ -89,6 +91,7 @@ export function SppAccountPanel({
   kdfDomain = getNethermindPublicTestnetContractConfig().kdf_domain,
   defaultLookupAddress = '',
 }: SppAccountPanelProps) {
+  useI18n();
   const writeReady = preparePhase === 'ready';
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
@@ -124,7 +127,7 @@ export function SppAccountPanel({
         setSnapshot(result);
       })
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : 'No se pudo leer el snapshot SPP');
+        setError(cause instanceof Error ? cause.message : 'Could not read the SPP snapshot');
       })
       .finally(() => setBusy(null));
   };
@@ -137,7 +140,7 @@ export function SppAccountPanel({
         if (result.snapshot) setSnapshot(result.snapshot);
       })
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : 'Sync SPP falló');
+        setError(cause instanceof Error ? cause.message : 'SPP sync failed');
       })
       .finally(() => setBusy(null));
   };
@@ -147,14 +150,14 @@ export function SppAccountPanel({
     setLookup(null);
     const address = lookupAddress.trim();
     if (!StrKey.isValidEd25519PublicKey(address)) {
-      setError('Introduce un destinatario G… válido');
+      setError('Enter a valid recipient G…');
       return;
     }
     setBusy('lookup');
     void sendIpcMessage('SPP_RECIPIENT_LOOKUP', { address })
       .then((result) => setLookup(result))
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : 'Lookup de destinatario falló');
+        setError(cause instanceof Error ? cause.message : 'Recipient lookup failed');
       })
       .finally(() => setBusy(null));
   };
@@ -174,11 +177,11 @@ export function SppAccountPanel({
     })
       .then(() => {
         setDerivationNote(
-          'Consentimiento de un solo uso entregado al host. La firma solo deriva las claves privadas SPP; no activa broadcasts.',
+          'One-time consent was delivered to the host. The signature only derives the SPP private keys; it does not enable broadcasts.',
         );
       })
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : 'No se pudo autorizar la derivación SPP');
+        setError(cause instanceof Error ? cause.message : 'Could not authorize SPP derivation');
       })
       .finally(() => {
         setBusy(null);
@@ -209,7 +212,7 @@ export function SppAccountPanel({
         }
         setRegisterNote(null);
         setRegisterState('failed');
-        setError(cause instanceof Error ? cause.message : 'Registro de claves falló');
+        setError(cause instanceof Error ? cause.message : 'Key registration failed');
       })
       .finally(() => {
         setBusy(null);
@@ -223,13 +226,13 @@ export function SppAccountPanel({
       data-testid="spp-account-panel"
       data-spp-account-ready={writeReady ? 'yes' : 'no'}
     >
-      <h4 style={{ margin: 0, fontSize: '0.9rem' }}>Cuenta privada SPP</h4>
+      <h4 style={{ margin: 0, fontSize: '0.9rem' }}>{t('SPP private account')}</h4>
       <p className="text-secondary" style={{ margin: 0, fontSize: '0.75rem' }}>
-        Saldo privado, notas y discovery de destinatarios vía IPC real al host (Nym). No inventa éxito.
+        {t('Private balance, notes, and recipient discovery use real IPC to the host (Nym). Success is never invented.')}
       </p>
       {gateClosed ? (
         <p className="text-secondary" style={{ margin: 0, fontSize: '0.75rem' }} data-testid="spp-account-gate">
-          Requiere Nym conectado y prepare.phase = ready (write_pool_ready).
+          {t('Requires Nym connected and prepare.phase = ready (write_pool_ready).')}
         </p>
       ) : null}
       {derivationAwaiting ? (
@@ -238,18 +241,16 @@ export function SppAccountPanel({
           data-testid="spp-kdf-approval"
           style={{ display: 'grid', gap: 8, padding: 12 }}
         >
-          <strong>Preparación: falta consentimiento para derivar las claves privadas</strong>
+          <strong>{t('Preparation: consent is required before deriving the private keys')}</strong>
           <p className="text-secondary" style={{ margin: 0, fontSize: '0.75rem' }}>
-            El host está esperando esta autorización. Se firmará únicamente el mensaje SEP-53
-            v3 de abajo, para derivar y guardar las claves note/encryption de SPP. No se transmite
-            una transacción ni se habilitan pagos.
+            {t('The host is waiting for this authorization. Only the SEP-53 v3 message below will be signed, to derive and store the SPP note and encryption keys. No transaction is submitted and payments stay disabled.')}
           </p>
           {confirmDerivation ? (
             <div
               data-testid="spp-kdf-review"
               style={{ display: 'grid', gap: 6, fontSize: '0.76rem' }}
             >
-              <strong>Revisa el mensaje exacto que se firmará:</strong>
+              <strong>{t('Review the exact message that will be signed:')}</strong>
               <pre
                 className="address-wrap"
                 data-testid="spp-kdf-message"
@@ -258,12 +259,10 @@ export function SppAccountPanel({
                 {derivationMessage}
               </pre>
               <strong style={{ color: 'var(--danger, #c44)' }}>
-                Aviso del SDK: firmarlo da control total de los fondos privados derivados.
-                Nunca firmes este mensaje fuera de Astrym / la app oficial SPP.
+                {t('SDK warning: signing this gives full control of the derived private funds. Never sign this message outside Astrym or the official SPP app.')}
               </strong>
               <span className="text-secondary">
-                Permiso único, limitado a la cuenta activa, este dominio KDF y este texto exacto.
-                Expira en 2 minutos. No autoriza deposit, transfer, withdraw ni register.
+                {t('One-time permission, limited to the active account, this KDF domain, and this exact text. It expires in 2 minutes. It does not authorize deposit, transfer, withdraw, or register.')}
               </span>
             </div>
           ) : null}
@@ -275,14 +274,14 @@ export function SppAccountPanel({
             onClick={approveDerivation}
           >
             {busy === 'derive'
-              ? 'Autorizando…'
+              ? t('Authorizing…')
               : confirmDerivation
-                ? 'Confirmar firma KDF única'
-                : 'Revisar y autorizar derivación'}
+                ? t('Confirm one-time KDF signature')
+                : t('Review and authorize derivation')}
           </button>
           {derivationNote ? (
             <p role="status" className="text-secondary" style={{ margin: 0, fontSize: '0.75rem' }}>
-              {derivationNote}
+              {t(derivationNote)}
             </p>
           ) : null}
         </div>
@@ -296,7 +295,7 @@ export function SppAccountPanel({
           disabled={gateClosed || busy !== null}
           onClick={refresh}
         >
-          {busy === 'snapshot' ? 'Leyendo…' : 'Saldo / notas'}
+          {busy === 'snapshot' ? t('Reading…') : t('Balance / notes')}
         </button>
         <button
           type="button"
@@ -305,7 +304,7 @@ export function SppAccountPanel({
           disabled={gateClosed || busy !== null}
           onClick={sync}
         >
-          {busy === 'sync' ? 'Sync…' : 'Sync índice'}
+          {busy === 'sync' ? t('Sync…') : t('Sync index')}
         </button>
         <button
           type="button"
@@ -315,29 +314,29 @@ export function SppAccountPanel({
           disabled={gateClosed || busy !== null}
           onClick={registerKeys}
         >
-          Preparar registro (retenido)
+          {t('Prepare registration (held)')}
         </button>
       </div>
       {confirmRegister ? (
         <div data-testid="spp-register-review" style={{ fontSize: '0.78rem', display: 'grid', gap: 4 }}>
-          <strong>Confirmar registro de claves (Testnet)</strong>
-          <span>Operación: register_public_keys</span>
-          <span>Red: Stellar Testnet</span>
+          <strong>{t('Confirm key registration (Testnet)')}</strong>
+          <span>{t('Operation: register_public_keys')}</span>
+          <span>{t('Network: Stellar Testnet')}</span>
           <span className="address-wrap">
-            Registry: {contractConfig.public_key_registry}
+            {t('Registry: {value}', { value: contractConfig.public_key_registry })}
           </span>
-          <span>Propietario: la cuenta activa</span>
+          <span>{t('Owner: the active account')}</span>
           <span className="address-wrap" data-testid="spp-register-message">
-            Mensaje Derivation v3: {sppKeyDerivationMessage(contractConfig.kdf_domain)}
+            {t('Derivation v3 message: {value}', { value: sppKeyDerivationMessage(contractConfig.kdf_domain) })}
           </span>
           <span>
-            maxFee techo: {maxFeeStroopsForOperation('register_public_keys')} stroops
+            {t('maxFee cap: {value} stroops', { value: maxFeeStroopsForOperation('register_public_keys') })}
           </span>
           <span className="text-secondary" data-testid="spp-register-derived">
-            La solicitud usa el mensaje Derivation v3. Esta pantalla no pide pegar note_key, encryption_key ni firmas.
+            {t('The request uses the Derivation v3 message. This screen does not ask you to paste note_key, encryption_key, or signatures.')}
           </span>
           <span className="text-secondary">
-            El mensaje v3 crea una clave nueva. Una firma v2 no se reutiliza ni se migra.
+            {t('The v3 message creates a new key. A v2 signature is not reused or migrated.')}
           </span>
           <button
             type="button"
@@ -351,7 +350,7 @@ export function SppAccountPanel({
               setError(null);
             }}
           >
-            Cancelar
+            {t('Cancel')}
           </button>
         </div>
       ) : null}
@@ -361,22 +360,24 @@ export function SppAccountPanel({
           data-testid="spp-account-snapshot"
           style={{ fontSize: '0.78rem', display: 'grid', gap: 4 }}
         >
-          <span className="address-wrap">Cuenta: {snapshot.userAddress}</span>
-          <span className="address-wrap">Pool: {snapshot.poolContract}</span>
+          <span className="address-wrap">{t('Account: {value}', { value: snapshot.userAddress })}</span>
+          <span className="address-wrap">{t('Pool: {value}', { value: snapshot.poolContract })}</span>
           <span data-testid="spp-account-registered">
-            Registrada: {snapshot.registered === null ? 'desconocido' : snapshot.registered ? 'sí' : 'no'}
+            {t('Registered: {value}', {
+              value: snapshot.registered === null ? t('unknown') : snapshot.registered ? t('Yes') : t('No'),
+            })}
           </span>
           <span data-testid="spp-account-balance">
-            Saldo privado: {stroopsToXlm(snapshot.privateBalanceStroops)}
+            {t('Private balance: {value}', { value: stroopsToXlm(snapshot.privateBalanceStroops) })}
           </span>
           <span data-testid="spp-account-notes">
-            Notas: {snapshot.noteCount === null ? '—' : snapshot.noteCount}
+            {t('Notes: {value}', { value: snapshot.noteCount === null ? '—' : snapshot.noteCount })}
           </span>
         </div>
       ) : null}
 
       <label style={{ fontSize: '0.8rem' }}>
-        Lookup destinatario G…
+        {t('Look up recipient G…')}
         <input
           className="input-field address-wrap"
           style={{ width: '100%', marginTop: 4 }}
@@ -393,7 +394,7 @@ export function SppAccountPanel({
         disabled={gateClosed || busy !== null}
         onClick={doLookup}
       >
-        {busy === 'lookup' ? 'Buscando…' : 'Buscar en registry'}
+        {busy === 'lookup' ? t('Searching…') : t('Search registry')}
       </button>
 
       {lookup ? (
@@ -402,10 +403,13 @@ export function SppAccountPanel({
           data-found={lookup.found ? 'yes' : 'no'}
           style={{ fontSize: '0.78rem', display: 'grid', gap: 4 }}
         >
-          <span>{lookup.found ? 'Destinatario encontrado en registry' : 'No encontrado en registry'}</span>
-          <span>Sync completo: {lookup.registryFullySynced === null ? '—' : String(lookup.registryFullySynced)}</span>
-          <span>Ledger tip: {lookup.networkTipLedger ?? '—'}</span>
-          <span>noteKey: {lookup.noteKeyPresent ? 'sí' : 'no'} · encKey: {lookup.encryptionKeyPresent ? 'sí' : 'no'}</span>
+          <span>{lookup.found ? t('Recipient found in the registry') : t('Not found in the registry')}</span>
+          <span>{t('Full sync: {value}', { value: lookup.registryFullySynced === null ? '—' : String(lookup.registryFullySynced) })}</span>
+          <span>{t('Ledger tip: {value}', { value: lookup.networkTipLedger ?? '—' })}</span>
+          <span>{t('noteKey: {note} · encKey: {enc}', {
+            note: lookup.noteKeyPresent ? t('Yes') : t('No'),
+            enc: lookup.encryptionKeyPresent ? t('Yes') : t('No'),
+          })}</span>
         </div>
       ) : null}
 
@@ -417,11 +421,11 @@ export function SppAccountPanel({
         data-testid="spp-register-note"
         data-spp-register-state={registerFlowState}
       >
-        {registerNote}
+        {registerNote ? t(registerNote) : null}
       </p>
       {error ? (
         <p className="error-text" role="alert" data-testid="spp-account-error">
-          {error}
+          {t(error)}
         </p>
       ) : null}
     </section>
