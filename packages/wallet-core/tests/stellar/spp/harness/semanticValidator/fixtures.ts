@@ -24,9 +24,9 @@ export const FIXTURE_POOL = 'CACQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUC
 export const FIXTURE_TOKEN = 'CADAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMSST';
 export const FIXTURE_NETWORK = Networks.TESTNET;
 
-function asXdrScVal(v: { toXDR(): Buffer } | xdr.ScVal): xdr.ScVal {
+function asXdrScVal(v: { toXDR(encoding: 'base64'): string } | xdr.ScVal): xdr.ScVal {
   if (v instanceof xdr.ScVal) return v;
-  return xdr.ScVal.fromXDR(v.toXDR(), 'raw');
+  return xdr.ScVal.fromXDR(v.toXDR('base64'), 'base64');
 }
 
 /** ExtData map matching `pool_ext_data_to_scval` key set. */

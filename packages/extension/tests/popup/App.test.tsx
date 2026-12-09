@@ -41,11 +41,10 @@ describe('PopupErrorBoundary', () => {
 
     await act(async () => {
       root.render(
-        React.createElement(
-          PopupErrorBoundary,
-          { onReset },
-          React.createElement(ThrowingChild, { shouldThrow }),
-        ),
+        React.createElement(PopupErrorBoundary, {
+          onReset,
+          children: React.createElement(ThrowingChild, { shouldThrow }),
+        }),
       );
     });
 
@@ -60,11 +59,10 @@ describe('PopupErrorBoundary', () => {
     shouldThrow = false;
     await act(async () => {
       root.render(
-        React.createElement(
-          PopupErrorBoundary,
-          { onReset },
-          React.createElement(ThrowingChild, { shouldThrow }),
-        ),
+        React.createElement(PopupErrorBoundary, {
+          onReset,
+          children: React.createElement(ThrowingChild, { shouldThrow }),
+        }),
       );
       resetBtn?.click();
     });

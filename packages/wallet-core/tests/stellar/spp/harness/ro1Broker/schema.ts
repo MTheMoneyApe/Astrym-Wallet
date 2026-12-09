@@ -118,19 +118,22 @@ export function parseRo1Request(raw: unknown): SchemaFail | SchemaOk<Ro1RequestM
   const keyErr = assertExactKeys(raw, REQ_KEYS);
   if (keyErr) return keyErr;
 
-  if (raw.v !== RO1_BROKER_VERSION) return fail('MALFORMED', 'unsupported v');
-  if (raw.kind !== 'req') return fail('MALFORMED', 'kind must be req');
-  if (!isNonEmptyId(raw.sessionId)) return fail('MALFORMED', 'invalid sessionId');
-  if (!isNonEmptyId(raw.requestId)) return fail('MALFORMED', 'invalid requestId');
-  if (typeof raw.method !== 'string') return fail('MALFORMED', 'method must be string');
-  if (!ALLOWED_METHODS.has(raw.method)) {
-    return fail('UNKNOWN_METHOD', `method not allowlisted: ${raw.method}`);
+  const sessionId = raw['sessionId'];
+  const requestId = raw['requestId'];
+  const methodRaw = raw['method'];
+  if (raw['v'] !== RO1_BROKER_VERSION) return fail('MALFORMED', 'unsupported v');
+  if (raw['kind'] !== 'req') return fail('MALFORMED', 'kind must be req');
+  if (!isNonEmptyId(sessionId)) return fail('MALFORMED', 'invalid sessionId');
+  if (!isNonEmptyId(requestId)) return fail('MALFORMED', 'invalid requestId');
+  if (typeof methodRaw !== 'string') return fail('MALFORMED', 'method must be string');
+  if (!ALLOWED_METHODS.has(methodRaw)) {
+    return fail('UNKNOWN_METHOD', `method not allowlisted: ${methodRaw}`);
   }
 
-  const argsCheck = assertRo1JsonValue(raw.args, 'args');
+  const argsCheck = assertRo1JsonValue(raw['args'], 'args');
   if (!argsCheck.ok) return argsCheck;
 
-  const method = raw.method as Ro1BrokerMethod;
+  const method = methodRaw as Ro1BrokerMethod;
   const argsPolicy = validateMethodArgs(method, argsCheck.value);
   if (!argsPolicy.ok) return argsPolicy;
 
@@ -139,8 +142,8 @@ export function parseRo1Request(raw: unknown): SchemaFail | SchemaOk<Ro1RequestM
     value: {
       v: RO1_BROKER_VERSION,
       kind: 'req',
-      sessionId: raw.sessionId,
-      requestId: raw.requestId,
+      sessionId,
+      requestId,
       method,
       args: argsCheck.value,
     },
@@ -149,25 +152,28 @@ export function parseRo1Request(raw: unknown): SchemaFail | SchemaOk<Ro1RequestM
 
 export function parseRo1Response(raw: unknown): SchemaFail | SchemaOk<Ro1ResponseMessage> {
   if (!isPlainObject(raw)) return fail('MALFORMED', 'response must be a plain object');
-  if (raw.v !== RO1_BROKER_VERSION) return fail('MALFORMED', 'unsupported v');
-  if (raw.kind !== 'res') return fail('MALFORMED', 'kind must be res');
-  if (!isNonEmptyId(raw.sessionId)) return fail('MALFORMED', 'invalid sessionId');
-  if (!isNonEmptyId(raw.requestId)) return fail('MALFORMED', 'invalid requestId');
-  if (typeof raw.ok !== 'boolean') return fail('MALFORMED', 'ok must be boolean');
+  const sessionId = raw['sessionId'];
+  const requestId = raw['requestId'];
+  const ok = raw['ok'];
+  if (raw['v'] !== RO1_BROKER_VERSION) return fail('MALFORMED', 'unsupported v');
+  if (raw['kind'] !== 'res') return fail('MALFORMED', 'kind must be res');
+  if (!isNonEmptyId(sessionId)) return fail('MALFORMED', 'invalid sessionId');
+  if (!isNonEmptyId(requestId)) return fail('MALFORMED', 'invalid requestId');
+  if (typeof ok !== 'boolean') return fail('MALFORMED', 'ok must be boolean');
 
-  if (raw.ok === true) {
+  if (ok === true) {
     const keyErr = assertExactKeys(raw, RES_KEYS_OK);
     if (keyErr) return keyErr;
     if (!('result' in raw)) return fail('MALFORMED', 'ok response requires result');
-    const resultCheck = assertRo1JsonValue(raw.result, 'result');
+    const resultCheck = assertRo1JsonValue(raw['result'], 'result');
     if (!resultCheck.ok) return resultCheck;
     return {
       ok: true,
       value: {
         v: RO1_BROKER_VERSION,
         kind: 'res',
-        sessionId: raw.sessionId,
-        requestId: raw.requestId,
+        sessionId,
+        requestId,
         ok: true,
         result: resultCheck.value,
       },
@@ -176,10 +182,13 @@ export function parseRo1Response(raw: unknown): SchemaFail | SchemaOk<Ro1Respons
 
   const keyErr = assertExactKeys(raw, RES_KEYS_ERR);
   if (keyErr) return keyErr;
-  if (!isPlainObject(raw.error)) return fail('MALFORMED', 'error must be plain object');
-  const ek = assertExactKeys(raw.error, ERROR_KEYS);
+  const rawError = raw['error'];
+  if (!isPlainObject(rawError)) return fail('MALFORMED', 'error must be plain object');
+  const ek = assertExactKeys(rawError, ERROR_KEYS);
   if (ek) return ek;
-  if (typeof raw.error.code !== 'string' || typeof raw.error.message !== 'string') {
+  const code = rawError['code'];
+  const message = rawError['message'];
+  if (typeof code !== 'string' || typeof message !== 'string') {
     return fail('MALFORMED', 'error.code/message must be strings');
   }
   return {
@@ -187,10 +196,10 @@ export function parseRo1Response(raw: unknown): SchemaFail | SchemaOk<Ro1Respons
     value: {
       v: RO1_BROKER_VERSION,
       kind: 'res',
-      sessionId: raw.sessionId,
-      requestId: raw.requestId,
+      sessionId,
+      requestId,
       ok: false,
-      error: { code: raw.error.code, message: raw.error.message },
+      error: { code, message },
     },
   };
 }
@@ -224,27 +233,31 @@ function validateMethodArgs(
         return fail('INVALID_ARGS', `Client.new unsupported/forbidden key: ${k}`);
       }
     }
-    if (typeof a.rpcUrl !== 'string' || !isHarnessLoopbackRpcUrl(a.rpcUrl)) {
+    const rpcUrl = a['rpcUrl'];
+    const contractConfig = a['contractConfig'];
+    const storageWorkerUrl = a['storageWorkerUrl'];
+    const circuitsBaseUrl = a['circuitsBaseUrl'];
+    const circuitLock = a['circuitLock'];
+    const proverWorkerUrl = a['proverWorkerUrl'];
+    if (typeof rpcUrl !== 'string' || !isHarnessLoopbackRpcUrl(rpcUrl)) {
       return fail('INVALID_ARGS', 'Client.new.rpcUrl must be harness loopback');
     }
     if (
-      a.contractConfig === null ||
-      typeof a.contractConfig !== 'object' ||
-      Array.isArray(a.contractConfig)
+      contractConfig === null ||
+      typeof contractConfig !== 'object' ||
+      Array.isArray(contractConfig)
     ) {
       return fail('INVALID_ARGS', 'Client.new.contractConfig object required');
     }
     request = {
       method,
       args: {
-        rpcUrl: a.rpcUrl,
-        contractConfig: a.contractConfig as Record<string, unknown>,
-        ...(typeof a.storageWorkerUrl === 'string'
-          ? { storageWorkerUrl: a.storageWorkerUrl }
-          : {}),
-        ...(typeof a.circuitsBaseUrl === 'string' ? { circuitsBaseUrl: a.circuitsBaseUrl } : {}),
-        ...(a.circuitLock !== undefined ? { circuitLock: a.circuitLock } : {}),
-        ...(typeof a.proverWorkerUrl === 'string' ? { proverWorkerUrl: a.proverWorkerUrl } : {}),
+        rpcUrl,
+        contractConfig: contractConfig as unknown as Record<string, unknown>,
+        ...(typeof storageWorkerUrl === 'string' ? { storageWorkerUrl } : {}),
+        ...(typeof circuitsBaseUrl === 'string' ? { circuitsBaseUrl } : {}),
+        ...(circuitLock !== undefined ? { circuitLock } : {}),
+        ...(typeof proverWorkerUrl === 'string' ? { proverWorkerUrl } : {}),
       },
     };
   } else if (method === 'Client.aspState' || method === 'Client.allContractsData') {

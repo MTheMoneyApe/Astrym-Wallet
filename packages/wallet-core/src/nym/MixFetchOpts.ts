@@ -61,6 +61,10 @@ export type NymMixFetchSetupOptions = MixFetchOpts & {
    * Internal allowlist for offscreen policy only — never passed to createMixFetch.
    */
   gatewayAllowlist?: string[];
+  /**
+   * Official SetupMixFetchOps field. Forwarded by {@link toSetupMixFetchOps}.
+   */
+  responseBodyConfigMap?: unknown;
 };
 
 const OFFICIAL_TOP_LEVEL_KEYS = new Set([

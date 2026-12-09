@@ -166,7 +166,7 @@ describe('ApprovedIntent structure per op', () => {
 
   it('rejects missing required fields', () => {
     const bad = withDigests(baseIntent(), opBytes) as unknown as Record<string, unknown>;
-    delete bad.publicEffects;
+    delete bad['publicEffects'];
     const res = validateApprovedIntentStructure(bad);
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reasons.some((r) => /publicEffects/.test(r))).toBe(true);
@@ -493,8 +493,10 @@ describe('2.17 IntentStore atomic consume', () => {
     const failures = [a, b].filter((r) => !r.ok);
     expect(successes).toHaveLength(1);
     expect(failures).toHaveLength(1);
-    if (!failures[0]!.ok) {
-      expect(failures[0].error.code).toMatch(/ALREADY_CONSUMED|INVALID_TRANSITION/);
+    const failure = failures[0];
+    expect(failure !== undefined && !failure.ok).toBe(true);
+    if (failure && !failure.ok) {
+      expect(failure.error.code).toMatch(/ALREADY_CONSUMED|INVALID_TRANSITION/);
     }
     expect(store.get('intent-atomic')?.status).toBe('consumed');
   });

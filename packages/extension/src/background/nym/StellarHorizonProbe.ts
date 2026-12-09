@@ -117,20 +117,24 @@ export function parseHorizonPublicHalBody(
     return { kind: 'not_json', preview: preview(text) };
   }
 
-  const type = typeof json.type === 'string' ? json.type : null;
-  const title = typeof json.title === 'string' ? json.title : null;
-  const detail = typeof json.detail === 'string' ? json.detail : null;
+  const typeValue = json['type'];
+  const titleValue = json['title'];
+  const detailValue = json['detail'];
+  const statusValue = json['status'];
+  const type = typeof typeValue === 'string' ? typeValue : null;
+  const title = typeof titleValue === 'string' ? titleValue : null;
+  const detail = typeof detailValue === 'string' ? detailValue : null;
   const statusHint =
-    typeof json.status === 'number'
-      ? json.status
-      : typeof json.status === 'string' && /^\d+$/.test(json.status)
-        ? Number(json.status)
+    typeof statusValue === 'number'
+      ? statusValue
+      : typeof statusValue === 'string' && /^\d+$/.test(statusValue)
+        ? Number(statusValue)
         : null;
 
   // Horizon problem+json style errors
   if (
     (type && type.includes('horizon-errors')) ||
-    (title && !json.last_ledger && !json.network_passphrase)
+    (title && !json['last_ledger'] && !json['network_passphrase'])
   ) {
     if (type || title || detail) {
       return {
@@ -143,18 +147,20 @@ export function parseHorizonPublicHalBody(
     }
   }
 
-  const horizonVersion =
-    typeof json.horizon_version === 'string' ? json.horizon_version : null;
+  const horizonVersionValue = json['horizon_version'];
+  const networkPassphraseValue = json['network_passphrase'];
+  const lastLedgerValue = json['last_ledger'];
+  const lastLedgerBaseFeeValue = json['last_ledger_base_fee'];
+  const horizonVersion = typeof horizonVersionValue === 'string' ? horizonVersionValue : null;
   const networkPassphrase =
-    typeof json.network_passphrase === 'string' ? json.network_passphrase : null;
+    typeof networkPassphraseValue === 'string' ? networkPassphraseValue : null;
   const lastLedger =
-    typeof json.last_ledger === 'string' || typeof json.last_ledger === 'number'
-      ? String(json.last_ledger)
+    typeof lastLedgerValue === 'string' || typeof lastLedgerValue === 'number'
+      ? String(lastLedgerValue)
       : null;
   const lastLedgerBaseFee =
-    typeof json.last_ledger_base_fee === 'string' ||
-    typeof json.last_ledger_base_fee === 'number'
-      ? String(json.last_ledger_base_fee)
+    typeof lastLedgerBaseFeeValue === 'string' || typeof lastLedgerBaseFeeValue === 'number'
+      ? String(lastLedgerBaseFeeValue)
       : null;
 
   if (options?.expectFeeStats) {
@@ -191,10 +197,10 @@ export function parseHorizonPublicHalBody(
   };
 }
 
-function emptyResult(
-  partial: Omit<StellarHorizonProbeResult, never> &
-    Partial<StellarHorizonProbeResult>,
-): StellarHorizonProbeResult {
+function emptyResult(partial: Partial<StellarHorizonProbeResult>): StellarHorizonProbeResult {
+  // Defaults occupy every field. The spread still wins at runtime when a caller
+  // sets a field. The assertion keeps exactOptional from treating each spread
+  // key as possibly undefined.
   return {
     state: 'error',
     transport: 'nym',
@@ -218,7 +224,7 @@ function emptyResult(
     message: '',
     transportFetchInvoked: false,
     ...partial,
-  };
+  } as StellarHorizonProbeResult;
 }
 
 /**

@@ -24,7 +24,7 @@ import {
   type UncertainTxSessionFlag,
   type TrustedStellarTransferReview,
   type StellarTransactionResult,
-} from '../../../wallet-core/src/stellar/transaction/types.js';
+} from '@solanym/wallet-core';
 
 describe('Stage 1: Stellar IPC Schemas & Types', () => {
   const VALID_HASH_64 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';

@@ -43,7 +43,7 @@ import {
 } from './sppHostWritePool.js';
 import { initializeSppHostWritePool } from './sppHostWritePoolFactory.js';
 import { NETHERMIND_PUBLIC_TESTNET_SOURCE_COMMIT } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
-import type { Client } from 'stellar-private-payments';
+import type { Client } from './sppSdkTypes.js';
 import { Networks } from '@stellar/stellar-sdk';
 import { SppHostRemoteSigner } from './sppHostRemoteSigner.js';
 import { openSppEncryptedStorage } from './sppStorageKeyProvider.js';
@@ -306,7 +306,8 @@ export class SppHostController {
       if (this._phase !== 'ready' || !this._assets || !this._facadeModule) {
         throw new Error('Facade probe must succeed before session construction');
       }
-      if (this._phase === 'loading' || this._wasmPhase === 'initializing') {
+      // Phase is already 'ready' here; a loading phase threw above.
+      if (this._wasmPhase === 'initializing') {
         throw new Error('Cannot construct session while another host operation is in progress');
       }
 

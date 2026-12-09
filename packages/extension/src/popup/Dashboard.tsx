@@ -75,8 +75,8 @@ function coerceNymUiSnapshot(snap: {
   gatewayIdentityKey?: string | null | undefined;
   gatewayHostPermissionGranted?: boolean | null | undefined;
   gatewayHostPermissionPattern?: string | null | undefined;
-}): NymUiSnapshot {
-  const out: NymUiSnapshot = {
+}): NymUiSnapshot & { mode: NymTransportMode } {
+  const out: NymUiSnapshot & { mode: NymTransportMode } = {
     state: snap.state,
     lastError: snap.lastError,
     connected: snap.connected,
@@ -1235,17 +1235,17 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
         if (res.txHash) {
           const transport: TxTransportKind = nymSnapshot.mode === 'nym' ? 'nym' : 'direct';
           void recordTxTransport(res.txHash, transport).then((map) => setTxTransportHistory(map));
-          setSessionTxs((prev) => [
-            {
-              id: res.txHash!,
-              txHash: res.txHash!,
-              direction: 'received',
-              amountXlm: '10000',
-              createdAt: new Date().toISOString(),
-              transport,
-            },
-            ...prev.filter((item) => item.txHash !== res.txHash),
-          ].slice(0, 5));
+          const funded: DashboardRecentTx = {
+            id: res.txHash!,
+            txHash: res.txHash!,
+            direction: 'received',
+            amountXlm: '10000',
+            createdAt: new Date().toISOString(),
+            transport,
+          };
+          setSessionTxs((prev) =>
+            [funded, ...prev.filter((item) => item.txHash !== res.txHash)].slice(0, 5),
+          );
         }
         await fetchBalance(targetAddress, account?.index);
       } else {
@@ -1665,7 +1665,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
   const syncGateFromSnapshot = (snap: {
     mode: NymTransportMode;
     connected: boolean;
-    preferenceHydrated?: boolean;
+    preferenceHydrated?: boolean | undefined;
   }) => {
     setFriendbotGate(
       applyFriendbotModeStatus({
@@ -2203,17 +2203,17 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
           transportMode={nymSnapshot.mode === 'nym' ? 'nym' : 'direct'}
           onStellarSent={(tx) => {
             setTxTransportHistory((prev) => ({ ...prev, [tx.txHash]: tx.transport }));
-            setSessionTxs((prev) => [
-              {
-                id: tx.txHash,
-                txHash: tx.txHash,
-                direction: 'sent',
-                amountXlm: tx.amountXlm,
-                createdAt: tx.createdAt,
-                transport: tx.transport,
-              },
-              ...prev.filter((item) => item.txHash !== tx.txHash),
-            ].slice(0, 5));
+            const sent: DashboardRecentTx = {
+              id: tx.txHash,
+              txHash: tx.txHash,
+              direction: 'sent',
+              amountXlm: tx.amountXlm,
+              createdAt: tx.createdAt,
+              transport: tx.transport,
+            };
+            setSessionTxs((prev) =>
+              [sent, ...prev.filter((item) => item.txHash !== tx.txHash)].slice(0, 5),
+            );
           }}
           privatePaymentsEnabled={sppSelected && nymReadyForSpp}
           privatePreparePhase={sppPrepareStatus?.phase ?? 'idle'}
