@@ -22,26 +22,26 @@ describe('Send XLM screen (Stellar mode)', () => {
       onComplete: vi.fn(),
     }));
 
-    expect(markup).toContain('Enviar XLM');
+    expect(markup).toContain('Send XLM');
     expect(markup).toContain('Stellar Testnet');
-    expect(markup).toContain('Dirección Stellar (G...)');
-    expect(markup).toContain('Importe (XLM)');
-    expect(markup).toContain('Memo (opcional, máx 28 car.)');
-    expect(markup).toContain('Máximo');
-    expect(markup).toContain('Saldo disponible');
-    expect(markup).toContain('Resumen estimado');
+    expect(markup).toContain('Stellar address (G...)');
+    expect(markup).toContain('Amount (XLM)');
+    expect(markup).toContain('Memo (optional, max 28 bytes)');
+    expect(markup).toContain('Max');
+    expect(markup).toContain('Available balance');
+    expect(markup).toContain('Estimated summary');
     expect(markup).not.toContain('SPL no disponible');
   });
 
   it('validates Stellar recipient and XLM amount correctly', () => {
     expect(validateXlmTransferInput(STELLAR_DESTINATION, '10.5', STELLAR_SOURCE)).toBeNull();
-    expect(validateXlmTransferInput('', '1', STELLAR_SOURCE)).toContain('destinataria de Stellar');
-    expect(validateXlmTransferInput('invalid-address', '1', STELLAR_SOURCE)).toContain('StrKey G...');
-    expect(validateXlmTransferInput(STELLAR_SOURCE, '1', STELLAR_SOURCE)).toContain('misma que la cuenta de origen');
-    expect(validateXlmTransferInput(STELLAR_DESTINATION, '', STELLAR_SOURCE)).toContain('importe en XLM');
-    expect(validateXlmTransferInput(STELLAR_DESTINATION, '0', STELLAR_SOURCE)).toContain('mayor que cero');
-    expect(validateXlmTransferInput(STELLAR_DESTINATION, '-5', STELLAR_SOURCE)).toContain('positivo');
-    expect(validateXlmTransferInput(STELLAR_DESTINATION, '1.12345678', STELLAR_SOURCE)).toContain('hasta 7 decimales');
+    expect(validateXlmTransferInput('', '1', STELLAR_SOURCE)).toContain('Stellar destination');
+    expect(validateXlmTransferInput('invalid-address', '1', STELLAR_SOURCE)).toContain('StrKey');
+    expect(validateXlmTransferInput(STELLAR_SOURCE, '1', STELLAR_SOURCE)).toContain('same as the source');
+    expect(validateXlmTransferInput(STELLAR_DESTINATION, '', STELLAR_SOURCE)).toContain('XLM amount');
+    expect(validateXlmTransferInput(STELLAR_DESTINATION, '0', STELLAR_SOURCE)).toContain('greater than zero');
+    expect(validateXlmTransferInput(STELLAR_DESTINATION, '-5', STELLAR_SOURCE)).toContain('positive');
+    expect(validateXlmTransferInput(STELLAR_DESTINATION, '1.12345678', STELLAR_SOURCE)).toContain('7 decimal');
     expect(validateXlmTransferInput(STELLAR_DESTINATION, '1.1234567', STELLAR_SOURCE)).toBeNull();
   });
 
@@ -49,7 +49,7 @@ describe('Send XLM screen (Stellar mode)', () => {
     expect(validateStellarMemo('')).toBeNull();
     expect(validateStellarMemo('Short memo')).toBeNull();
     expect(validateStellarMemo('1234567890123456789012345678')).toBeNull(); // 28 chars ASCII
-    expect(validateStellarMemo('12345678901234567890123456789')).toContain('no puede superar los 28 bytes'); // 29 chars ASCII
+    expect(validateStellarMemo('12345678901234567890123456789')).toContain('cannot exceed 28 bytes'); // 29 chars ASCII
   });
 
   it('on StellarFeeChangedError clears review, returns to idle, and asks the user to review again', () => {
@@ -59,7 +59,7 @@ describe('Send XLM screen (Stellar mode)', () => {
     expect(resolveStellarSendFailure(feeErr)).toEqual({
       clearStellarReview: true,
       status: 'idle',
-      errorMessage: 'La comisión de red cambió. Vuelve a revisar la operación.',
+      errorMessage: 'The network fee changed. Review the operation again.',
     });
   });
 

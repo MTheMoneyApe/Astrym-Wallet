@@ -48,6 +48,9 @@ import {
   type TxTransportKind,
 } from '../shared/txTransportHistory.js';
 import { bindNymRuntimeStatus } from '../shared/nymRuntimeStatus.js';
+import { LanguageSelect } from './i18n/LanguageSelect.js';
+import { getLocale, t } from './i18n/locale.js';
+import { useI18n } from './i18n/useI18n.js';
 import { beginGatewayPermissionRequestFromUserGesture } from './nymPermissionGesture.js';
 import { NYM_LIVE_SMOKE_EXECUTION_AUTHORIZED } from '../nym-offscreen/liveSmokeAuth.js';
 import { NYM_VERIFIED_GATEWAY } from '../nym-offscreen/verifiedGateway.js';
@@ -150,6 +153,20 @@ export function formatPublicAddress(address: string): string {
   return `${address.slice(0, 4)}...${address.slice(-4)}`;
 }
 
+function localizeStoredMessage(message: string): string {
+  const timeout = 'Timeout: ';
+  const network = 'Network Error: ';
+  const generic = 'Error: ';
+  const created = ' created. Select it to make it active.';
+  if (message.startsWith(timeout)) return t('Timeout: {error}', { error: message.slice(timeout.length) });
+  if (message.startsWith(network)) return t('Network Error: {error}', { error: message.slice(network.length) });
+  if (message.startsWith(generic)) return t('Error: {error}', { error: message.slice(generic.length) });
+  if (message.endsWith(created)) {
+    return t('{label} created. Select it to make it active.', { label: message.slice(0, -created.length) });
+  }
+  return t(message);
+}
+
 async function writeClipboardText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
@@ -175,7 +192,7 @@ export async function copyPublicAddress(
   writeText: (text: string) => Promise<void> = writeClipboardText,
 ): Promise<string> {
   await writeText(address);
-  return '¡Dirección copiada!';
+  return 'Address copied!';
 }
 
 function CopyAddressButton({
@@ -200,7 +217,7 @@ function CopyAddressButton({
     try {
       setCopyStatus(await copyPublicAddress(address));
     } catch {
-      setCopyStatus('No se pudo copiar la dirección. Comprueba el acceso al portapapeles.');
+      setCopyStatus('Could not copy the address. Check clipboard access.');
     }
 
     if (statusTimer.current !== null) clearTimeout(statusTimer.current);
@@ -214,11 +231,11 @@ function CopyAddressButton({
           type="button"
           role={menuItem ? 'menuitem' : undefined}
           onClick={handleCopy}
-          aria-label={`Copy full public address for ${label}`}
-          title={copyStatus || 'Copy full public address'}
+          aria-label={t('Copy full public address for {label}', { label })}
+          title={copyStatus ? t(copyStatus) : t('Copy full public address')}
           className="account-copy-inline"
         >
-          <span>{copyStatus === '¡Dirección copiada!' ? 'Copiada ✓' : formatPublicAddress(address)}</span>
+          <span>{copyStatus === 'Address copied!' ? t('Copied ✓') : formatPublicAddress(address)}</span>
           <span aria-hidden="true" style={{ position: 'relative', flex: '0 0 12px', width: 12, height: 12 }}>
             <span style={{ position: 'absolute', top: 0, left: 3, width: 7, height: 8, border: '1px solid currentColor', borderRadius: 1.5 }} />
             <span style={{ position: 'absolute', top: 3, left: 0, width: 7, height: 8, border: '1px solid currentColor', borderRadius: 1.5, background: 'var(--bg-color)' }} />
@@ -234,8 +251,8 @@ function CopyAddressButton({
         type="button"
         role={menuItem ? 'menuitem' : undefined}
         onClick={handleCopy}
-        aria-label={`Copy full public address for ${label}`}
-        title="Copy full public address"
+        aria-label={t('Copy full public address for {label}', { label })}
+        title={t('Copy full public address')}
         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', minHeight: 34, padding: '6px 8px', border: '1px solid var(--border-dark)', borderRadius: 6, background: 'transparent', color: 'var(--text-sec)', textAlign: 'left', cursor: 'pointer' }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'monospace', fontSize: '0.72rem' }}>{formatPublicAddress(address)}</span>
@@ -244,7 +261,7 @@ function CopyAddressButton({
           <span style={{ position: 'absolute', top: 4, left: 1, width: 8, height: 9, border: '1px solid currentColor', borderRadius: 2, background: 'var(--surface-color)' }} />
         </span>
       </button>
-      {copyStatus && <p role={copyStatus === '¡Dirección copiada!' ? 'status' : 'alert'} style={{ margin: '4px 2px', color: copyStatus === '¡Dirección copiada!' ? 'var(--accent-color)' : 'var(--error-color)', fontSize: '0.72rem' }}>{copyStatus}</p>}
+      {copyStatus && <p role={copyStatus === 'Address copied!' ? 'status' : 'alert'} style={{ margin: '4px 2px', color: copyStatus === 'Address copied!' ? 'var(--accent-color)' : 'var(--error-color)', fontSize: '0.72rem' }}>{t(copyStatus)}</p>}
     </div>
   );
 }
@@ -350,7 +367,7 @@ export function AccountMenu({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={activeAccount ? `Account menu, active ${activeAccount.label}` : 'Choose an account'}
+        aria-label={activeAccount ? t('Account menu, active {label}', { label: activeAccount.label }) : t('Choose an account')}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls="solanym-account-menu"
@@ -374,7 +391,7 @@ export function AccountMenu({
           {activeAccount?.label.trim().slice(0, 1).toUpperCase() || '?'}
         </span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left', flex: 1, fontSize: '0.82rem', fontWeight: 600 }}>
-          {activeAccount?.label || 'Choose account'}
+          {activeAccount?.label || t('Choose account')}
         </span>
         <span aria-hidden="true" style={{ flex: '0 0 auto', width: 7, height: 7, borderRight: '1.5px solid currentColor', borderBottom: '1.5px solid currentColor', transform: open ? 'rotate(225deg)' : 'rotate(45deg)', margin: open ? '4px 2px 0' : '0 2px 4px' }} />
       </button>
@@ -384,13 +401,13 @@ export function AccountMenu({
           id="solanym-account-menu"
           className="account-menu-panel"
           role="menu"
-          aria-label="Wallet accounts"
+          aria-label={t('Wallet accounts')}
           aria-busy={loading || busy}
         >
           {loading ? (
-            <p className="text-secondary" style={{ margin: 0, padding: '8px 6px', fontSize: '0.8rem' }}>Loading accounts...</p>
+            <p className="text-secondary" style={{ margin: 0, padding: '8px 6px', fontSize: '0.8rem' }}>{t('Loading accounts...')}</p>
           ) : accounts.length === 0 ? (
-            <p className="text-secondary" style={{ margin: 0, padding: '8px 6px', fontSize: '0.8rem' }}>No accounts yet.</p>
+            <p className="text-secondary" style={{ margin: 0, padding: '8px 6px', fontSize: '0.8rem' }}>{t('No accounts yet.')}</p>
           ) : accounts.map((accountItem) => {
             const isActive = activeIndex === accountItem.index;
             const isEditing = editingIndex === accountItem.index;
@@ -405,15 +422,15 @@ export function AccountMenu({
                   <form onSubmit={handleRename} style={{ display: 'flex', gap: 6, flex: 1, minWidth: 0 }}>
                     <input
                       autoFocus
-                      aria-label={`New name for ${accountItem.label}`}
+                      aria-label={t('New name for {label}', { label: accountItem.label })}
                       value={editingLabel}
                       maxLength={40}
                       onChange={(event) => setEditingLabel(event.target.value)}
                       disabled={actionsDisabled}
                       style={{ minWidth: 0, flex: 1, padding: '5px 8px', border: '1px solid var(--border-dark)', borderRadius: 6, background: 'var(--bg-color)', color: 'var(--text-main)', fontSize: '0.8rem' }}
                     />
-                    <button type="submit" className="btn-outline" disabled={actionsDisabled || !editingLabel.trim()} aria-label={`Save name for ${accountItem.label}`} style={{ padding: '4px 8px', fontSize: '0.72rem' }}>Save</button>
-                    <button type="button" className="btn-outline" disabled={actionsDisabled} onClick={() => setEditingIndex(null)} aria-label="Cancel rename" style={{ padding: '4px 8px', fontSize: '0.72rem' }}>Cancel</button>
+                    <button type="submit" className="btn-outline" disabled={actionsDisabled || !editingLabel.trim()} aria-label={t('Save name for {label}', { label: accountItem.label })} style={{ padding: '4px 8px', fontSize: '0.72rem' }}>{t('Save')}</button>
+                    <button type="button" className="btn-outline" disabled={actionsDisabled} onClick={() => setEditingIndex(null)} aria-label={t('Cancel rename')} style={{ padding: '4px 8px', fontSize: '0.72rem' }}>{t('Cancel')}</button>
                   </form>
                 ) : (
                   <>
@@ -426,7 +443,7 @@ export function AccountMenu({
                       }}
                       disabled={actionsDisabled}
                       aria-current={isActive ? 'true' : undefined}
-                      aria-label={`${isActive ? 'Active account' : 'Select account'}: ${accountItem.label}`}
+                      aria-label={t('{action}: {label}', { action: isActive ? t('Active account') : t('Select account'), label: accountItem.label })}
                       style={{ cursor: busy ? 'wait' : 'pointer' }}
                     >
                       <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', flex: '0 0 22px', width: 22, height: 22, borderRadius: '50%', border: `1px solid ${isActive ? 'var(--accent-color)' : 'var(--border-dark)'}`, color: isActive ? 'var(--accent-color)' : 'var(--text-sec)', fontSize: '0.7rem', fontWeight: 700 }}>
@@ -434,7 +451,7 @@ export function AccountMenu({
                       </span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1, fontSize: '0.8rem', fontWeight: 600 }}>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{accountItem.label}</span>
-                        {isActive && <span style={{ flex: '0 0 auto', color: 'var(--accent-color)', fontSize: '0.65rem' }}>Active</span>}
+                        {isActive && <span style={{ flex: '0 0 auto', color: 'var(--accent-color)', fontSize: '0.65rem' }}>{t('Active')}</span>}
                       </span>
                     </button>
                     <div className="account-menu-row__actions">
@@ -444,15 +461,15 @@ export function AccountMenu({
                         role="menuitem"
                         className="btn-outline"
                         disabled={actionsDisabled}
-                        aria-label={`Rename ${accountItem.label}`}
-                        title={`Rename ${accountItem.label}`}
+                        aria-label={t('Rename {label}', { label: accountItem.label })}
+                        title={t('Rename {label}', { label: accountItem.label })}
                         onClick={() => {
                           setEditingIndex(accountItem.index);
                           setEditingLabel(accountItem.label);
                         }}
                         style={{ padding: '4px 6px', fontSize: '0.69rem', minBlockSize: 26 }}
                       >
-                        Rename
+                        {t('Rename')}
                       </button>
                     </div>
                   </>
@@ -464,15 +481,15 @@ export function AccountMenu({
           <div style={{ height: 1, margin: '5px 4px', background: 'var(--border-color)' }} />
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 6 }}>
             <button type="button" role="menuitem" className="btn-outline" onClick={() => void onCreate()} disabled={actionsDisabled} style={{ width: '100%', textAlign: 'center', padding: '6px 8px', fontSize: '0.76rem' }}>
-              {busy ? 'Working...' : '+ Create account'}
+              {busy ? t('Working...') : t('+ Create account')}
             </button>
-            <button type="button" role="menuitem" className="btn-outline" disabled title="Account import is not available yet." style={{ width: '100%', textAlign: 'center', padding: '6px 8px', fontSize: '0.76rem', opacity: 0.5, cursor: 'not-allowed' }}>
-              Import account
+            <button type="button" role="menuitem" className="btn-outline" disabled title={t('Account import is not available yet.')} style={{ width: '100%', textAlign: 'center', padding: '6px 8px', fontSize: '0.76rem', opacity: 0.5, cursor: 'not-allowed' }}>
+              {t('Import account')}
             </button>
           </div>
-          <p className="text-secondary" style={{ margin: '4px 4px 0', fontSize: '0.66rem' }}>Account import is not available yet.</p>
-          {error && <p role="alert" className="error-text" style={{ margin: '6px 4px 2px', fontSize: '0.76rem' }}>{error}</p>}
-          {notice && <p role="status" className="text-secondary" style={{ margin: '6px 4px 2px', fontSize: '0.76rem' }}>{notice}</p>}
+          <p className="text-secondary" style={{ margin: '4px 4px 0', fontSize: '0.66rem' }}>{t('Account import is not available yet.')}</p>
+          {error && <p role="alert" className="error-text" style={{ margin: '6px 4px 2px', fontSize: '0.76rem' }}>{localizeStoredMessage(error)}</p>}
+          {notice && <p role="status" className="text-secondary" style={{ margin: '6px 4px 2px', fontSize: '0.76rem' }}>{localizeStoredMessage(notice)}</p>}
         </div>
       )}
     </div>
@@ -506,12 +523,12 @@ function ReceiveAddressView({ account, onBack }: { account: { address: string; l
     return (
       <div className="view-container">
         <div className="header">
-          <button onClick={onBack} className="btn-icon">&larr; Back</button>
-          <h2>Receive</h2>
+          <button onClick={onBack} className="btn-icon">&larr; {t('Back')}</button>
+          <h2>{t('Receive')}</h2>
           <div style={{ width: 45 }} />
         </div>
         <div className="card" style={{ padding: 20 }}>
-          <p className="text-secondary" style={{ margin: 0 }}>No active account is available to receive funds.</p>
+          <p className="text-secondary" style={{ margin: 0 }}>{t('No active account is available to receive funds.')}</p>
         </div>
       </div>
     );
@@ -521,15 +538,15 @@ function ReceiveAddressView({ account, onBack }: { account: { address: string; l
     try {
       setCopyStatus(await copyPublicAddress(account.address));
     } catch {
-      setCopyStatus('No se pudo copiar la dirección. Comprueba el acceso al portapapeles.');
+      setCopyStatus('Could not copy the address. Check clipboard access.');
     }
   };
 
   return (
     <div className="view-container" style={{ overflowY: 'auto' }}>
       <div className="header">
-        <button onClick={onBack} className="btn-icon">&larr; Back</button>
-        <h2>Receive</h2>
+        <button onClick={onBack} className="btn-icon">&larr; {t('Back')}</button>
+        <h2>{t('Receive')}</h2>
         <div style={{ width: 45 }} />
       </div>
 
@@ -538,30 +555,32 @@ function ReceiveAddressView({ account, onBack }: { account: { address: string; l
           {qrUrl ? (
             <img
               src={qrUrl}
-              alt={`Receive address QR for ${account.address}`}
+              alt={t('Receive address QR for {address}', { address: account.address })}
               className="receive-qr"
               style={{ width: 200, height: 200, display: 'block', background: '#fff', borderRadius: 12, border: '1px solid var(--border-dark)' }}
             />
           ) : null}
         </div>
 
-        {qrError ? <p className="error-text" style={{ margin: 0 }}>{qrError}</p> : null}
+        {qrError ? <p className="error-text" style={{ margin: 0 }}>{t(qrError)}</p> : null}
 
         <div style={{ width: '100%' }}>
-          <p className="text-secondary" style={{ margin: '0 0 8px', fontSize: '0.72rem' }}>Public address</p>
+          <p className="text-secondary" style={{ margin: '0 0 8px', fontSize: '0.72rem' }}>{t('Public address')}</p>
           <div className="address-wrap" style={{ background: 'var(--bg-color)', border: '1px solid var(--border-dark)', borderRadius: 10, padding: '10px 12px', fontSize: '0.76rem', lineHeight: 1.5 }}>
             {account.address}
           </div>
         </div>
 
         <button onClick={() => void handleCopy()} className="btn-primary" style={{ width: '100%' }}>
-          Copy address
+          {t('Copy address')}
         </button>
 
-        {copyStatus ? <p role={copyStatus === '¡Dirección copiada!' ? 'status' : 'alert'} style={{ margin: 0, fontSize: '0.75rem', color: copyStatus === '¡Dirección copiada!' ? 'var(--accent-color)' : 'var(--error-color)' }}>{copyStatus}</p> : null}
+        {copyStatus ? <p role={copyStatus === 'Address copied!' ? 'status' : 'alert'} style={{ margin: 0, fontSize: '0.75rem', color: copyStatus === 'Address copied!' ? 'var(--accent-color)' : 'var(--error-color)' }}>{t(copyStatus)}</p> : null}
 
         <p className="text-secondary" style={{ margin: 0, fontSize: '0.76rem', textAlign: 'center' }}>
-          This is your public address for receiving {account.address.startsWith('G') ? 'XLM on Stellar Testnet' : 'SOL on Devnet'}.
+          {t('This is your public address for receiving {network}.', {
+            network: account.address.startsWith('G') ? t('XLM on Stellar Testnet') : t('SOL on Devnet'),
+          })}
         </p>
       </div>
     </div>
@@ -662,11 +681,11 @@ export function FriendbotFundButton({
           opacity: blocked ? 0.55 : 1,
         }}
       >
-        {fundingLoading ? 'Fondeando en Testnet…' : 'Fondear Testnet (10,000 XLM)'}
+        {fundingLoading ? t('Funding on Testnet…') : t('Fund Testnet (10,000 XLM)')}
       </button>
       {notice ? (
         <p id={FRIENDBOT_FUND_NOTICE_ID} role="status" style={{ margin: '8px 0 0', fontSize: '0.76rem', lineHeight: 1.4, color: 'var(--text-sec)' }}>
-          {notice}
+          {t(notice)}
         </p>
       ) : null}
     </>
@@ -721,7 +740,7 @@ export function formatShortTxDate(iso: string): string {
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   try {
-    return new Date(parsed).toLocaleString('es-ES', {
+    return new Date(parsed).toLocaleString(getLocale(), {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -786,10 +805,10 @@ export function RecentActivityCard({
 }) {
   return (
     <section className="card activity-card" data-testid="dashboard-recent-activity">
-      <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600 }}>Historial reciente</h3>
+      <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600 }}>{t('Recent activity')}</h3>
       {loading && items.length === 0 ? (
         <p className="text-secondary" style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.4 }}>
-          Cargando historial…
+          {t('Loading history…')}
         </p>
       ) : items.length > 0 ? (
         <ul className="activity-list">
@@ -800,7 +819,7 @@ export function RecentActivityCard({
                 <div className="activity-item__main">
                   <div className="activity-item__top">
                     <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-                      {isSent ? 'Enviado' : 'Recibido'}
+                      {isSent ? t('Sent') : t('Received')}
                     </span>
                     {item.transport === 'nym' ? (
                       <span className="tx-badge tx-badge--nym" data-testid="tx-transport-badge">
@@ -808,7 +827,7 @@ export function RecentActivityCard({
                       </span>
                     ) : item.transport === 'direct' ? (
                       <span className="tx-badge tx-badge--direct" data-testid="tx-transport-badge">
-                        Directo
+                        {t('Direct')}
                       </span>
                     ) : null}
                   </div>
@@ -843,15 +862,15 @@ export function RecentActivityCard({
         </ul>
       ) : blockedByNym ? (
         <p className="text-secondary" style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.4 }}>
-          Conecta Nym para cargar el historial desde Horizon.
+          {t('Connect Nym to load history from Horizon.')}
         </p>
       ) : error ? (
         <p className="text-secondary" style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.4 }}>
-          No se pudo cargar el historial reciente.
+          {t('Could not load recent history.')}
         </p>
       ) : (
         <p className="text-secondary" style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.4 }}>
-          Aún no hay movimientos recientes en esta cuenta.
+          {t('No recent activity on this account yet.')}
         </p>
       )}
     </section>
@@ -876,7 +895,7 @@ export function PrivacyModeSelector({
 
   return (
     <div className="card privacy-card" data-testid="dashboard-privacy-selector">
-      <div className="privacy-switcher" role="group" aria-label="Modo de privacidad">
+      <div className="privacy-switcher" role="group" aria-label={t('Privacy mode')}>
         <button
           type="button"
           className="privacy-switcher__btn"
@@ -886,7 +905,7 @@ export function PrivacyModeSelector({
           onClick={onSelectDirect}
         >
           <span className={`privacy-dot ${isDirect ? 'privacy-dot--direct' : ''}`} aria-hidden="true" />
-          Modo Normal
+          {t('Normal mode')}
         </button>
         <button
           type="button"
@@ -900,14 +919,14 @@ export function PrivacyModeSelector({
             className={`privacy-dot ${isNym ? (snapshot.connected ? 'privacy-dot--nym' : 'privacy-dot--blocked') : ''}`}
             aria-hidden="true"
           />
-          {connecting ? 'Conectando Nym…' : 'Modo Privado Nym'}
+          {connecting ? t('Connecting Nym…') : t('Nym private mode')}
         </button>
       </div>
       <div className="row-between" style={{ flexWrap: 'wrap' }}>
         <PrivacyModeIndicator snapshot={snapshot} />
         {isNym && !snapshot.connected && !connecting ? (
           <span style={{ fontSize: '0.72rem', color: 'var(--text-sec)' }}>
-            Red bloqueada por seguridad
+            {t('Network blocked for safety')}
           </span>
         ) : null}
       </div>
@@ -916,6 +935,7 @@ export function PrivacyModeSelector({
 }
 
 export function Dashboard({ onLock }: { onLock: () => void }) {
+  useI18n();
   const [account, setAccount] = useState<{ address: string; label: string; index: number } | null>(null);
   const [balance, setBalance] = useState<string>('--');
   const [balanceLoading, setBalanceLoading] = useState(false);
@@ -1211,7 +1231,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
     try {
       const res = await sendIpcMessage('FUND_STELLAR_TESTNET_ACCOUNT', { address: targetAddress });
       if (res.success) {
-        setFundingMessage('Cuenta fondeada con 10,000 XLM de Testnet. Actualizando saldo…');
+        setFundingMessage('Testnet account funded with 10,000 XLM. Updating balance…');
         if (res.txHash) {
           const transport: TxTransportKind = nymSnapshot.mode === 'nym' ? 'nym' : 'direct';
           void recordTxTransport(res.txHash, transport).then((map) => setTxTransportHistory(map));
@@ -1703,7 +1723,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
             connected: false,
             documentReady: false,
             lastError:
-              'Host permission not granted. Grant the gateway, then Connect. Permission ≠ Mixnet Ready.',
+              'Host permission not granted. Grant the gateway, then Connect. Permission is not Mixnet Ready.',
             diagnosticCode: 'PERMISSION_DENIED',
             gatewayHostPermissionGranted: false,
           }));
@@ -1832,7 +1852,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
       setNymSnapshot((prev) => ({
         ...prev,
         lastError:
-          'El webapp de Android no usa permisos de host de Chrome. Pulsa Connect: el gateway verificado se configura solo y MixFetch corre en esta página.',
+          'The Android webapp does not use Chrome host permissions. Tap Connect: the verified gateway is configured automatically and MixFetch runs on this page.',
         diagnosticCode: 'OK',
       }));
       return;
@@ -1883,7 +1903,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
             state: 'disconnected',
             connected: false,
             lastError:
-              'Host permission not granted (denied, dismissed, or Chrome contains()=false). Click Grant permission again; Connect will stay blocked until contains() is true. Permission ≠ Mixnet Ready.',
+              'Host permission not granted (denied, dismissed, or Chrome contains()=false). Click Grant permission again; Connect stays blocked until contains() is true. Permission is not Mixnet Ready.',
             diagnosticCode: 'PERMISSION_DENIED',
             gatewayHostPermissionGranted: false,
           }));
@@ -2305,9 +2325,13 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
     return (
       <div className="view-container" style={{ overflowY: 'auto' }}>
         <div className="header">
-          <button onClick={() => setView('dashboard')} className="btn-icon">&larr; Volver</button>
-          <h2>Ajustes</h2>
+          <button onClick={() => setView('dashboard')} className="btn-icon">&larr; {t('Back')}</button>
+          <h2>{t('Settings')}</h2>
           <div style={{ width: 52 }}></div>
+        </div>
+
+        <div className="card" style={{ marginBottom: 16 }}>
+          <LanguageSelect />
         </div>
 
         <NymTransportPanel
@@ -2331,18 +2355,18 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
         />
 
         <div className="card" style={{ marginBottom: 16 }}>
-          <h3 style={{ margin: '0 0 10px 0', fontSize: '0.96rem' }}>Apariencia</h3>
+          <h3 style={{ margin: '0 0 10px 0', fontSize: '0.96rem' }}>{t('Appearance')}</h3>
           <select 
             value={themePreset} 
             onChange={e => handleThemeChange(e.target.value)}
             className="input-field"
             style={{ width: '100%', marginBottom: themePreset === 'custom' ? 14 : 0 }}
           >
-            <option value="astrym">Astrym (Oscuro)</option>
-            <option value="midnight">Midnight Green</option>
-            <option value="lightmint">Light Mint</option>
-            <option value="forest">Forest</option>
-            <option value="custom">Colores personalizados</option>
+            <option value="astrym">{t('Astrym (Dark)')}</option>
+            <option value="midnight">{t('Midnight Green')}</option>
+            <option value="lightmint">{t('Light Mint')}</option>
+            <option value="forest">{t('Forest')}</option>
+            <option value="custom">{t('Custom colors')}</option>
           </select>
           
           {themePreset === 'custom' && (
@@ -2363,11 +2387,11 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
         </div>
 
         <div className="card" style={{ marginBottom: 16 }}>
-          <h3 style={{ margin: '0 0 6px', fontSize: '0.96rem' }}>Bloqueo automático</h3>
+          <h3 style={{ margin: '0 0 6px', fontSize: '0.96rem' }}>{t('Auto-lock')}</h3>
           <p className="text-secondary" style={{ margin: '0 0 12px', fontSize: '0.8rem', lineHeight: 1.45 }}>
-            Bloquea la wallet tras este tiempo sin actividad para proteger tus fondos.
+            {t('Locks the wallet after this period without activity to protect your funds.')}
           </p>
-          <label htmlFor="auto-lock-timeout" className="text-secondary" style={{ display: 'block', marginBottom: 6, fontSize: '0.78rem' }}>Tiempo de inactividad</label>
+          <label htmlFor="auto-lock-timeout" className="text-secondary" style={{ display: 'block', marginBottom: 6, fontSize: '0.78rem' }}>{t('Idle time')}</label>
           <select
             id="auto-lock-timeout"
             className="input-field"
@@ -2379,16 +2403,16 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
             }}
             style={{ width: '100%' }}
           >
-            {LOCK_TIMEOUT_OPTIONS_MINUTES.map((minutes) => <option key={minutes} value={minutes}>{minutes} minuto{minutes === 1 ? '' : 's'}</option>)}
+            {LOCK_TIMEOUT_OPTIONS_MINUTES.map((minutes) => <option key={minutes} value={minutes}>{minutes === 1 ? t('1 minute') : t('{count} minutes', { count: minutes })}</option>)}
           </select>
-          {autoLockError && <p role="alert" className="error-text" style={{ margin: '8px 0 0', fontSize: '0.76rem' }}>{autoLockError}</p>}
-          {autoLockSaved && <p role="status" className="text-accent" style={{ margin: '8px 0 0', fontSize: '0.76rem' }}>Ajuste guardado.</p>}
+          {autoLockError && <p role="alert" className="error-text" style={{ margin: '8px 0 0', fontSize: '0.76rem' }}>{t(autoLockError)}</p>}
+          {autoLockSaved && <p role="status" className="text-accent" style={{ margin: '8px 0 0', fontSize: '0.76rem' }}>{t('Setting saved.')}</p>}
         </div>
 
         <div className="card">
-          <h3 style={{ margin: '0 0 8px 0', fontSize: '0.96rem' }}>Copia de seguridad</h3>
+          <h3 style={{ margin: '0 0 8px 0', fontSize: '0.96rem' }}>{t('Backup')}</h3>
           <p className="text-secondary" style={{ margin: '0 0 16px', fontSize: '0.82rem', lineHeight: 1.45 }}>
-            Tu frase de recuperación es la única forma de restaurar tu wallet. Nunca la compartas con nadie.
+            {t('Your recovery phrase is the only way to restore your wallet. Never share it with anyone.')}
           </p>
 
           {recoveryPhrase ? (
@@ -2403,15 +2427,15 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button onClick={handleCopyPhrase} className="btn-secondary" style={{ flex: 1 }}>
-                  {copySuccess ? 'Copiada \u2713' : 'Copiar'}
+                  {copySuccess ? t('Copied ✓') : t('Copy')}
                 </button>
                 <button onClick={() => setRecoveryPhrase(null)} className="btn-outline" style={{ flex: 1 }}>
-                  Ocultar
+                  {t('Hide')}
                 </button>
               </div>
               {copySuccess && (
                 <p className="text-secondary" style={{ fontSize: '0.76rem', marginTop: 10, textAlign: 'center', lineHeight: 1.4 }}>
-                  Recuerda vaciar el portapapeles después de guardar tu frase en un lugar seguro.
+                  {t('Clear the clipboard after you store the phrase somewhere safe.')}
                 </p>
               )}
             </div>
@@ -2419,14 +2443,14 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
             <form onSubmit={handleRevealMnemonic} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input 
                 type="password" 
-                placeholder="Introduce tu contraseña"
+                placeholder={t('Enter your password')}
                 value={settingsPassword}
                 onChange={e => setSettingsPassword(e.target.value)}
                 className="input-field"
               />
-              {settingsError && <p className="error-text" style={{ margin: 0, fontSize: '0.8rem' }}>{settingsError}</p>}
+              {settingsError && <p className="error-text" style={{ margin: 0, fontSize: '0.8rem' }}>{t(settingsError)}</p>}
               <button type="submit" disabled={settingsLoading || !settingsPassword} className="btn-primary">
-                {settingsLoading ? 'Verificando…' : 'Mostrar frase de recuperación'}
+                {settingsLoading ? t('Checking…') : t('Show recovery phrase')}
               </button>
             </form>
           )}
@@ -2455,21 +2479,21 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
           onRename={handleRenameAccount}
         />
         <div style={{ display: 'flex', gap: 6, flex: '0 0 auto' }}>
-          <button onClick={() => setView('settings')} className="btn-outline" style={{ padding: '6px 9px', fontSize: '0.8rem' }}>Ajustes</button>
-          <button onClick={handleLock} className="btn-outline" style={{ padding: '6px 9px', fontSize: '0.8rem' }}>Bloquear</button>
+          <button onClick={() => setView('settings')} className="btn-outline" style={{ padding: '6px 9px', fontSize: '0.8rem' }}>{t('Settings')}</button>
+          <button onClick={handleLock} className="btn-outline" style={{ padding: '6px 9px', fontSize: '0.8rem' }}>{t('Lock')}</button>
         </div>
       </div>
       
       {accountError && (
         <div className="error-card">
-          <span style={{ fontSize: '0.86rem' }}>{accountError}</span>
-          <button onClick={loadAccounts} className="btn-error">Reintentar</button>
+          <span style={{ fontSize: '0.86rem' }}>{t(accountError)}</span>
+          <button onClick={loadAccounts} className="btn-error">{t('Retry')}</button>
         </div>
       )}
       
       {loadingAccounts ? (
         <div className="center-content">
-          <p className="text-secondary">Cargando cuenta…</p>
+          <p className="text-secondary">{t('Loading account…')}</p>
         </div>
       ) : account ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -2489,11 +2513,11 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
                 <CopyAddressButton address={account.address} label={account.label} />
               </div>
               <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-sec)', padding: '3px 8px', borderRadius: 999, background: 'var(--bg-color)', border: '1px solid var(--border-color)' }}>
-                Stellar Testnet
+                {t('Stellar Testnet')}
               </span>
             </div>
             
-            <p className="text-secondary" style={{ margin: '0 0 4px 0', fontSize: '0.78rem' }}>Saldo disponible</p>
+            <p className="text-secondary" style={{ margin: '0 0 4px 0', fontSize: '0.78rem' }}>{t('Available balance')}</p>
             <h1 className="balance-amount">
               {balanceLoading ? <span className="text-secondary" style={{ fontSize: '1.8rem' }}>…</span> : balance} 
               <span className="text-secondary" style={{ fontSize: '1.1rem', fontWeight: 500, marginLeft: 8 }}>{currency}</span>
@@ -2502,7 +2526,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
             {isUnfunded && (
               <div style={{ marginTop: 14, padding: '12px', background: 'rgba(60, 232, 148, 0.08)', border: '1px solid rgba(60, 232, 148, 0.25)', borderRadius: 10 }}>
                 <p style={{ margin: '0 0 8px 0', fontSize: '0.8rem', lineHeight: 1.4, color: 'var(--text-main)' }}>
-                  Esta cuenta aún no tiene saldo en Testnet. Puedes solicitar XLM de prueba gratis.
+                  {t('This account has no Testnet balance yet. You can request free test XLM.')}
                 </p>
                 <FriendbotFundButton
                   mode={friendbotGate.mode}
@@ -2512,22 +2536,22 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
                   onFund={() => handleFundTestnet(account.address)}
                 />
                 {fundingMessage && (
-                  <p style={{ margin: '8px 0 0', fontSize: '0.76rem', color: 'var(--accent-color)' }}>{fundingMessage}</p>
+                  <p style={{ margin: '8px 0 0', fontSize: '0.76rem', color: 'var(--accent-color)' }}>{t(fundingMessage)}</p>
                 )}
               </div>
             )}
 
             {balanceError && (
               <div style={{ marginTop: 14, padding: 10, background: 'rgba(255, 107, 107, 0.1)', border: '1px solid rgba(255, 107, 107, 0.3)', borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span className="error-text" style={{ fontSize: '0.8rem' }}>{balanceError}</span>
-                <button onClick={() => fetchBalance(account.address, account.index)} disabled={balanceLoading} className="btn-error">Reintentar</button>
+                <span className="error-text" style={{ fontSize: '0.8rem' }}>{localizeStoredMessage(balanceError)}</span>
+                <button onClick={() => fetchBalance(account.address, account.index)} disabled={balanceLoading} className="btn-error">{t('Retry')}</button>
               </div>
             )}
           </div>
 
           <div className="action-grid">
-            <button onClick={() => setView('receive')} className="btn-secondary">Recibir</button>
-            <button onClick={() => setView('send')} className="btn-primary">Enviar</button>
+            <button onClick={() => setView('receive')} className="btn-secondary">{t('Receive')}</button>
+            <button onClick={() => setView('send')} className="btn-primary">{t('Send')}</button>
           </div>
 
           <RecentActivityCard
@@ -2539,7 +2563,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
         </div>
       ) : (
         <div className="center-content">
-          <p className="text-secondary">{accounts.length > 0 ? 'Selecciona una cuenta desde el menú superior.' : 'No hay cuentas disponibles. Abre el menú superior para crear una.'}</p>
+          <p className="text-secondary">{accounts.length > 0 ? t('Select an account from the menu above.') : t('No accounts available. Open the menu above to create one.')}</p>
         </div>
       )}
     </div>

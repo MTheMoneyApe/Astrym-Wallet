@@ -19,7 +19,7 @@ vi.mock('webextension-polyfill', () => ({
 
 import { SppAccountPanel } from '../../src/popup/SppAccountPanel.js';
 
-const HELD_NOTE = 'Registro retenido: aún no hay firma Registration v1';
+const HELD_NOTE = 'Registration held: there is no Registration v1 signature yet';
 
 describe('SppAccountPanel register', () => {
   let host: HTMLDivElement;

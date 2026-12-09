@@ -10,6 +10,8 @@ import { NYM_VERIFIED_GATEWAY } from '../nym-offscreen/verifiedGateway.js';
 import { NYM_HTTP_SMOKE_DEFAULT_URL } from '../nym-offscreen/httpSmokeConfig.js';
 import { NYM_PUBLIC_DATA_DEFAULT_URL } from '../nym-offscreen/publicDataConfig.js';
 import { PrivacyModeIndicator, describeWalletPrivacy } from './privacyIndicator.js';
+import { t } from './i18n/locale.js';
+import { useI18n } from './i18n/useI18n.js';
 
 export type NymHttpSmokeUiResult = {
   state: 'idle' | 'running' | 'success' | 'error' | 'timeout';
@@ -105,16 +107,16 @@ export type NymTransportPanelProps = {
 function describeState(snapshot: NymUiSnapshot): string {
   switch (snapshot.state) {
     case 'connected':
-      return snapshot.connected ? 'Ready (Mixnet)' : 'Mixnet desconectado';
+      return snapshot.connected ? 'Ready (Mixnet)' : 'Mixnet disconnected';
     case 'connecting':
-      return 'Conectando a la red privada Nym…';
+      return 'Connecting to the Nym private network…';
     case 'error':
-      return 'Error de conexión';
+      return 'Connection error';
     case 'closed':
-      return 'Desconectado';
+      return 'Disconnected';
     case 'disconnected':
     default:
-      return 'Desconectado';
+      return 'Disconnected';
   }
 }
 
@@ -137,6 +139,7 @@ export function NymTransportPanel({
   stellarHorizonResult = null,
   advancedChildren,
 }: NymTransportPanelProps) {
+  useI18n();
   const mode = snapshot.mode ?? 'nym';
   const ready = snapshot.connected && snapshot.state === 'connected';
   const [gatewayInput, setGatewayInput] = useState('');
@@ -149,7 +152,7 @@ export function NymTransportPanel({
     <div style={{ display: 'grid', gap: 12, marginBottom: 16 }}>
       <div className="card" data-testid="nym-transport-panel" style={{ display: 'grid', gap: 12 }}>
         <div className="row-between">
-          <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 600 }}>Privacidad y red (Nym)</h3>
+          <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 600 }}>{t('Privacy and network (Nym)')}</h3>
           <span
             style={{
               fontSize: '0.78rem',
@@ -162,15 +165,17 @@ export function NymTransportPanel({
             data-nym-mode={mode}
             data-nym-document-ready={snapshot.documentReady ? 'true' : 'false'}
           >
-            {describeState(snapshot)}
+            {t(describeState(snapshot))}
           </span>
         </div>
 
         <PrivacyModeIndicator snapshot={snapshot} />
 
         <p style={{ margin: 0, fontSize: '0.82rem', lineHeight: 1.45, color: 'var(--text-sec)' }}>
-          En <strong>Modo Normal</strong> la wallet se conecta directamente a Stellar. En{' '}
-          <strong>Modo Privado (Nym)</strong> tu tráfico pasa por la mixnet de Nym para ocultar tu IP.
+          {t('In {normal} the wallet connects directly to Stellar. In {private} your traffic goes through the Nym mixnet to hide your IP.', {
+            normal: t('Normal mode'),
+            private: t('Private mode (Nym)'),
+          })}
         </p>
 
         <p
@@ -185,10 +190,10 @@ export function NymTransportPanel({
             color: 'var(--text-sec)',
           }}
         >
-          <strong style={{ color: 'var(--text-main)' }}>Bloqueo automático de protección:</strong>{' '}
-          si activas el Modo Privado y Nym se desconecta, la wallet detiene el tráfico automáticamente
-          para evitar fugas a internet normal. Para volver al modo normal, selecciona{' '}
-          <strong>Modo Normal</strong> explícitamente.
+          <strong style={{ color: 'var(--text-main)' }}>{t('Automatic safety lock:')}</strong>{' '}
+          {t('if you turn on private mode and Nym disconnects, the wallet stops traffic automatically so it does not leak to the normal internet. To return to normal mode, select {normal} explicitly.', {
+            normal: t('Normal mode'),
+          })}
         </p>
 
         {snapshot.lastError ? (
@@ -205,12 +210,12 @@ export function NymTransportPanel({
               lineHeight: 1.4,
             }}
           >
-            {snapshot.lastError}
+            {t(snapshot.lastError)}
           </p>
         ) : null}
 
         {onSetMode ? (
-          <div className="privacy-switcher" role="group" aria-label="Modo de privacidad">
+          <div className="privacy-switcher" role="group" aria-label={t('Privacy mode')}>
             <button
               type="button"
               className="privacy-switcher__btn"
@@ -218,13 +223,13 @@ export function NymTransportPanel({
               disabled={busy || (mode === 'direct' && snapshot.egressBlocked !== true && !ready)}
               onClick={() => onSetMode('direct')}
               data-testid="nym-mode-direct"
-              title="Cambio explícito a conexión directa. Desconectar Nym no activa este modo."
+              title={t('Explicit switch to a direct connection. Disconnecting Nym does not turn this mode on.')}
             >
               <span
                 className={`privacy-dot ${mode === 'direct' && snapshot.egressBlocked !== true ? 'privacy-dot--direct' : ''}`}
                 aria-hidden="true"
               />
-              Modo Normal
+              {t('Normal mode')}
             </button>
             <button
               type="button"
@@ -238,7 +243,7 @@ export function NymTransportPanel({
                 className={`privacy-dot ${mode === 'nym' ? (ready ? 'privacy-dot--nym' : 'privacy-dot--blocked') : ''}`}
                 aria-hidden="true"
               />
-              {snapshot.state === 'connecting' ? 'Conectando Nym…' : 'Modo Privado Nym'}
+              {snapshot.state === 'connecting' ? t('Connecting Nym…') : t('Nym private mode')}
             </button>
           </div>
         ) : null}
@@ -246,7 +251,7 @@ export function NymTransportPanel({
 
       <details className="advanced-accordion" data-testid="nym-advanced-diagnostics">
         <summary className="advanced-accordion__summary">
-          Opciones avanzadas y diagnóstico
+          {t('Advanced options and diagnostics')}
         </summary>
         <div className="advanced-accordion__body">
           {advancedChildren}
@@ -262,7 +267,7 @@ export function NymTransportPanel({
             }}
           >
             <h4 style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-main)' }}>
-              Detalles técnicos de Nym y pruebas de red
+              {t('Nym technical details and network checks')}
             </h4>
 
             {onConnect || onDisconnect ? (
@@ -276,7 +281,7 @@ export function NymTransportPanel({
                     data-testid="nym-connect"
                     style={{ padding: '8px 10px', fontSize: '0.8rem', minBlockSize: 36 }}
                   >
-                    {snapshot.state === 'connecting' ? 'Conectando…' : 'Conectar a Nym'}
+                    {snapshot.state === 'connecting' ? t('Connecting…') : t('Connect to Nym')}
                   </button>
                 ) : null}
                 {onDisconnect ? (
@@ -288,7 +293,7 @@ export function NymTransportPanel({
                     data-testid="nym-disconnect"
                     style={{ padding: '8px 10px', fontSize: '0.8rem', minBlockSize: 36 }}
                   >
-                    Desconectar
+                    {t('Disconnect')}
                   </button>
                 ) : null}
               </div>
@@ -303,45 +308,46 @@ export function NymTransportPanel({
                 color: 'var(--text-sec)',
               }}
             >
-              <li>Motor: {snapshot.implementation}</li>
-              <li data-testid="nym-mode-label">{describeWalletPrivacy(snapshot).label}</li>
-              <li>Conectado a mixnet: {snapshot.connected ? 'sí' : 'no'}</li>
+              <li>{t('Engine: {value}', { value: snapshot.implementation })}</li>
+              <li data-testid="nym-mode-label">{t(describeWalletPrivacy(snapshot).label)}</li>
+              <li>{t('Connected to mixnet: {value}', { value: snapshot.connected ? t('Yes') : t('No') })}</li>
               <li>
-                Documento interno: {snapshot.documentReady ? 'abierto' : 'cerrado'} (no equivale a Mixnet Ready)
+                {t('Internal document: {state} (this is not Mixnet Ready)', { state: snapshot.documentReady ? t('open') : t('closed') })}
               </li>
               <li data-nym-assets-ready={snapshot.assetsReady ? 'true' : 'false'}>
-                Archivos Nym: {snapshot.assetsReady ? 'listos' : 'pendiente o error'}
+                {t('Nym files: {value}', { value: snapshot.assetsReady ? t('ready') : t('pending or error') })}
               </li>
               <li data-nym-gateway={snapshot.selectedGateway ?? ''}>
-                Gateway WSS: {snapshot.selectedGateway ?? '(ninguno)'}
+                {t('Gateway WSS: {value}', { value: snapshot.selectedGateway ?? t('(none)') })}
               </li>
               <li data-nym-identity={snapshot.gatewayIdentityKey ?? ''} style={{ wordBreak: 'break-all' }}>
-                Identidad del gateway: {snapshot.gatewayIdentityKey ?? '(ninguna)'}
+                {t('Gateway identity: {value}', { value: snapshot.gatewayIdentityKey ?? t('(none feminine)') })}
               </li>
               <li data-nym-perm={String(snapshot.gatewayHostPermissionGranted)}>
-                Permiso del navegador:{' '}
-                {snapshot.gatewayHostPermissionGranted === true
-                  ? 'concedido'
-                  : snapshot.gatewayHostPermissionGranted === false
-                    ? 'pendiente'
-                    : 'no aplica'}
+                {t('Browser permission: {value}', {
+                  value: snapshot.gatewayHostPermissionGranted === true
+                    ? t('granted')
+                    : snapshot.gatewayHostPermissionGranted === false
+                      ? t('pending')
+                      : t('not applicable'),
+                })}
               </li>
               {snapshot.gatewayHostPermissionPattern ? (
                 <li style={{ wordBreak: 'break-all' }}>
-                  Patrón de permiso: {snapshot.gatewayHostPermissionPattern}
+                  {t('Permission pattern: {value}', { value: snapshot.gatewayHostPermissionPattern })}
                 </li>
               ) : null}
               <li data-nym-mixfetch-ready={ready ? 'true' : 'false'}>
-                MixFetch listo: {ready ? 'sí' : 'no'}
+                {t('MixFetch ready: {value}', { value: ready ? t('Yes') : t('No') })}
               </li>
               {snapshot.diagnosticCode === 'SMOKE_DRY_RUN' ? (
                 <li data-nym-diagnostic="SMOKE_DRY_RUN">
-                  Prueba en seco completada (sin abrir conexión).
+                  {t('Dry run finished (no connection opened).')}
                 </li>
               ) : null}
               {snapshot.diagnosticCode === 'SMOKE_NOT_AUTHORIZED' ? (
                 <li data-nym-diagnostic="SMOKE_NOT_AUTHORIZED">
-                  Live smoke bloqueado: requiere compilación build:nym-live-smoke.
+                  {t('Live smoke blocked: this build needs build:nym-live-smoke.')}
                 </li>
               ) : null}
               {snapshot.diagnosticCode &&
@@ -349,7 +355,7 @@ export function NymTransportPanel({
               snapshot.diagnosticCode !== 'SMOKE_DRY_RUN' &&
               snapshot.diagnosticCode !== 'SMOKE_NOT_AUTHORIZED' ? (
                 <li data-nym-diagnostic={snapshot.diagnosticCode}>
-                  Diagnóstico: {snapshot.diagnosticCode}
+                  {t('Diagnostic: {code}', { code: snapshot.diagnosticCode })}
                   {snapshot.diagnosticStage ? ` (${snapshot.diagnosticStage})` : ''}
                 </li>
               ) : null}
@@ -358,7 +364,7 @@ export function NymTransportPanel({
             {onConfigureGateway ? (
               <div style={{ display: 'grid', gap: 8 }}>
                 <label style={{ fontSize: '0.75rem', color: 'var(--text-sec)' }}>
-                  Dirección WSS del gateway
+                  {t('Gateway WSS address')}
                   <input
                     className="input-field"
                     style={{ width: '100%', marginTop: 4 }}
@@ -370,7 +376,7 @@ export function NymTransportPanel({
                   />
                 </label>
                 <label style={{ fontSize: '0.75rem', color: 'var(--text-sec)' }}>
-                  Clave de identidad del gateway (base58)
+                  {t('Gateway identity key (base58)')}
                   <input
                     className="input-field"
                     style={{ width: '100%', marginTop: 4 }}
@@ -392,7 +398,7 @@ export function NymTransportPanel({
                     setIdentityInput('');
                   }}
                 >
-                  Guardar gateway
+                  {t('Save gateway')}
                 </button>
               </div>
             ) : null}
@@ -410,7 +416,7 @@ export function NymTransportPanel({
                   }}
                   data-testid="nym-grant-permission"
                 >
-                  Conceder permiso de host
+                  {t('Grant host permission')}
                 </button>
               ) : null}
               {onLiveSmokeDryRun ? (
@@ -421,7 +427,7 @@ export function NymTransportPanel({
                   onClick={onLiveSmokeDryRun}
                   data-testid="nym-live-smoke-dry"
                 >
-                  Verificar configuración
+                  {t('Verify configuration')}
                 </button>
               ) : null}
               {onLiveSmokeExecute ? (
@@ -432,7 +438,7 @@ export function NymTransportPanel({
                   onClick={onLiveSmokeExecute}
                   data-testid="nym-live-smoke-exec"
                 >
-                  Live smoke (autorizado)
+                  {t('Live smoke (authorized)')}
                 </button>
               ) : null}
               {onHttpSmoke ? (
@@ -443,7 +449,7 @@ export function NymTransportPanel({
                   onClick={() => onHttpSmoke(httpSmokeUrl.trim() || undefined)}
                   data-testid="nym-http-smoke"
                 >
-                  Prueba HTTP (MixFetch)
+                  {t('HTTP check (MixFetch)')}
                 </button>
               ) : null}
               {onPublicDataFetch ? (
@@ -454,7 +460,7 @@ export function NymTransportPanel({
                   onClick={() => onPublicDataFetch('nym')}
                   data-testid="nym-public-data-fetch"
                 >
-                  Probar datos públicos por Nym
+                  {t('Try public data over Nym')}
                 </button>
               ) : null}
               {onStellarHorizonProbe ? (
@@ -465,7 +471,7 @@ export function NymTransportPanel({
                   onClick={() => onStellarHorizonProbe('nym')}
                   data-testid="nym-stellar-horizon-probe"
                 >
-                  Probe Horizon via Nym
+                  {t('Probe Horizon via Nym')}
                 </button>
               ) : null}
             </div>
@@ -482,32 +488,34 @@ export function NymTransportPanel({
                   data-nym-stellar-horizon-state={stellarHorizonResult?.state ?? 'idle'}
                 >
                   <li>
-                    Horizon probe: {stellarHorizonResult?.state ?? 'idle'} — transporte:{' '}
-                    {stellarHorizonResult?.transport ?? mode}
+                    {t('Horizon probe: {state} — transport: {transport}', {
+                      state: stellarHorizonResult?.state ?? 'idle',
+                      transport: stellarHorizonResult?.transport ?? mode,
+                    })}
                   </li>
                   {stellarHorizonResult ? (
                     <>
                       <li style={{ wordBreak: 'break-all' }} data-testid="nym-stellar-horizon-logical">
-                        Lógica: {stellarHorizonResult.logicalUrl || stellarHorizonResult.url}
+                        {t('Logical: {value}', { value: stellarHorizonResult.logicalUrl || stellarHorizonResult.url })}
                       </li>
                       <li style={{ wordBreak: 'break-all' }} data-testid="nym-stellar-horizon-effective">
-                        Efectiva (MixFetch):{' '}
-                        {stellarHorizonResult.effectiveUrl || stellarHorizonResult.url}
-                        {stellarHorizonResult.urlRewritten ? ' (remap)' : ''}
+                        {t('Effective (MixFetch): {value}', { value: stellarHorizonResult.effectiveUrl || stellarHorizonResult.url })}
+                        {stellarHorizonResult.urlRewritten ? t(' (remap)') : ''}
                       </li>
                       {stellarHorizonResult.urlRewritten && stellarHorizonResult.rewriteReason ? (
                         <li
                           style={{ wordBreak: 'break-word' }}
                           data-testid="nym-stellar-horizon-rewrite-reason"
                         >
-                          Motivo remap: {stellarHorizonResult.rewriteReason}
+                          {t('Remap reason: {value}', { value: stellarHorizonResult.rewriteReason })}
                         </li>
                       ) : null}
                       <li data-testid="nym-stellar-horizon-http">
-                        HTTP:{' '}
-                        {stellarHorizonResult.httpStatus != null
-                          ? `${stellarHorizonResult.httpStatus}${stellarHorizonResult.httpOk ? ' ok' : ''}`
-                          : 'n/d'}
+                        {t('HTTP: {value}', {
+                          value: stellarHorizonResult.httpStatus != null
+                            ? `${stellarHorizonResult.httpStatus}${stellarHorizonResult.httpOk ? ' ok' : ''}`
+                            : t('n/a'),
+                        })}
                         {stellarHorizonResult.contentType
                           ? ` · ${stellarHorizonResult.contentType}`
                           : ''}{' '}
@@ -515,7 +523,7 @@ export function NymTransportPanel({
                       </li>
                       {stellarHorizonResult.lastLedger ? (
                         <li data-testid="nym-stellar-horizon-ledger">
-                          Ledger: {stellarHorizonResult.lastLedger}
+                          {t('Ledger: {value}', { value: stellarHorizonResult.lastLedger })}
                           {stellarHorizonResult.lastLedgerBaseFee
                             ? ` · base fee ${stellarHorizonResult.lastLedgerBaseFee}`
                             : ''}
@@ -523,17 +531,17 @@ export function NymTransportPanel({
                       ) : null}
                       {stellarHorizonResult.networkPassphrase ? (
                         <li data-testid="nym-stellar-horizon-network">
-                          Network: {stellarHorizonResult.networkPassphrase}
+                          {t('Network: {value}', { value: stellarHorizonResult.networkPassphrase })}
                         </li>
                       ) : null}
                       {stellarHorizonResult.horizonVersion ? (
                         <li data-testid="nym-stellar-horizon-version">
-                          Horizon: {stellarHorizonResult.horizonVersion}
+                          {t('Horizon: {value}', { value: stellarHorizonResult.horizonVersion })}
                         </li>
                       ) : null}
                       {stellarHorizonResult.horizonErrorDetail ? (
                         <li data-testid="nym-stellar-horizon-error-detail">
-                          Horizon error: {stellarHorizonResult.horizonErrorDetail}
+                          {t('Horizon error: {value}', { value: stellarHorizonResult.horizonErrorDetail })}
                         </li>
                       ) : null}
                       {stellarHorizonResult.responsePreview ? (
@@ -541,7 +549,7 @@ export function NymTransportPanel({
                           style={{ wordBreak: 'break-all' }}
                           data-testid="nym-stellar-horizon-preview"
                         >
-                          Preview: {stellarHorizonResult.responsePreview}
+                          {t('Preview: {value}', { value: stellarHorizonResult.responsePreview })}
                         </li>
                       ) : null}
                       <li data-testid="nym-stellar-horizon-message">
@@ -565,33 +573,36 @@ export function NymTransportPanel({
                   data-nym-public-data-state={publicDataResult?.state ?? 'idle'}
                 >
                   <li>
-                    Datos públicos: {publicDataResult?.state ?? 'idle'} — transporte:{' '}
-                    {publicDataResult?.transport ?? mode} (POST {NYM_PUBLIC_DATA_DEFAULT_URL})
+                    {t('Public data: {state} — transport: {transport}', {
+                      state: publicDataResult?.state ?? 'idle',
+                      transport: publicDataResult?.transport ?? mode,
+                    })} (POST {NYM_PUBLIC_DATA_DEFAULT_URL})
                   </li>
                   {publicDataResult ? (
                     <>
                       <li style={{ wordBreak: 'break-all' }} data-testid="nym-public-data-dest">
-                        Destino: {publicDataResult.url}
+                        {t('Destination: {value}', { value: publicDataResult.url })}
                       </li>
                       <li data-testid="nym-public-data-duration">
-                        Duración: {publicDataResult.durationMs} ms
+                        {t('Duration: {ms} ms', { ms: publicDataResult.durationMs })}
                       </li>
                       <li data-testid="nym-public-data-http">
-                        HTTP:{' '}
-                        {publicDataResult.httpStatus != null
-                          ? `${publicDataResult.httpStatus}${publicDataResult.httpOk ? ' ok' : ''}`
-                          : 'n/d'}
+                        {t('HTTP: {value}', {
+                          value: publicDataResult.httpStatus != null
+                            ? `${publicDataResult.httpStatus}${publicDataResult.httpOk ? ' ok' : ''}`
+                            : t('n/a'),
+                        })}
                       </li>
                       <li data-testid="nym-public-data-probe">
-                        Probe: {publicDataResult.probeId}
-                        {publicDataResult.probeMatched ? ' — eco OK' : ''}
+                        {t('Probe: {value}', { value: publicDataResult.probeId })}
+                        {publicDataResult.probeMatched ? t(' — echo OK') : ''}
                       </li>
                       {publicDataResult.responsePreview ? (
                         <li
                           style={{ wordBreak: 'break-all' }}
                           data-testid="nym-public-data-preview"
                         >
-                          Preview: {publicDataResult.responsePreview}
+                          {t('Preview: {value}', { value: publicDataResult.responsePreview })}
                         </li>
                       ) : null}
                       <li data-testid="nym-public-data-message">{publicDataResult.message}</li>
@@ -604,7 +615,7 @@ export function NymTransportPanel({
             {onHttpSmoke ? (
               <div style={{ display: 'grid', gap: 8 }} data-testid="nym-http-smoke-panel">
                 <label style={{ fontSize: '0.75rem', color: 'var(--text-sec)' }}>
-                  URL de prueba HTTPS (opcional)
+                  {t('Optional HTTPS test URL')}
                   <input
                     className="input-field"
                     style={{ width: '100%', marginTop: 4 }}
@@ -625,32 +636,34 @@ export function NymTransportPanel({
                   data-nym-http-smoke-state={httpSmokeResult?.state ?? 'idle'}
                 >
                   <li>
-                    HTTP smoke:{' '}
-                    {httpSmokeResult?.state === 'running'
-                      ? 'ejecutando…'
-                      : httpSmokeResult?.state ?? 'idle'}
+                    {t('HTTP smoke: {value}', {
+                      value: httpSmokeResult?.state === 'running'
+                        ? t('running…')
+                        : httpSmokeResult?.state ?? 'idle',
+                    })}
                   </li>
                   {httpSmokeResult ? (
                     <>
                       <li style={{ wordBreak: 'break-all' }} data-testid="nym-http-smoke-dest">
-                        Destino: {httpSmokeResult.url}
+                        {t('Destination: {value}', { value: httpSmokeResult.url })}
                       </li>
                       <li data-testid="nym-http-smoke-duration">
-                        Duración: {httpSmokeResult.durationMs} ms
+                        {t('Duration: {ms} ms', { ms: httpSmokeResult.durationMs })}
                       </li>
                       <li data-testid="nym-http-smoke-http">
-                        HTTP:{' '}
-                        {httpSmokeResult.httpStatus != null
-                          ? `${httpSmokeResult.httpStatus}${httpSmokeResult.httpOk ? ' ok' : ''}`
-                          : 'n/d'}
+                        {t('HTTP: {value}', {
+                          value: httpSmokeResult.httpStatus != null
+                            ? `${httpSmokeResult.httpStatus}${httpSmokeResult.httpOk ? ' ok' : ''}`
+                            : t('n/a'),
+                        })}
                       </li>
                       <li data-testid="nym-http-smoke-probe">
-                        Probe id: {httpSmokeResult.probeId}
+                        {t('Probe id: {value}', { value: httpSmokeResult.probeId })}
                         {httpSmokeResult.probeMatched
-                          ? ' — eco verificado'
+                          ? t(' — echo verified')
                           : httpSmokeResult.echoedProbeId
-                            ? ` — eco distinto (${httpSmokeResult.echoedProbeId})`
-                            : ' — sin eco'}
+                            ? t(' — different echo ({id})', { id: httpSmokeResult.echoedProbeId })
+                            : t(' — no echo')}
                       </li>
                       <li data-testid="nym-http-smoke-message">{httpSmokeResult.message}</li>
                     </>

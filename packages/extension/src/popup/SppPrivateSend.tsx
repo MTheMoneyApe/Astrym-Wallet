@@ -10,17 +10,19 @@ import {
 } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import { routePrivatePayment } from './privatePaymentRouter.js';
 import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
+import { t } from './i18n/locale.js';
+import { useI18n } from './i18n/useI18n.js';
 
 const OPERATIONS: readonly SppPrivateOperation[] = ['deposit', 'transfer', 'withdraw'];
 
 function operationLabel(operation: SppPrivateOperation): string {
   switch (operation) {
     case 'deposit':
-      return 'Depositar al pool';
+      return 'Deposit to the pool';
     case 'transfer':
-      return 'Transferir en privado';
+      return 'Transfer privately';
     case 'withdraw':
-      return 'Retirar del pool';
+      return 'Withdraw from the pool';
     default: {
       const unexpected: never = operation;
       return unexpected;
@@ -47,6 +49,7 @@ export function SppPrivateSend({
   onDestinationChange,
   onAmountChange,
 }: SppPrivateSendProps) {
+  useI18n();
   const [operation, setOperation] = useState<SppPrivateOperation>('transfer');
   const [localAmount, setLocalAmount] = useState(amount);
   const [localRecipient, setLocalRecipient] = useState(destination);
@@ -94,36 +97,36 @@ export function SppPrivateSend({
     setErrorCode(null);
     setTxHash(null);
     if (!StrKey.isValidContract(poolContract.trim())) {
-      setError('Configura un contrato de pool C… válido en Ajustes.');
+      setError('Set a valid pool contract C… in Settings.');
       setErrorCode('INVALID_REQUEST');
       return;
     }
     try {
       xlmToStroops(amountValue);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Importe inválido');
+      setError(cause instanceof Error ? cause.message : 'Invalid amount');
       setErrorCode('INVALID_REQUEST');
       return;
     }
     if (operation === 'transfer' && !StrKey.isValidEd25519PublicKey(recipientValue.trim())) {
-      setError('La transferencia privada necesita un destinatario G…');
+      setError('A private transfer needs a recipient G…');
       setErrorCode('INVALID_REQUEST');
       return;
     }
     setAuthorized(false);
     setErrorCode('SPP_POOL_ECONOMICS_NOT_VERIFIED');
     setError(
-      'BLOCKED SPP_POOL_ECONOMICS_NOT_VERIFIED: el importe y el techo de tx.fee no fijan public_amount = ext_amount - pool fee, ni los commitments del destinatario privado, ni los pasos. No se estima un fee ni se nombra un beneficiario. Aprobación bloqueada.',
+      'BLOCKED SPP_POOL_ECONOMICS_NOT_VERIFIED: the amount and the tx.fee cap do not set public_amount = ext_amount - pool fee, the private recipient commitments, or the steps. No fee is estimated and no beneficiary is named. Approval is blocked.',
     );
   };
 
   return (
     <section className="card" style={{ display: 'grid', gap: 10 }} data-testid="spp-private-send">
       <p className="text-secondary" style={{ margin: 0, fontSize: '0.8rem' }}>
-        Pago privado SPP. Soroban va por Nym. Un fallo no se convierte en envío Horizon público.
+        {t('Private SPP payment. Soroban goes over Nym. A failure does not become a public Horizon send.')}
       </p>
       <p data-testid="spp-private-route-status" data-status={route.status} style={{ margin: 0, fontSize: '0.78rem' }}>
-        Estado: {route.status} — {route.message}
+        {t('Status: {status} — {message}', { status: route.status, message: t(route.message) })}
       </p>
       {authorized && !busy ? (
         <div
@@ -131,29 +134,29 @@ export function SppPrivateSend({
           data-testid="spp-private-auth-summary"
           style={{ padding: 12, fontSize: '0.78rem', display: 'grid', gap: 6 }}
         >
-          <strong>Autorizar exactamente (Testnet):</strong>
-          <span>Operación: {operationLabel(operation)}</span>
-          <span className="address-wrap">Pool: {poolContract}</span>
-          <span>Importe: {amountValue} XLM</span>
+          <strong>{t('Authorize exactly (Testnet):')}</strong>
+          <span>{t('Operation: {value}', { value: t(operationLabel(operation)) })}</span>
+          <span className="address-wrap">{t('Pool: {value}', { value: poolContract })}</span>
+          <span>{t('Amount: {value} XLM', { value: amountValue })}</span>
           {operation !== 'deposit' ? (
-            <span className="address-wrap">Destinatario: {recipientValue || '(cuenta activa)'}</span>
+            <span className="address-wrap">{t('Recipient: {value}', { value: recipientValue || t('(active account)') })}</span>
           ) : null}
           <span>
-            maxFee techo: {maxFeeStroopsForOperation(operation)} stroops (política centralizada, no unbounded)
+            {t('maxFee cap: {value} stroops (centralized policy, not unbounded)', { value: maxFeeStroopsForOperation(operation) })}
           </span>
           <span className="text-secondary" data-testid="spp-pool-economics">
-            BLOCKED. El techo es tx.fee, no el pool fee. public_amount = ext_amount - fee no está en esta aprobación. El admin del pool elige el claim recipient. No hay fee Astrym ni beneficiario fijo.
+            {t('BLOCKED. The cap is tx.fee, not the pool fee. public_amount = ext_amount - fee is not part of this approval. The pool admin chooses the claim recipient. There is no Astrym fee and no fixed beneficiary.')}
           </span>
         </div>
       ) : null}
       {errorCode === 'BROADCAST_AWAITING_APPROVAL' ||
       (error && error.includes('SPP_BROADCAST_AWAITING_APPROVAL')) ? (
         <p className="text-secondary" data-testid="spp-broadcast-awaiting" style={{ fontSize: '0.75rem' }}>
-          Pago preparado y retenido. No se ha difundido ninguna transacción Testnet.
+          {t('Payment prepared and held. No Testnet transaction has been broadcast.')}
         </p>
       ) : null}
       <label>
-        Operación SPP
+        {t('SPP operation')}
         <select
           className="input-field"
           style={{ width: '100%', marginTop: 4 }}
@@ -169,12 +172,12 @@ export function SppPrivateSend({
           }}
         >
           {OPERATIONS.map((item) => (
-            <option key={item} value={item}>{operationLabel(item)}</option>
+            <option key={item} value={item}>{t(operationLabel(item))}</option>
           ))}
         </select>
       </label>
       <label>
-        Importe (XLM)
+        {t('Amount (XLM)')}
         <input
           className="input-field"
           style={{ width: '100%', marginTop: 4 }}
@@ -190,7 +193,7 @@ export function SppPrivateSend({
       </label>
       {operation !== 'deposit' ? (
         <label>
-          Destinatario G…
+          {t('Recipient G…')}
           <input
             className="input-field address-wrap"
             style={{ width: '100%', marginTop: 4 }}
@@ -205,11 +208,11 @@ export function SppPrivateSend({
           />
         </label>
       ) : null}
-      {error ? <p className="error-text" role="alert">{error}</p> : null}
+      {error ? <p className="error-text" role="alert">{t(error)}</p> : null}
       {txHash ? <p className="tx-hash">Tx: {txHash}</p> : null}
       {route.status === 'unknown' ? (
         <p className="text-secondary" style={{ fontSize: '0.75rem' }}>
-          No reintentes todavía: verifica el hash / estado en el explorador o en el host SPP.
+          {t('Do not retry yet: check the hash or status in the explorer or the SPP host.')}
         </p>
       ) : null}
       <button
@@ -227,10 +230,10 @@ export function SppPrivateSend({
         onClick={submit}
       >
         {busy
-          ? 'Enviando por Nym…'
+          ? t('Sending over Nym…')
           : !authorized
-            ? 'Autorizar pago privado'
-            : operationLabel(operation)}
+            ? t('Authorize private payment')
+            : t(operationLabel(operation))}
       </button>
     </section>
   );
