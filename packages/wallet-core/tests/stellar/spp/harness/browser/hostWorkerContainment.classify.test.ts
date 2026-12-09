@@ -51,7 +51,7 @@ describe('2.34 host containment emergencyClose (fake Worker)', () => {
       addEventListener() {}
       removeEventListener() {}
     }
-    (globalThis as { Worker: typeof FakeWorker }).Worker = FakeWorker as unknown as typeof Worker;
+    (globalThis as unknown as { Worker: typeof FakeWorker }).Worker = FakeWorker;
     return FakeWorker;
   }
 

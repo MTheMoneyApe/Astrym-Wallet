@@ -60,7 +60,7 @@ export type OperationEvidence = {
 };
 
 export type FieldVerdict =
-  | { field: string; status: 'verified'; detail?: string }
+  | { field: string; status: 'verified'; detail?: string | undefined }
   | { field: string; status: 'unverified'; reason: string }
   | { field: string; status: 'mismatch'; reason: string }
   | { field: string; status: 'blocked'; reason: string };
@@ -102,7 +102,7 @@ export type SemanticValidationResult = {
   rejectionReasons: readonly string[];
   fieldVerdicts: readonly FieldVerdict[];
   /** Extracted ExtData / invoke facts when parse succeeded (even on reject). */
-  extracted?: ExtractedTransactFacts;
+  extracted?: ExtractedTransactFacts | undefined;
   /**
    * Mandatory binding fingerprint of (intent surface + evidence XDRs).
    * Always set by {@link validateSemanticConcordance}.
@@ -124,12 +124,14 @@ export type ExtractedTransactFacts = {
   readonly authRootFunctionName: string | null;
   readonly authRootContractId: string | null;
   readonly authSubInvocationCount: number;
-  readonly tokenTransfer?: {
-    readonly tokenContractId: string;
-    readonly from: string;
-    readonly to: string;
-    readonly amount: bigint;
-  };
+  readonly tokenTransfer?:
+    | {
+        readonly tokenContractId: string;
+        readonly from: string;
+        readonly to: string;
+        readonly amount: bigint;
+      }
+    | undefined;
   readonly operationCount: number;
   readonly isFeeBump: boolean;
   /** True when auth root args were byte-compared to invoke args (Fase 2.20). */

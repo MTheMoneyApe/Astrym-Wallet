@@ -61,7 +61,7 @@ describe('2.27 RO-1 mock RPC allowlist', () => {
     ]) {
       const res = handleRo1JsonRpcRequest({ jsonrpc: '2.0', id: 2, method, params: null });
       expect(res.error, method).toBeTruthy();
-      expect(String(res.error.message)).toMatch(/RO-1 mock|not allowlisted/i);
+      expect(String(res.error?.message)).toMatch(/RO-1 mock|not allowlisted/i);
     }
 
     const log = getMockRpcLog() as { method: string; outcome: string }[];

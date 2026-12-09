@@ -5,7 +5,7 @@
  * registerPublicKeys broadcasts — gated by sppBroadcastGate (default OFF).
  */
 
-import type { Client } from 'stellar-private-payments';
+import type { Client } from './sppSdkTypes.js';
 import { assertSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { Networks } from '@stellar/stellar-sdk';
 import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';

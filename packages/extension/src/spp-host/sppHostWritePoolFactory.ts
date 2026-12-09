@@ -6,7 +6,7 @@
  * {@link withSppHostNymFetchProxy}.
  */
 
-import type { Client, WalletSigner } from 'stellar-private-payments';
+import type { Client, WalletSigner } from './sppSdkTypes.js';
 import type { SppPrivatePool, SppPrivatePoolResult } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import { registerSppHostWritePool, clearSppHostWritePool } from './sppHostWritePool.js';
 import {

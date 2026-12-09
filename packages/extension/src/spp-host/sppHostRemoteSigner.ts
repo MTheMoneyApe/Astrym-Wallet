@@ -14,7 +14,7 @@ import type {
   SignOptions,
   SignTransactionResult,
   WalletSigner,
-} from 'stellar-private-payments';
+} from './sppSdkTypes.js';
 import { assertStellarTestnetPassphrase } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import {
   SPP_HOST_BRIDGE_CHANNEL,
@@ -69,7 +69,7 @@ export class SppHostRemoteSigner implements WalletSigner {
     message: string,
     approvalToken: string,
     opts?: SignOptions,
-  ): Promise<SignMessageResult> {
+  ): Promise<{ signedMessage: string; signerAddress: string }> {
     const signed = await this._sign('message', message, opts, 'storage_unlock', approvalToken);
     return { signedMessage: signed.signatureBase64, signerAddress: signed.signerAddress };
   }

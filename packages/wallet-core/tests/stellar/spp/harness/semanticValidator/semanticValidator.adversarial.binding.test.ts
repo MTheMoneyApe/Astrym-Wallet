@@ -46,9 +46,9 @@ function depositIntent(over: Partial<ExpectedSemanticIntent> = {}): ExpectedSema
   };
 }
 
-function asXdrScVal(v: { toXDR(): Buffer } | xdr.ScVal): xdr.ScVal {
+function asXdrScVal(v: { toXDR(encoding: 'base64'): string } | xdr.ScVal): xdr.ScVal {
   if (v instanceof xdr.ScVal) return v;
-  return xdr.ScVal.fromXDR(v.toXDR(), 'raw');
+  return xdr.ScVal.fromXDR(v.toXDR('base64'), 'base64');
 }
 
 describe('2.20 false-positive audit — cross-paired evidence (must REJECT after harden)', () => {

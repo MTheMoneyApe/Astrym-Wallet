@@ -16,11 +16,18 @@ function fakeGetURL(path: string): string {
   return `chrome-extension://${EXT_ID}/${cleaned}`;
 }
 
+type SessionDouble = SppSessionStatusHandle & {
+  initialize: ReturnType<typeof vi.fn>;
+  dispose: ReturnType<typeof vi.fn>;
+  aspState: ReturnType<typeof vi.fn>;
+  allContractsData: ReturnType<typeof vi.fn>;
+};
+
 function sessionDouble(
   state: SppSessionStatusHandle['state'],
   lastErrorMessage: string | null = null,
   extras: Record<string, unknown> = {},
-): SppSessionStatusHandle & Record<string, unknown> {
+): SessionDouble {
   return {
     state,
     lastErrorMessage,
@@ -29,7 +36,7 @@ function sessionDouble(
     aspState: vi.fn(async () => ({})),
     allContractsData: vi.fn(async () => ({})),
     ...extras,
-  };
+  } as SessionDouble;
 }
 
 function integrationFrom(controller: SppHostController) {
@@ -113,10 +120,10 @@ describe('SppHostController session slot (5G.2)', () => {
     void integrationFrom(controller);
     void controller.getBoundSessionForHost();
 
-    expect(session.initialize).not.toHaveBeenCalled();
-    expect(session.dispose).not.toHaveBeenCalled();
-    expect(session.aspState).not.toHaveBeenCalled();
-    expect(session.allContractsData).not.toHaveBeenCalled();
+    expect(session['initialize']).not.toHaveBeenCalled();
+    expect(session['dispose']).not.toHaveBeenCalled();
+    expect(session['aspState']).not.toHaveBeenCalled();
+    expect(session['allContractsData']).not.toHaveBeenCalled();
   });
 
   it('rejects a second attach (no duplicate session slot)', () => {
@@ -126,7 +133,7 @@ describe('SppHostController session slot (5G.2)', () => {
     controller.attachExistingSession(first);
     expect(() => controller.attachExistingSession(second)).toThrow(/already holds a bound session/);
     expect(controller.getBoundSessionForHost()).toBe(first);
-    expect(second.initialize).not.toHaveBeenCalled();
+    expect(second['initialize']).not.toHaveBeenCalled();
   });
 
   it('clearBoundSession drops the reference without dispose', () => {
@@ -134,7 +141,7 @@ describe('SppHostController session slot (5G.2)', () => {
     const session = sessionDouble('ready');
     controller.attachExistingSession(session);
     controller.clearBoundSession();
-    expect(session.dispose).not.toHaveBeenCalled();
+    expect(session['dispose']).not.toHaveBeenCalled();
     expect(controller.hasBoundSession).toBe(false);
     expect(controller.snapshot().sdkInitialized).toBe(false);
     expect(integrationFrom(controller).availability).toBe('not_initialized');

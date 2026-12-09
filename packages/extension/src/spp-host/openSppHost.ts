@@ -156,7 +156,8 @@ export function openSppHostInternal(options?: OpenSppHostOptions): Promise<void>
   }
 
   // Last-resort (non-DOM contexts): named window.
-  window.open(
+  // DOM lib types `window` as always present, so this branch is `never` to the checker.
+  (window as Window).open(
     sppHostUrl(),
     'astrym-spp-host',
     active ? 'noopener' : 'noopener,width=420,height=640',

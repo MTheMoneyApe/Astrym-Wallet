@@ -28,6 +28,7 @@ import {
   type HorizonUrlResolution,
   type StellarNymHorizonConfig,
 } from './stellarHorizonNymConfig.js';
+import type { MixFetchRequestInit } from './mixFetchCors.js';
 
 export const STELLAR_NYM_FETCH_DEFAULT_TIMEOUT_MS = 90_000;
 
@@ -257,7 +258,7 @@ export function createStellarTransportFetch(
     if ((method === 'GET' || method === 'HEAD') && init?.body != null) {
       throw new Error(`Stellar Nym fetch refused body on ${method}`);
     }
-    const nymInit: RequestInit & { mode?: string } = {
+    const nymInit: MixFetchRequestInit = {
       method,
       redirect: 'error',
       mode: 'unsafe-ignore-cors',
@@ -267,7 +268,7 @@ export function createStellarTransportFetch(
 
     try {
       return await Promise.race([
-        deps.fetchViaRouter(effective.href, nymInit),
+        deps.fetchViaRouter(effective.href, nymInit as unknown as RequestInit),
         new Promise<Response>((_, reject) => {
           setTimeout(() => {
             const remap = resolution.rewritten

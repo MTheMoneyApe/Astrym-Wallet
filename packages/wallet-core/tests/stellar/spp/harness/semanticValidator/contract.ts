@@ -56,43 +56,47 @@ export function parseValidationResult(value: unknown): ContractAcceptOk | Contra
   }
   const r = value as Record<string, unknown>;
 
-  if (!('classification' in r) || r.classification === undefined || r.classification === null) {
+  const classificationRaw = r['classification'];
+  const safetyClaim = r['safetyClaim'];
+  const statusRaw = r['status'];
+  const bindingId = r['bindingId'];
+  if (!('classification' in r) || classificationRaw === undefined || classificationRaw === null) {
     return { ok: false, reason: 'missing authoritative classification' };
   }
-  if (typeof r.classification !== 'string' || !KNOWN_CLASSIFICATIONS.has(r.classification)) {
-    return { ok: false, reason: `unknown or invalid classification: ${String(r.classification)}` };
+  if (typeof classificationRaw !== 'string' || !KNOWN_CLASSIFICATIONS.has(classificationRaw)) {
+    return { ok: false, reason: `unknown or invalid classification: ${String(classificationRaw)}` };
   }
 
-  if (!('safetyClaim' in r) || r.safetyClaim === undefined || r.safetyClaim === null) {
+  if (!('safetyClaim' in r) || safetyClaim === undefined || safetyClaim === null) {
     return { ok: false, reason: 'missing safetyClaim (absence is not a positive guarantee)' };
   }
-  if (r.safetyClaim !== REQUIRED_SAFETY_CLAIM) {
+  if (safetyClaim !== REQUIRED_SAFETY_CLAIM) {
     return {
       ok: false,
-      reason: `safetyClaim must be "${REQUIRED_SAFETY_CLAIM}" (got ${String(r.safetyClaim)})`,
+      reason: `safetyClaim must be "${REQUIRED_SAFETY_CLAIM}" (got ${String(safetyClaim)})`,
     };
   }
 
-  if (!('status' in r) || typeof r.status !== 'string' || !KNOWN_STATUSES.has(r.status)) {
-    return { ok: false, reason: `missing or unknown legacy status: ${String(r.status)}` };
+  if (!('status' in r) || typeof statusRaw !== 'string' || !KNOWN_STATUSES.has(statusRaw)) {
+    return { ok: false, reason: `missing or unknown legacy status: ${String(statusRaw)}` };
   }
 
-  if (!('bindingId' in r) || typeof r.bindingId !== 'string' || !/^[0-9a-f]{64}$/.test(r.bindingId)) {
+  if (!('bindingId' in r) || typeof bindingId !== 'string' || !/^[0-9a-f]{64}$/.test(bindingId)) {
     return { ok: false, reason: 'missing or malformed bindingId' };
   }
 
-  if (!Array.isArray(r.verifiedFields) || !Array.isArray(r.unverifiedFields)) {
+  if (!Array.isArray(r['verifiedFields']) || !Array.isArray(r['unverifiedFields'])) {
     return { ok: false, reason: 'verifiedFields/unverifiedFields must be arrays' };
   }
-  if (!Array.isArray(r.rejectionReasons) || !Array.isArray(r.fieldVerdicts)) {
+  if (!Array.isArray(r['rejectionReasons']) || !Array.isArray(r['fieldVerdicts'])) {
     return { ok: false, reason: 'rejectionReasons/fieldVerdicts must be arrays' };
   }
-  if (typeof r.summary !== 'string') {
+  if (typeof r['summary'] !== 'string') {
     return { ok: false, reason: 'summary must be a string' };
   }
 
-  const classification = r.classification as SemanticClassification;
-  const status = r.status as SemanticValidationStatus;
+  const classification = classificationRaw as SemanticClassification;
+  const status = statusRaw as SemanticValidationStatus;
 
   // Consistency: legacy status must not contradict classification.
   if (classification === 'rejected') {
@@ -110,7 +114,8 @@ export function parseValidationResult(value: unknown): ContractAcceptOk | Contra
           'inconsistent result: surface classification requires legacy status verifiable_complete (alias only)',
       };
     }
-    if (!Array.isArray(r.unverifiedFields) || r.unverifiedFields.length === 0) {
+    const unverifiedFields = r['unverifiedFields'];
+    if (!Array.isArray(unverifiedFields) || unverifiedFields.length === 0) {
       return {
         ok: false,
         reason:
