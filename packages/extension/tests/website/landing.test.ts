@@ -1,8 +1,25 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-import { applyLanguage, initSiteLanguage, resolveInitialLanguage, translations } from '../../src/website/i18n.ts';
+import { applyLanguage, initSiteLanguage, resolveInitialLanguage, translations } from '../../src/website/i18n';
+
+const nodeRequire = createRequire(import.meta.url);
+
+type JsdomWindow = {
+  document: Document;
+  localStorage: Storage;
+};
+
+type JsdomConstructor = new (
+  html: string,
+  options?: { url?: string },
+) => { window: JsdomWindow };
+
+function mountLanding(html: string): JsdomWindow {
+  const jsdom = nodeRequire('jsdom') as { JSDOM: JsdomConstructor };
+  return new jsdom.JSDOM(html, { url: 'http://127.0.0.1/index.html' }).window;
+}
 
 const root = resolve(__dirname, '../..');
 
@@ -76,24 +93,28 @@ describe('Astrym landing page', () => {
     expect(resolveInitialLanguage('en', 'es')).toBe('en');
     expect(resolveInitialLanguage(null, '')).toBe('es');
 
-    const keys = new Set([...html.matchAll(/data-i18n(?:-aria)?="([^"]+)"/g)].map((match) => match[1]));
+    const keys = new Set<string>();
+    for (const match of html.matchAll(/data-i18n(?:-aria)?="([^"]+)"/g)) {
+      const key = match[1];
+      if (key) keys.add(key);
+    }
     expect(keys.size).toBeGreaterThan(10);
     for (const key of keys) {
       expect(translations.es[key], `es:${key}`).toBeTruthy();
       expect(translations.en[key], `en:${key}`).toBeTruthy();
     }
-    expect(translations.es.hero_title).not.toBe(translations.en.hero_title);
+    expect(translations.es['hero_title']).not.toBe(translations.en['hero_title']);
 
-    const dom = new JSDOM(html, { url: 'http://127.0.0.1/index.html' });
+    const page = mountLanding(html);
     const scope = globalThis as unknown as { document: Document; localStorage: Storage };
     const previous = { document: scope.document, localStorage: scope.localStorage };
-    scope.document = dom.window.document as unknown as Document;
-    scope.localStorage = dom.window.localStorage;
+    scope.document = page.document;
+    scope.localStorage = page.localStorage;
     try {
       localStorage.setItem('astrym-site-language', 'es');
       initSiteLanguage();
       expect(document.documentElement.lang).toBe('es');
-      expect(document.querySelector('h1')?.textContent).toBe(translations.es.hero_title);
+      expect(document.querySelector('h1')?.textContent).toBe(translations.es['hero_title']);
       const english = document.querySelector<HTMLButtonElement>('[data-language="en"]');
       english?.click();
       expect(document.documentElement.lang).toBe('en');
