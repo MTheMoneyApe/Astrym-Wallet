@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#191A1C" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Astrym Pitch Deck — wallet Stellar de autocustodia con privacidad de red Nym."
+    />
+    <title>Astrym — Pitch Deck</title>
+    <link rel="icon" href="./icons/favicon-32.png" />
+    <link rel="stylesheet" href="./pitch.css" />
+  </head>
+  <body class="pitch-body">
+    <div class="pitch-orbit" aria-hidden="true"></div>
+
+    <header class="pitch-chrome" data-pitch-chrome>
+      <a class="pitch-brand" href="./index.html">
+        <img src="./brand/astrym-logo.png" alt="Astrym" width="120" height="28" />
+      </a>
+      <div class="pitch-controls">
+        <button type="button" class="pitch-nav-btn" data-pitch-prev aria-label="Diapositiva anterior">←</button>
+        <p class="pitch-counter" data-pitch-counter aria-live="polite">1 / 10</p>
+        <button type="button" class="pitch-nav-btn" data-pitch-next aria-label="Diapositiva siguiente">→</button>
+      </div>
+      <p class="pitch-hint">← → · Espacio · Home/End · P para imprimir</p>
+    </header>
+
+    <main class="pitch-stage" data-pitch-stage>
+      <section class="slide is-active" data-slide="1" aria-label="Portada">
+        <div class="slide-inner slide-cover">
+          <img class="slide-logo" src="./brand/astrym-logo.png" alt="Astrym" />
+          <p class="slide-kicker">WALLET · STELLAR · NYM</p>
+          <h1>La wallet que protege tu red cada día</h1>
+          <p class="slide-lede">Autocustodia simple. Privacidad de metadatos con Nym, sin fricción.</p>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="2" aria-label="El Problema" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">02 · PROBLEMA</p>
+          <h2>Las wallets filtrán quién eres</h2>
+          <div class="slide-grid two">
+            <article class="slide-card">
+              <h3>Metadatos e IP</h3>
+              <p>RPC y Horizon ven origen, timing y patrón de uso.</p>
+            </article>
+            <article class="slide-card">
+              <h3>Fricción UX</h3>
+              <p>Privacidad hoy exige herramientas aparte o pasos extra.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="3" aria-label="La Solución" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">03 · SOLUCIÓN</p>
+          <h2>Astrym Wallet: autocustodia + Nym</h2>
+          <div class="slide-grid three">
+            <article class="slide-card">
+              <h3>Tus claves</h3>
+              <p>Frase de recuperación local. Sin custodia.</p>
+            </article>
+            <article class="slide-card">
+              <h3>Uso diario</h3>
+              <p>Saldo, enviar, recibir — flujo familiar.</p>
+            </article>
+            <article class="slide-card accent">
+              <h3>Privacidad activa</h3>
+              <p>Nym MixFetch protege el tráfico de red.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="4" aria-label="Arquitectura de Privacidad" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">04 · ARQUITECTURA</p>
+          <h2>Dos capas. Una wallet.</h2>
+          <div class="slide-grid two">
+            <article class="slide-card accent">
+              <h3>Capa 1 · Nym</h3>
+              <p>Privacidad de red activa en el uso diario.</p>
+              <span class="slide-pill live">Live</span>
+            </article>
+            <article class="slide-card warn">
+              <h3>Capa 2 · Pagos privados</h3>
+              <p>Capa transaccional Stellar en validación.</p>
+              <span class="slide-pill testing">En fase de Testing</span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="5" aria-label="Producto / Interfaz" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">05 · PRODUCTO</p>
+          <h2>Interfaz de wallet, lista para capturas</h2>
+          <div class="slide-grid product">
+            <div class="ui-slot" data-slot="dashboard">
+              <span>Dashboard · saldo + modo Nym</span>
+            </div>
+            <div class="ui-slot" data-slot="send">
+              <span>Enviar / Recibir</span>
+            </div>
+            <div class="ui-slot" data-slot="settings">
+              <span>Ajustes · privacidad</span>
+              <span class="slide-pill testing">Pagos privados · Testing</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="6" aria-label="Por qué ahora" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">06 · TIMING</p>
+          <h2>Vigilancia on-chain, privacidad de red madura</h2>
+          <div class="slide-grid two">
+            <article class="slide-card">
+              <h3>Presión</h3>
+              <p>Análisis de cadena + RPC dejan huella permanente.</p>
+            </article>
+            <article class="slide-card accent">
+              <h3>Momento</h3>
+              <p>Mixnets usables. La wallet es el lugar natural.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="7" aria-label="Estado de Desarrollo" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">07 · TRACCIÓN</p>
+          <h2>Live hoy vs. en testing</h2>
+          <div class="slide-grid two">
+            <article class="slide-card accent">
+              <h3>Live</h3>
+              <p>Wallet autocustodia · Stellar Testnet · Nym MixFetch · extensión + webapp.</p>
+              <span class="slide-pill live">Live</span>
+            </article>
+            <article class="slide-card warn">
+              <h3>Testing</h3>
+              <p>Pagos privados SPP: validación técnica, no producción.</p>
+              <span class="slide-pill testing">En fase de Testing</span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="8" aria-label="Mercado" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">08 · MERCADO</p>
+          <h2>Wallets self-custody con demanda de privacidad</h2>
+          <div class="slide-grid three market">
+            <article class="slide-card">
+              <p class="metric-label">TAM</p>
+              <p class="metric">Crypto wallets</p>
+              <p>Usuarios globales de autocustodia.</p>
+            </article>
+            <article class="slide-card">
+              <p class="metric-label">SAM</p>
+              <p class="metric">Stellar + privacy</p>
+              <p>Usuarios Stellar y early privacy adopters.</p>
+            </article>
+            <article class="slide-card accent">
+              <p class="metric-label">SOM</p>
+              <p class="metric">Nym-first</p>
+              <p>Quienes quieren privacidad de red en el día a día.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="9" aria-label="Competencia" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">09 · COMPETENCIA</p>
+          <h2>UX familiar. Privacidad real de red.</h2>
+          <table class="compare">
+            <thead>
+              <tr>
+                <th></th>
+                <th>UX diaria</th>
+                <th>Privacidad de red</th>
+                <th>Tx privada</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>Wallets mainstream</th>
+                <td>✓</td>
+                <td>—</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <th>Tools privacy-only</th>
+                <td>△</td>
+                <td>✓</td>
+                <td>△</td>
+              </tr>
+              <tr class="compare-us">
+                <th>Astrym</th>
+                <td>✓</td>
+                <td>✓ Nym</td>
+                <td><span class="slide-pill testing">Testing</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="slide" data-slide="10" aria-label="Modelo, Roadmap y Ask" hidden>
+        <div class="slide-inner">
+          <p class="slide-kicker">10 · MODELO · ROADMAP · ASK</p>
+          <h2>De testing a producción</h2>
+          <div class="slide-grid three">
+            <article class="slide-card">
+              <h3>Modelo</h3>
+              <p>Premium wallet, partners Nym/Stellar, fees opcionales.</p>
+            </article>
+            <article class="slide-card warn">
+              <h3>Roadmap</h3>
+              <p>Endurecer Nym → pagos privados out of testing → mainnet.</p>
+              <span class="slide-pill testing">SPP · Testing</span>
+            </article>
+            <article class="slide-card accent">
+              <h3>Ask</h3>
+              <p>Capital + intros para escalar la wallet privacy-first.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/website/pitch.ts"></script>
+  </body>
+</html>
