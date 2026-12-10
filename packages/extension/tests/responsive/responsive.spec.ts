@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildScreenDocument, SCREEN_IDS, type ScreenId } from './screenFixtures.ts';
+import { buildScreenDocument, SCREEN_IDS, type ScreenId } from './screenFixtures.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const extensionRoot = resolve(__dirname, '../..');

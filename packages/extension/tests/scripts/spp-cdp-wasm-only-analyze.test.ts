@@ -21,7 +21,26 @@ function ndjson(rows: object[]): string {
   return rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 }
 
-function markers(okWasm = true) {
+type MarkerUi = {
+  phase: string;
+  wasm: string;
+  runDisabled: boolean;
+  executionAuthorized?: boolean;
+  sdkInitialized?: boolean;
+  sessionInitializeEnabled?: boolean;
+};
+
+type PhaseMarker = {
+  t: string;
+  kind: string;
+  phase: string;
+  targetId: string;
+  sessionId: string;
+  outcome?: string;
+  ui: MarkerUi;
+};
+
+function markers(okWasm = true): PhaseMarker[] {
   return [
     {
       t: '2026-10-26T12:00:00.000Z',
@@ -68,8 +87,8 @@ function netEvent(
 ) {
   const summary: Record<string, unknown> = { requestId, url, ...extra };
   if (method === 'Network.requestWillBeSent') {
-    summary.method = 'GET';
-    summary.type = 'Fetch';
+    summary['method'] = 'GET';
+    summary['type'] = 'Fetch';
   }
   return {
     t,
@@ -155,7 +174,7 @@ describe('parseNdjsonText', () => {
     );
     expect(parseErrors).toHaveLength(0);
     expect(rows).toHaveLength(2);
-    expect(rows[0].kind).toBe('meta');
+    expect(rows[0]?.kind).toBe('meta');
   });
 
   it('records invalid JSON with line number', () => {
@@ -163,8 +182,8 @@ describe('parseNdjsonText', () => {
     const { rows, parseErrors } = parseNdjsonText(text);
     expect(rows).toHaveLength(2);
     expect(parseErrors).toHaveLength(1);
-    expect(parseErrors[0].line).toBe(2);
-    expect(parseErrors[0].reason).toMatch(/JSON|Unexpected|position/i);
+    expect(parseErrors[0]?.line).toBe(2);
+    expect(parseErrors[0]?.reason).toMatch(/JSON|Unexpected|position/i);
   });
 });
 
@@ -233,8 +252,8 @@ describe('correlateNetwork', () => {
     ].map((r, i) => ({ ...r, _line: i + 1 }));
     const { requests } = correlateNetwork(rows);
     expect(requests).toHaveLength(2);
-    expect(requests[0].url).toContain('a.js');
-    expect(requests[1].url).toContain('b.js');
+    expect(requests[0]?.url).toContain('a.js');
+    expect(requests[1]?.url).toContain('b.js');
   });
 
   it('marks incomplete requests without terminal events', () => {
@@ -248,7 +267,7 @@ describe('correlateNetwork', () => {
       ),
     ].map((r, i) => ({ ...r, _line: i + 1 }));
     const { requests } = correlateNetwork(rows);
-    expect(requests[0].incomplete).toBe(true);
+    expect(requests[0]?.incomplete).toBe(true);
   });
 
   it('detects duplicates and conflicts', () => {
@@ -271,10 +290,11 @@ describe('correlateNetwork', () => {
       ),
     ].map((r, i) => ({ ...r, _line: i + 1 }));
     const { requests } = correlateNetwork(rows);
-    expect(requests[0].duplicates.length).toBeGreaterThanOrEqual(1);
-    expect(requests[0].conflicts.length).toBeGreaterThanOrEqual(1);
-    expect(requests[0].urlMutations.length).toBeGreaterThanOrEqual(1);
-    expect(requests[0].redirectAmbiguous).toBe(true);
+    const first = requests[0];
+    expect(first?.duplicates?.length).toBeGreaterThanOrEqual(1);
+    expect(first?.conflicts?.length).toBeGreaterThanOrEqual(1);
+    expect(first?.urlMutations?.length).toBeGreaterThanOrEqual(1);
+    expect(first?.redirectAmbiguous).toBe(true);
   });
 
   it('warns on weak key when sessionId is missing', () => {
@@ -340,7 +360,7 @@ describe('analyzeNdjsonText decisions', () => {
     expect(report.verdict).toBe('ok');
     expect(report.phaseSource).toBe('explicit');
     expect(report.phaseConfidence).toBe('high');
-    expect(report.phases?.T0.t).toBeTruthy();
+    expect(report.phases?.T0?.t).toBeTruthy();
     expect(report.limits).toContain(ABSENCE_LIMIT);
     expect(
       report.networkRequests.some((r) => r.class === 'wasm-main' && r.window === 'wasm'),
@@ -635,10 +655,9 @@ describe('analyzeNdjsonText decisions', () => {
 
   it('aborts when sdkInitialized is true in UI evidence', () => {
     const badMarkers = markers(true);
-    badMarkers[2].ui = {
-      ...badMarkers[2].ui,
-      sdkInitialized: true,
-    };
+    const badTerminal = badMarkers[2];
+    if (!badTerminal) throw new Error('T2 marker missing from fixture');
+    badTerminal.ui.sdkInitialized = true;
     const text = ndjson([
       ...badMarkers,
       netEvent(
@@ -1130,12 +1149,11 @@ describe('5G.13 residual bypass regressions', () => {
 
   it('4 contradictory terminal UI at T2 → not ok (abort)', () => {
     const ms = markers(true);
-    ms[2].ui = {
-      ...ms[2].ui,
-      runDisabled: false,
-      executionAuthorized: true,
-      sdkInitialized: true,
-    };
+    const terminal = ms[2];
+    if (!terminal) throw new Error('T2 marker missing from fixture');
+    terminal.ui.runDisabled = false;
+    terminal.ui.executionAuthorized = true;
+    terminal.ui.sdkInitialized = true;
     const text = ndjson([hostNetworkEnableOk(), ...ms, ...wasmSuccessPair()]);
     const report = analyzeNdjsonText(text, { extensionId: EXT });
     expect(report.verdict).not.toBe('ok');

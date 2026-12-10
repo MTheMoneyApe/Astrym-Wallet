@@ -142,106 +142,115 @@ export function validateApprovedIntentStructure(intent: unknown): ValidationResu
   if (!isPlainObject(intent)) return fail('intent must be an object');
   const reasons: string[] = [];
 
-  if (intent.schemaVersion !== APPROVED_INTENT_SCHEMA_VERSION) {
+  if (intent['schemaVersion'] !== APPROVED_INTENT_SCHEMA_VERSION) {
     reasons.push(`schemaVersion must be ${APPROVED_INTENT_SCHEMA_VERSION}`);
   }
   {
     const e = boundedString(
-      intent.intentId,
+      intent['intentId'],
       'intentId',
       INTENT_LIMITS.intentIdMin,
       INTENT_LIMITS.intentIdMax,
     );
     if (e) reasons.push(e);
   }
-  const op = intent.op;
+  const op = intent['op'];
   if (op !== 'deposit' && op !== 'private_transfer' && op !== 'withdraw') {
     reasons.push('op must be deposit | private_transfer | withdraw');
   }
-  if (typeof intent.account !== 'string' || !G_ADDRESS.test(intent.account)) {
+  const account = intent['account'];
+  if (typeof account !== 'string' || !G_ADDRESS.test(account)) {
     reasons.push('account must be a G… Stellar address');
   }
   {
     const e = boundedString(
-      intent.networkPassphrase,
+      intent['networkPassphrase'],
       'networkPassphrase',
       1,
       INTENT_LIMITS.networkPassphraseMax,
     );
     if (e) reasons.push(e);
   }
-  if (typeof intent.poolContractId !== 'string' || !C_ADDRESS.test(intent.poolContractId)) {
+  const poolContractId = intent['poolContractId'];
+  if (typeof poolContractId !== 'string' || !C_ADDRESS.test(poolContractId)) {
     reasons.push('poolContractId must be a C… address');
   }
 
+  const amount = intent['amount'];
   const amountCheck = assertAmountShape(
-    isPlainObject(intent.amount) ? intent.amount : { units: undefined, decimals: undefined },
+    isPlainObject(amount)
+      ? { units: amount['units'], decimals: amount['decimals'] }
+      : { units: undefined, decimals: undefined },
   );
   if (!amountCheck.ok) reasons.push(amountCheck.reason);
 
-  if (isPlainObject(intent.asset)) {
-    reasons.push(...validateAsset(intent.asset as ApprovedIntent['asset']));
+  const asset = intent['asset'];
+  if (isPlainObject(asset)) {
+    reasons.push(...validateAsset(asset as unknown as ApprovedIntent['asset']));
   } else {
     reasons.push('asset required');
   }
 
-  if (isPlainObject(intent.destination) && typeof intent.destination.mode === 'string') {
+  const destination = intent['destination'];
+  if (isPlainObject(destination) && typeof destination['mode'] === 'string') {
     if (op === 'deposit' || op === 'private_transfer' || op === 'withdraw') {
-      reasons.push(...validateDestination(op, intent.destination as DestinationRef));
+      reasons.push(...validateDestination(op, destination as unknown as DestinationRef));
     }
   } else {
     reasons.push('destination required');
   }
 
-  if (Array.isArray(intent.fees)) {
-    reasons.push(...validateFees(intent.fees as FeeLine[]));
+  const fees = intent['fees'];
+  if (Array.isArray(fees)) {
+    reasons.push(...validateFees(fees as unknown as FeeLine[]));
   } else {
     reasons.push('fees required');
   }
 
   reasons.push(
-    ...validateNarrativeList(intent.publicEffects, 'publicEffects', INTENT_LIMITS.maxPublicEffects),
+    ...validateNarrativeList(intent['publicEffects'], 'publicEffects', INTENT_LIMITS.maxPublicEffects),
   );
   reasons.push(
-    ...validateNarrativeList(intent.privacyLimits, 'privacyLimits', INTENT_LIMITS.maxPrivacyLimits),
+    ...validateNarrativeList(intent['privacyLimits'], 'privacyLimits', INTENT_LIMITS.maxPrivacyLimits),
   );
 
-  if (!isPlainObject(intent.digests)) {
+  const digests = intent['digests'];
+  if (!isPlainObject(digests)) {
     reasons.push('digests required');
   } else {
-    if (!isDigestHex(intent.digests.planDigestHex)) {
+    if (!isDigestHex(digests['planDigestHex'])) {
       reasons.push('digests.planDigestHex must be 64 lowercase hex chars');
     }
-    if (!isDigestHex(intent.digests.operationDigestHex)) {
+    if (!isDigestHex(digests['operationDigestHex'])) {
       reasons.push('digests.operationDigestHex must be 64 lowercase hex chars');
     }
   }
 
-  if (typeof intent.createdAtMs !== 'number' || !Number.isFinite(intent.createdAtMs)) {
+  const createdAtMs = intent['createdAtMs'];
+  const expiresAtMs = intent['expiresAtMs'];
+  if (typeof createdAtMs !== 'number' || !Number.isFinite(createdAtMs)) {
     reasons.push('createdAtMs must be a finite number');
   }
-  if (typeof intent.expiresAtMs !== 'number' || !Number.isFinite(intent.expiresAtMs)) {
+  if (typeof expiresAtMs !== 'number' || !Number.isFinite(expiresAtMs)) {
     reasons.push('expiresAtMs must be a finite number');
-  } else if (
-    typeof intent.createdAtMs === 'number' &&
-    intent.expiresAtMs <= intent.createdAtMs
-  ) {
+  } else if (typeof createdAtMs === 'number' && expiresAtMs <= createdAtMs) {
     reasons.push('expiresAtMs must be greater than createdAtMs');
   }
 
-  if (!Array.isArray(intent.unknownCritical)) {
+  const unknownCritical = intent['unknownCritical'];
+  if (!Array.isArray(unknownCritical)) {
     reasons.push('unknownCritical must be an array');
-  } else if (intent.unknownCritical.length > INTENT_LIMITS.maxUnknownCritical) {
+  } else if (unknownCritical.length > INTENT_LIMITS.maxUnknownCritical) {
     reasons.push(`unknownCritical exceeds max ${INTENT_LIMITS.maxUnknownCritical}`);
   } else {
-    for (let i = 0; i < intent.unknownCritical.length; i++) {
-      const u = intent.unknownCritical[i];
-      if (!isPlainObject(u) || u.status !== 'unknown') {
+    for (let i = 0; i < unknownCritical.length; i++) {
+      const u = unknownCritical[i];
+      if (!isPlainObject(u) || u['status'] !== 'unknown') {
         reasons.push(`unknownCritical[${i}] invalid`);
         continue;
       }
       const e = boundedString(
-        u.reason,
+        u['reason'],
         `unknownCritical[${i}].reason`,
         1,
         INTENT_LIMITS.unknownCriticalReasonMax,
@@ -288,6 +297,7 @@ export function assertOperationDigestConcordance(
 }
 
 export function freezeIntent(intent: ApprovedIntent): Readonly<ApprovedIntent> {
+  // Object.freeze's return is a deeper readonly than Readonly<ApprovedIntent>.
   return Object.freeze({
     ...intent,
     asset: Object.freeze({ ...intent.asset }),
@@ -300,7 +310,7 @@ export function freezeIntent(intent: ApprovedIntent): Readonly<ApprovedIntent> {
     unknownCritical: Object.freeze(
       intent.unknownCritical.map((u) => Object.freeze({ ...u })),
     ),
-  });
+  }) as Readonly<ApprovedIntent>;
 }
 
 export function intentFingerprint(intent: ApprovedIntent): string {

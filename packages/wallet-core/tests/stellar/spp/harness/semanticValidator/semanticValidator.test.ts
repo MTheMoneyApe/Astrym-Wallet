@@ -148,7 +148,7 @@ describe('2.19 adversarial — mismatches (REJECT)', () => {
       }),
       new xdr.ScMapEntry({
         key: xdr.ScVal.scvSymbol('ext_amount'),
-        val: xdr.ScVal.fromXDR(nativeToScVal(10n, { type: 'i256' }).toXDR(), 'raw'),
+        val: xdr.ScVal.fromXDR(nativeToScVal(10n, { type: 'i256' }).toXDR('base64'), 'base64'),
       }),
     ]);
     const proof = dummyProofScVal();

@@ -297,7 +297,7 @@ describe('CdpConnection attach dedup and setup order', () => {
     let setupsDoneBeforeCreate = false;
     cdp.useFakeTransport(
       autoRespondTransport(cdp, (payload) => {
-        if (payload.method === 'Target.createTarget') {
+        if (payload['method'] === 'Target.createTarget') {
           setupsDoneBeforeCreate = cdp.configuredSessions.has('SID_SW');
           return { targetId: 'HOST1' };
         }
@@ -354,9 +354,9 @@ describe('NdjsonLog and sanitization', () => {
     const lines = readFileSync(file, 'utf8').trim().split('\n');
     expect(lines).toHaveLength(1);
     const row = JSON.parse(lines[0]!) as Record<string, unknown>;
-    expect(row.sessionId).toBe('A');
-    expect(row.attachedSessionId).toBe('A');
-    expect(row.targetId).toBe('T');
+    expect(row['sessionId']).toBe('A');
+    expect(row['attachedSessionId']).toBe('A');
+    expect(row['targetId']).toBe('T');
   });
 
   it('redacts Runtime.evaluate expression bodies', () => {
@@ -514,7 +514,11 @@ describe('runSmokeCleanup finally sequence', () => {
     };
     const chromeChild = { pid: 9991 };
     const labProfile = 'C:\\Users\\M\\AppData\\Local\\Temp\\solanym-spp-cdp-lab-testdouble';
-    const report: Record<string, unknown> = {};
+    const report: {
+      labProfileDiscarded?: boolean;
+      domainStatus?: unknown;
+      profileError?: string;
+    } = {};
 
     const killProcessTreeFn = vi.fn(async () => {
       order.push('kill-awaited');
@@ -542,8 +546,8 @@ describe('runSmokeCleanup finally sequence', () => {
     expect(cdp.close).toHaveBeenCalledTimes(1);
     expect(killProcessTreeFn).toHaveBeenCalledWith(chromeChild, undefined);
     expect(rmSyncFn).toHaveBeenCalledWith(labProfile, { recursive: true, force: true });
-    expect(report.labProfileDiscarded).toBe(true);
-    expect(report.domainStatus).toEqual(cdp.domainStatus);
+    expect(report['labProfileDiscarded']).toBe(true);
+    expect(report['domainStatus']).toEqual(cdp.domainStatus);
     expect(result.cdpClosed).toBe(true);
     expect(result.killAwaited).toBe(true);
     expect(result.profileDiscarded).toBe(true);
@@ -551,7 +555,11 @@ describe('runSmokeCleanup finally sequence', () => {
 
   it('still awaits kill and records profile errors without throwing', async () => {
     const cdp = { close: vi.fn(), domainStatus: [], eventCounts: {} };
-    const report: Record<string, unknown> = {};
+    const report: {
+      labProfileDiscarded?: boolean;
+      domainStatus?: unknown;
+      profileError?: string;
+    } = {};
     const result = await runSmokeCleanup(
       {
         cdp,
@@ -571,7 +579,7 @@ describe('runSmokeCleanup finally sequence', () => {
     expect(result.killAwaited).toBe(true);
     expect(result.profileDiscarded).toBe(false);
     expect(result.profileError).toMatch(/EPERM/);
-    expect(report.labProfileDiscarded).toBe(false);
+    expect(report['labProfileDiscarded']).toBe(false);
   });
 });
 

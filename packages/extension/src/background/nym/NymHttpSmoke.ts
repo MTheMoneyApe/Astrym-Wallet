@@ -14,6 +14,7 @@ import {
   resolveNymHttpSmokeUrl,
   validateNymHttpSmokeUrl,
 } from '../../nym-offscreen/httpSmokeConfig.js';
+import type { MixFetchRequestInit } from './mixFetchCors.js';
 
 export type NymHttpSmokeState = 'idle' | 'running' | 'success' | 'error' | 'timeout';
 
@@ -112,7 +113,7 @@ export async function runNymHttpSmoke(deps: {
   // mix-fetch@1.4.2 Go WASM enforces browser CORS on Mixnet responses by default.
   // Official v1 flag: mode 'unsafe-ignore-cors' (removed in v2 — no CORS checks).
   // Does NOT switch to clearnet; egress remains via MixFetch / Mixnet.
-  const init: RequestInit & { mode?: string } = {
+  const init: MixFetchRequestInit = {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -130,7 +131,7 @@ export async function runNymHttpSmoke(deps: {
   try {
     race = await Promise.race([
       deps
-        .mixFetch(validated.url, init)
+        .mixFetch(validated.url, init as unknown as RequestInit)
         .then((response): RaceOk => ({ kind: 'ok', response }))
         .catch((error): RaceErr => ({ kind: 'error', error })),
       sleep(timeoutMs).then((): RaceTimeout => ({ kind: 'timeout' })),

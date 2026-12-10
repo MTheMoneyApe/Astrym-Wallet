@@ -16,6 +16,7 @@ import {
   safeResponsePreview,
   validatePublicDataUrl,
 } from '../../nym-offscreen/publicDataConfig.js';
+import type { MixFetchRequestInit } from './mixFetchCors.js';
 
 export type PublicDataFetchState = 'idle' | 'running' | 'success' | 'error' | 'timeout';
 
@@ -163,7 +164,7 @@ export async function fetchPublicData(deps: {
   }
 
   const requestUrl = validated.url;
-  const init: RequestInit & { mode?: string } = {
+  const init: MixFetchRequestInit = {
     method: NYM_PUBLIC_DATA_METHOD,
     headers: {
       'content-type': 'application/json',
@@ -184,7 +185,7 @@ export async function fetchPublicData(deps: {
   try {
     race = await Promise.race([
       deps
-        .fetchViaTransport(requestUrl, init)
+        .fetchViaTransport(requestUrl, init as unknown as RequestInit)
         .then((response): RaceOk => ({ kind: 'ok', response }))
         .catch((error): RaceErr => ({ kind: 'error', error })),
       sleep(timeoutMs).then((): RaceTimeout => ({ kind: 'timeout' })),

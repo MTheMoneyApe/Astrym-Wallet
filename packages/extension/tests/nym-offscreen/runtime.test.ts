@@ -80,16 +80,15 @@ describe('NymOffscreenRuntime', () => {
       gatewayAllowlist: [DOC_WSS],
     });
     expect(createMixFetch).toHaveBeenCalledOnce();
-    const createOpts = createMixFetch.mock.calls.at(0)?.at(0) as Record<
-      string,
-      unknown
-    >;
-    expect(createOpts.preferredGateway).toBe(DOC_IDENTITY);
-    expect(createOpts.forceTls).toBe(true);
-    expect(createOpts.mixFetchOverride).toEqual({ requestTimeoutMs: 90_000 });
-    expect(createOpts.responseBodyConfigMap).toMatchObject({
-      fallback: 'uint8array',
-    });
+    const createOpts: unknown = createMixFetch.mock.calls.at(0)?.at(0);
+    expect(createOpts).toEqual(
+      expect.objectContaining({
+        preferredGateway: DOC_IDENTITY,
+        forceTls: true,
+        mixFetchOverride: { requestTimeoutMs: 90_000 },
+        responseBodyConfigMap: expect.objectContaining({ fallback: 'uint8array' }),
+      }),
+    );
     expect(createOpts).not.toHaveProperty('gatewayAllowlist');
     expect(status.connected).toBe(true);
     expect(status.state).toBe('connected');

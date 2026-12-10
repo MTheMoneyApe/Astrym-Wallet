@@ -254,8 +254,8 @@ describe('2.16/2.17 adversarial — plan vs XDR semantics (LIMIT_ARCH / GAP open
 describe('2.16/2.17 adversarial — omitted / invalid fields (REJECT_OK)', () => {
   it('8. omit fields required to understand the operation', () => {
     const bad = base({ intentId: 'adv-omit-01' }) as unknown as Record<string, unknown>;
-    delete bad.publicEffects;
-    delete bad.privacyLimits;
+    delete bad['publicEffects'];
+    delete bad['privacyLimits'];
     const res = validateApprovedIntentStructure(bad);
     expect(res.ok).toBe(false);
   });
