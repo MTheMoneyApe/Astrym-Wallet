@@ -47,8 +47,20 @@ import { NETHERMIND_PUBLIC_KDF_DOMAIN } from './nethermind/nethermindPublicTestn
 import {
   SPP_PROPOSED_MAX_FEE_STROOPS,
   assertFeeWithinCeiling,
+  maxFeeStroopsForOperation,
+  poolApplicationFeeStroops,
   type SppFeeOperation,
 } from './sppFeePolicy.js';
+import {
+  SppEconomicsError,
+  assertLogicalAmount,
+  decodeTransactEconomics,
+  sppFieldPublicAmount,
+  sppPaymentIntentDigest,
+  type SppPoolEconomicsBinding,
+} from './sppEconomicsBinding.js';
+
+export type { SppPoolEconomicsBinding } from './sppEconomicsBinding.js';
 import {
   digestToHex,
   type SignatureAuthContext,
@@ -109,6 +121,13 @@ export type SppSignIntent = {
    * Only register_public_keys may set this.
    */
   exactMessage: string | null;
+  /**
+   * Simulated pool transaction the user approved, bound into the intent digest.
+   * Null on register and on payment approvals that stay fail-closed.
+   */
+  economics?: SppPoolEconomicsBinding | null;
+  /** Hex SHA-256 of the economics record. Mint fills this when economics is set. */
+  economicsDigestHex?: string | null;
 };
 
 export type SppAssembledFeeInput = {
@@ -603,23 +622,345 @@ export function assertSppAssembledFees(input: SppAssembledFeeInput): void {
   }
 }
 
+export type SppPoolEconomicsEvidence = {
+  intent: SppSignIntent;
+  kind: SppSignatureKind;
+  /** Canonical unsigned envelope. Null when the signature is an auth entry. */
+  envelopeXdr: string | null;
+  authTreeXdr: string | null;
+  transactArgs: xdr.ScVal[] | null;
+};
+
 /**
- * Deposit, transfer, and withdraw approvals do not bind a private note or
- * encryption commitment, and they do not split gross, pool fee, and
- * public_amount (`ext_amount − fee`) per method. Upstream deposit sends
- * amount+fee to the pool contract, transfer uses ext_amount 0 to the pool,
- * and withdraw uses a negative ext_amount. The pool admin chooses the claim
- * recipient. A positive amount or a C address is not that binding.
- * BLOCKED: a positive amount or a C address does not prove G→output keys,
- * commitments, pool fee, step count, quote XDR, or the full auth tree.
- * Fail closed. Do not widen the ext_amount or recipient checks to compensate.
+ * Payment approvals must reproduce the intent digest from the quote.
+ * With no economics on the approval, deposit, transfer, and withdraw still
+ * fail closed. Register is not a pool payment.
  */
-export function assertSppPoolPaymentEconomicsBound(operation: SppSignOperation): void {
+export function assertSppPoolPaymentEconomicsBound(
+  operation: SppSignOperation,
+  evidence?: SppPoolEconomicsEvidence | null,
+): void {
   if (operation === 'register_public_keys') return;
-  throw new SppSignerError(
-    'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit, transfer, and withdraw approvals do not bind a private recipient commitment or per-method gross, pool fee, and public_amount (ext_amount - fee). Fail-closed. A sign or a C address is not that binding. The pool admin chooses the claim recipient; no Astrym fee is asserted.',
-    'INVALID_REQUEST',
+  const economics = evidence?.intent.economics ?? null;
+  const digest = evidence?.intent.economicsDigestHex ?? null;
+  if (!evidence || !economics || !digest) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit, transfer, and withdraw approvals do not bind a private recipient commitment or per-method gross, pool fee, and public_amount (ext_amount - fee). Fail-closed. A sign or a C address is not that binding. The pool admin chooses the claim recipient; no Astrym fee is asserted.',
+      'INVALID_REQUEST',
+    );
+  }
+  if (evidence.intent.operation !== operation) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: operation does not match the approval',
+      'INVALID_REQUEST',
+    );
+  }
+  try {
+    switch (evidence.kind) {
+      case 'transaction': {
+        if (!evidence.envelopeXdr) {
+          throw new SppEconomicsError('transaction is missing its envelope');
+        }
+        const read = readSppPaymentEconomicsQuote(
+          evidence.envelopeXdr,
+          evidence.intent.account,
+          operation,
+          evidence.intent.tokenContractId,
+        );
+        assertEconomicsAgrees(evidence.intent, read);
+        if (!economicsBindingEqual(read, economics)) {
+          throw new SppEconomicsError('signed transaction does not match the approved economics');
+        }
+        if (economicsDigest(evidence.intent, read) !== digest) {
+          throw new SppEconomicsError('intent digest does not match the signed transaction');
+        }
+        return;
+      }
+      case 'auth_entry': {
+        if (!evidence.transactArgs || !evidence.authTreeXdr) {
+          throw new SppEconomicsError('auth entry is missing its invocation');
+        }
+        const presented = bindingFromAuth(
+          evidence.intent,
+          evidence.authTreeXdr,
+          evidence.transactArgs,
+        );
+        assertEconomicsAgrees(evidence.intent, presented);
+        if (!economicsBindingEqual(presented, economics)) {
+          throw new SppEconomicsError('auth entry does not match the approved economics');
+        }
+        if (economicsDigest(evidence.intent, presented) !== digest) {
+          throw new SppEconomicsError('intent digest does not match the auth entry');
+        }
+        return;
+      }
+      case 'message':
+        throw new SppEconomicsError('a payment approval cannot sign a SEP-53 message');
+      default: {
+        const unexpected: never = evidence.kind;
+        throw new SppEconomicsError(`unknown signature kind ${String(unexpected)}`);
+      }
+    }
+  } catch (error) {
+    rethrowEconomics(error);
+  }
+}
+
+function rethrowEconomics(error: unknown): never {
+  if (error instanceof SppSignerError) throw error;
+  const message = error instanceof Error ? error.message : 'SPP_POOL_ECONOMICS_NOT_VERIFIED';
+  throw new SppSignerError(message, 'INVALID_REQUEST');
+}
+
+function approvedRecipientOf(intent: SppSignIntent): string {
+  switch (intent.operation) {
+    case 'deposit':
+    case 'register_public_keys':
+      return '';
+    case 'transfer':
+      return intent.recipient ?? '';
+    case 'withdraw':
+      return intent.recipient ?? intent.account;
+    default: {
+      const unexpected: never = intent.operation;
+      throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
+    }
+  }
+}
+
+function economicsDigest(intent: SppSignIntent, binding: SppPoolEconomicsBinding): string {
+  if (intent.operation === 'register_public_keys' || !intent.poolContractId) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: register has no pool economics',
+      'INVALID_REQUEST',
+    );
+  }
+  return sppPaymentIntentDigest({
+    operation: intent.operation,
+    account: intent.account,
+    networkPassphrase: Networks.TESTNET,
+    poolContractId: intent.poolContractId,
+    tokenContractId: intent.tokenContractId,
+    amountStroops: intent.amountStroops ?? '',
+    approvedRecipient: approvedRecipientOf(intent),
+    maxFeeStroops: intent.maxFeeStroops,
+    txFeeCeilingStroops: maxFeeStroopsForOperation(intent.operation),
+    binding,
+  });
+}
+
+function assertEconomicsAgrees(intent: SppSignIntent, binding: SppPoolEconomicsBinding): void {
+  switch (intent.operation) {
+    case 'register_public_keys':
+      throw new SppSignerError(
+        'SPP_POOL_ECONOMICS_NOT_VERIFIED: register has no pool economics',
+        'INVALID_REQUEST',
+      );
+    case 'deposit':
+    case 'transfer':
+    case 'withdraw':
+      break;
+    default: {
+      const unexpected: never = intent.operation;
+      throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
+    }
+  }
+  if (!intent.poolContractId) {
+    throw new SppSignerError('Pool intent is missing poolContractId', 'INVALID_REQUEST');
+  }
+  const fee = BigInt(poolApplicationFeeStroops(intent.operation));
+  if (binding.poolFeeStroops !== fee.toString()) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: pool fee does not match the fee policy',
+      'INVALID_REQUEST',
+    );
+  }
+  try {
+    assertLogicalAmount(
+      intent.operation,
+      BigInt(intent.amountStroops ?? '0'),
+      BigInt(binding.extAmountStroops),
+      fee,
+    );
+  } catch (error) {
+    rethrowEconomics(error);
+  }
+  const net = BigInt(binding.extAmountStroops) - fee;
+  if (binding.publicAmountStroops !== net.toString()) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: public_amount does not match ext_amount minus the pool fee',
+      'INVALID_REQUEST',
+    );
+  }
+  const txFee = BigInt(binding.txFeeStroops);
+  const ceiling = BigInt(maxFeeStroopsForOperation(intent.operation));
+  const approved = BigInt(intent.maxFeeStroops);
+  if (txFee <= 0n || txFee > ceiling || txFee > approved) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: tx.fee exceeds the 1.5 XLM cap or the approved max',
+      'INVALID_REQUEST',
+    );
+  }
+  switch (intent.operation) {
+    case 'deposit':
+      if (binding.extRecipient !== intent.account) {
+        throw new SppSignerError(
+          'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit recipient must be the bound account',
+          'INVALID_REQUEST',
+        );
+      }
+      return;
+    case 'transfer':
+      if (binding.extRecipient !== intent.poolContractId) {
+        throw new SppSignerError(
+          'SPP_POOL_ECONOMICS_NOT_VERIFIED: transfer ext recipient must be the pool',
+          'INVALID_REQUEST',
+        );
+      }
+      return;
+    case 'withdraw':
+      if (
+        binding.extRecipient !== approvedRecipientOf(intent)
+        || !StrKey.isValidEd25519PublicKey(binding.extRecipient)
+        || binding.extRecipient === intent.poolContractId
+      ) {
+        throw new SppSignerError(
+          'SPP_POOL_ECONOMICS_NOT_VERIFIED: withdraw recipient does not match the approval',
+          'INVALID_REQUEST',
+        );
+      }
+      return;
+    default: {
+      const unexpected: never = intent.operation;
+      throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
+    }
+  }
+}
+
+function economicsBindingEqual(left: SppPoolEconomicsBinding, right: SppPoolEconomicsBinding): boolean {
+  return left.extAmountStroops === right.extAmountStroops
+    && left.poolFeeStroops === right.poolFeeStroops
+    && left.txFeeStroops === right.txFeeStroops
+    && left.publicAmountStroops === right.publicAmountStroops
+    && left.extRecipient === right.extRecipient
+    && left.outputCommitment0Hex === right.outputCommitment0Hex
+    && left.outputCommitment1Hex === right.outputCommitment1Hex
+    && left.extDataHashHex === right.extDataHashHex
+    && left.proofScValXdr === right.proofScValXdr
+    && left.extDataScValXdr === right.extDataScValXdr
+    && left.authTreeXdr === right.authTreeXdr
+    && left.quoteTransactionXdr === right.quoteTransactionXdr;
+}
+
+function bindingFromDecoded(
+  decoded: ReturnType<typeof decodeTransactEconomics>,
+  operation: SppSignOperation,
+  txFeeStroops: string,
+  authTreeXdr: string,
+  quoteTransactionXdr: string,
+): SppPoolEconomicsBinding {
+  if (operation === 'register_public_keys') {
+    throw new SppEconomicsError('register has no pool economics');
+  }
+  const fee = BigInt(poolApplicationFeeStroops(operation));
+  const net = decoded.extAmount - fee;
+  if (decoded.publicAmountField !== sppFieldPublicAmount(net)) {
+    throw new SppEconomicsError('public_amount is not ext_amount minus the pool fee');
+  }
+  return {
+    extAmountStroops: decoded.extAmount.toString(),
+    poolFeeStroops: fee.toString(),
+    txFeeStroops,
+    publicAmountStroops: net.toString(),
+    extRecipient: decoded.recipient,
+    outputCommitment0Hex: decoded.outputCommitment0Hex,
+    outputCommitment1Hex: decoded.outputCommitment1Hex,
+    extDataHashHex: decoded.extDataHashHex,
+    proofScValXdr: decoded.proofScValXdr,
+    extDataScValXdr: decoded.extDataScValXdr,
+    authTreeXdr,
+    quoteTransactionXdr,
+  };
+}
+
+function bindingFromAuth(
+  intent: SppSignIntent,
+  authTreeXdr: string,
+  args: xdr.ScVal[],
+): SppPoolEconomicsBinding {
+  const frozen = intent.economics;
+  if (!frozen) throw new SppEconomicsError('approval has no economics');
+  if (args.length !== 3) throw new SppEconomicsError('transact expects 3 args');
+  const decoded = decodeTransactEconomics(args[0]!, args[1]!, args[2]!, intent.account);
+  return bindingFromDecoded(
+    decoded,
+    intent.operation,
+    frozen.txFeeStroops,
+    authTreeXdr,
+    frozen.quoteTransactionXdr,
   );
+}
+
+/**
+ * Decode a simulated unsigned pool transaction into the economics binding.
+ * Does not sign and does not mint an approval.
+ */
+export function readSppPaymentEconomicsQuote(
+  quoteTransactionXdr: string,
+  boundAccount: string,
+  operation: SppSignOperation,
+  tokenContractId: string | null,
+): SppPoolEconomicsBinding {
+  if (operation === 'register_public_keys') {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: register has no pool economics',
+      'INVALID_REQUEST',
+    );
+  }
+  const prepared = prepareTransaction(quoteTransactionXdr, boundAccount, Networks.TESTNET);
+  const facts = prepared.facts;
+  if (
+    facts.embeddedAuth.length !== 1
+    || !facts.transactArgs
+    || facts.transactArgs.length !== 3
+    || !facts.economicTreeXdr
+    || !facts.envelopeXdr
+    || facts.txFeeStroops === null
+    || !facts.contractId
+  ) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: quote is missing its authorization or transact arguments',
+      'INVALID_REQUEST',
+    );
+  }
+  try {
+    const decoded = decodeTransactEconomics(
+      facts.transactArgs[0]!,
+      facts.transactArgs[1]!,
+      facts.transactArgs[2]!,
+      boundAccount,
+    );
+    const subs = facts.embeddedAuth[0]!.subInvocations;
+    if (operation === 'deposit') {
+      assertSubInvocations(subs, {
+        amount: decoded.extAmount,
+        account: boundAccount,
+        poolContractId: facts.contractId,
+        tokenContractId,
+      });
+    } else if (subs.length !== 0) {
+      throw new SppEconomicsError('transfer and withdraw must not authorize a sub-invocation');
+    }
+    return bindingFromDecoded(
+      decoded,
+      operation,
+      facts.txFeeStroops.toString(),
+      facts.economicTreeXdr,
+      facts.envelopeXdr,
+    );
+  } catch (error) {
+    rethrowEconomics(error);
+  }
 }
 
 export function mintSppSignApproval(intent: SppSignIntent, nowMs: number = Date.now()): string {
@@ -778,6 +1119,10 @@ type SignatureFacts = {
   registerNoteKeyProofHex: string | null;
   registerEncryptionKeySignatureHex: string | null;
   registerOwnerSignatureHex: string | null;
+  /** Canonical unsigned envelope. Null for SEP-53 messages and auth entries. */
+  envelopeXdr: string | null;
+  /** `transact` args when this signature invokes the pool. */
+  transactArgs: xdr.ScVal[] | null;
 };
 
 type PreparedSignature = {
@@ -830,6 +1175,8 @@ function prepareMessage(message: string): PreparedSignature {
       registerNoteKeyProofHex: null,
       registerEncryptionKeySignatureHex: null,
       registerOwnerSignatureHex: null,
+      envelopeXdr: null,
+      transactArgs: null,
     },
     digest: hashSep53Message(message),
     unsignedTransactionXdr: null,
@@ -964,6 +1311,8 @@ function prepareTransaction(
       registerNoteKeyProofHex,
       registerEncryptionKeySignatureHex,
       registerOwnerSignatureHex,
+      envelopeXdr: tx.toXDR(),
+      transactArgs: functionName === 'transact' ? invoke.args : null,
     },
     digest,
     unsignedTransactionXdr: xdrInput,
@@ -1023,6 +1372,8 @@ function prepareAuthEntry(xdrInput: string, boundAccount: string): PreparedSigna
       registerNoteKeyProofHex,
       registerEncryptionKeySignatureHex,
       registerOwnerSignatureHex,
+      envelopeXdr: null,
+      transactArgs: inspected.functionName === 'transact' ? inspected.args : null,
     },
     digest,
     unsignedTransactionXdr: null,
@@ -1302,16 +1653,13 @@ function readTransactArgs(
   if (typeof record.ext_amount !== 'bigint') {
     throw new SppSignerError('transact ext_amount is not an integer');
   }
-  // Fail-closed stand-in. Upstream deposit is amount+fee to the pool (C),
-  // transfer is ext_amount 0 to the pool, and withdraw is negative. Those
-  // shapes stay rejected until assertSppPoolPaymentEconomicsBound can see a
-  // private commitment and the net/gross/fee split. Do not accept a sign or
-  // a C address in their place.
-  if (record.ext_amount <= 0n) {
-    throw new SppSignerError('transact ext_amount must be positive');
-  }
-  if (typeof record.recipient !== 'string' || !StrKey.isValidEd25519PublicKey(record.recipient)) {
-    throw new SppSignerError('transact recipient is not a G… address');
+  // Deposit is positive, transfer is 0, withdraw is negative. Economics
+  // binding checks the sign. A missing binding still fails closed later.
+  if (
+    typeof record.recipient !== 'string'
+    || (!StrKey.isValidEd25519PublicKey(record.recipient) && !StrKey.isValidContract(record.recipient))
+  ) {
+    throw new SppSignerError('transact recipient is not a G… or C… address');
   }
   let senderNative: unknown;
   try {
@@ -1585,7 +1933,13 @@ function consumeMatchingApproval(
     || chosen.intent.operation === 'transfer'
     || chosen.intent.operation === 'withdraw'
   ) {
-    assertSppPoolPaymentEconomicsBound(chosen.intent.operation);
+    assertSppPoolPaymentEconomicsBound(chosen.intent.operation, {
+      intent: chosen.intent,
+      kind,
+      envelopeXdr: facts.envelopeXdr,
+      authTreeXdr: facts.economicTreeXdr,
+      transactArgs: facts.transactArgs,
+    });
   }
   if (kind === 'transaction' || kind === 'auth_entry') {
     if (!facts.authorizationId) {
@@ -1626,6 +1980,15 @@ function envelopeMatchesIntent(facts: SignatureFacts, intent: SppSignIntent): bo
     return registerBindingMatches(facts, intent);
   }
   if (facts.sender !== intent.account) return false;
+  if (intent.economics) {
+    if (facts.amountStroops === null || facts.recipient === null) return false;
+    try {
+      return facts.amountStroops === BigInt(intent.economics.extAmountStroops)
+        && facts.recipient === intent.economics.extRecipient;
+    } catch {
+      return false;
+    }
+  }
   if (facts.amountStroops === null || facts.amountStroops !== BigInt(intent.amountStroops ?? '0')) {
     return false;
   }
@@ -1661,7 +2024,11 @@ function assertInvocationAgainstIntent(
     return;
   }
   const ext = readTransactArgs(invocation.args, account);
-  if (ext.amount !== BigInt(intent.amountStroops ?? '0') || ext.recipient !== expectedRecipient(intent)) {
+  const expectedAmount = intent.economics
+    ? BigInt(intent.economics.extAmountStroops)
+    : BigInt(intent.amountStroops ?? '0');
+  const expectedTo = intent.economics ? intent.economics.extRecipient : expectedRecipient(intent);
+  if (ext.amount !== expectedAmount || ext.recipient !== expectedTo) {
     throw new SppSignerError('Invocation amount or recipient does not match the approved intent');
   }
   if (intent.operation === 'deposit') {
@@ -1834,6 +2201,37 @@ function freezeIntent(intent: SppSignIntent): SppSignIntent {
       throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
     }
   }
+  let economics: SppPoolEconomicsBinding | null = null;
+  let economicsDigestHex: string | null = null;
+  if (intent.operation === 'register_public_keys') {
+    if (intent.economics) {
+      throw new SppSignerError('Register intent must not carry pool economics', 'INVALID_REQUEST');
+    }
+  } else if (intent.economics) {
+    economics = readSppPaymentEconomicsQuote(
+      intent.economics.quoteTransactionXdr,
+      intent.account,
+      intent.operation,
+      intent.tokenContractId,
+    );
+    assertEconomicsAgrees(intent, economics);
+    if (!economicsBindingEqual(intent.economics, economics)) {
+      throw new SppSignerError(
+        'SPP_POOL_ECONOMICS_NOT_VERIFIED: economics do not match the quote',
+        'INVALID_REQUEST',
+      );
+    }
+    economicsDigestHex = economicsDigest(intent, economics);
+    if (
+      intent.economicsDigestHex
+      && intent.economicsDigestHex.toLowerCase() !== economicsDigestHex
+    ) {
+      throw new SppSignerError(
+        'SPP_POOL_ECONOMICS_NOT_VERIFIED: economics digest does not match the quote',
+        'INVALID_REQUEST',
+      );
+    }
+  }
   return Object.freeze({
     operation: intent.operation,
     amountStroops: intent.amountStroops,
@@ -1851,6 +2249,8 @@ function freezeIntent(intent: SppSignIntent): SppSignIntent {
     minResourceFeeStroops: intent.minResourceFeeStroops,
     account: intent.account,
     exactMessage: intent.exactMessage,
+    economics,
+    economicsDigestHex,
   });
 }
 

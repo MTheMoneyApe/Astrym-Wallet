@@ -28,6 +28,7 @@ leading `-` when negative and no `+`.
 | poolContractId | pool the `transact` invokes |
 | tokenContractId | deposit token; empty for transfer and withdraw |
 | amountStroops | logical amount below |
+| approvedRecipient | transfer/withdraw G… the user named; empty for deposit |
 | extAmountStroops | decoded `ExtData.ext_amount` |
 | poolFeeStroops | per-method application fee from `sppFeePolicy.ts` |
 | txFeeCeilingStroops | per-method `tx.fee` cap, 15_000_000 (1.5 XLM) for every payment |
@@ -45,8 +46,8 @@ leading `-` when negative and no `+`.
 Logical amount:
 
 - deposit: `amountStroops = ext_amount - poolFee` (notes credited). The token `transfer` moves `ext_amount` into the pool.
-- transfer: `ext_amount = 0`. `amountStroops` is the private value the user named. It is inside the digest and is not equal to `ext_amount`.
-- withdraw: `amountStroops = -ext_amount` (tokens paid to the recipient).
+- transfer: `ext_amount = 0` and `ExtData.recipient` is the pool contract. `amountStroops` is the private value the user named. `approvedRecipient` is that user's G… address. Neither equals `ext_amount`.
+- withdraw: `amountStroops = -ext_amount` (tokens paid to the recipient). `approvedRecipient` equals `ExtData.recipient`.
 
 Pool fee and the 1.5 XLM decision are different numbers, both bound:
 
