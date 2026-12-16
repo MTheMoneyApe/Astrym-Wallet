@@ -10,6 +10,7 @@
 import { copyFileSync, cpSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderLocalizedLanding } from './render-localized-landing.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = resolve(root, 'dist-webapp');
@@ -58,7 +59,16 @@ if (!css.includes('@font-face') || css.includes('fonts.googleapis.com') || css.i
   throw new Error('copy-canonical-landing: website.css must self-host fonts');
 }
 
-writeFileSync(builtPath, html);
+// Social crawlers usually do not execute JS. Emit real localized HTML at
+// build time, including complete Open Graph and Twitter metadata.
+writeFileSync(builtPath, renderLocalizedLanding(html, 'en', '/'));
+for (const language of ['en', 'es', 'zh']) {
+  writeFileSync(resolve(dist, `${language}.html`), renderLocalizedLanding(html, language, `/${language}.html`));
+}
+const socialImage = 'brand/astrym-social-preview.jpg';
+if (!existsSync(resolve(dist, socialImage))) {
+  throw new Error(`copy-canonical-landing: missing shipped ${socialImage}`);
+}
 copyFileSync(cssPath, resolve(dist, 'website.css'));
 
 const fontFiles = [

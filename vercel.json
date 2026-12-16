@@ -14,6 +14,19 @@
   "trailingSlash": false,
   "headers": [
     {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Vary",
+          "value": "Accept-Language"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        }
+      ]
+    },
+    {
       "source": "/(.*)\\.wasm",
       "headers": [
         {
@@ -125,6 +138,32 @@
     {
       "source": "/downloads/astrym-wallet-mv3.zip",
       "destination": "https://github.com/MTheMoneyApe/Astrym-Wallet/releases/download/astrym-extension-downloads/astrym-wallet-mv3.zip"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/es.html",
+      "permanent": false,
+      "has": [
+        {
+          "type": "header",
+          "key": "accept-language",
+          "value": "[eE][sS](?:[-_][A-Za-z0-9]+)*(?:[;,].*)?"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "destination": "/zh.html",
+      "permanent": false,
+      "has": [
+        {
+          "type": "header",
+          "key": "accept-language",
+          "value": "[zZ][hH](?:[-_][A-Za-z0-9]+)*(?:[;,].*)?"
+        }
+      ]
     }
   ]
 }
