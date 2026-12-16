@@ -173,6 +173,15 @@ export async function hydrateUnresolvedSubmissions(state: GuardState = globalGua
   }
 }
 
+export async function listUnresolvedSubmissions(): Promise<UnresolvedSubmissionRecord[]> {
+  const records: UnresolvedSubmissionRecord[] = [];
+  for (const record of await unresolvedStore.read()) {
+    const copy = cloneUnresolved(record);
+    if (copy) records.push(copy);
+  }
+  return records;
+}
+
 export async function hasUnresolvedSubmission(fingerprint: string): Promise<boolean> {
   for (const record of await unresolvedStore.read()) {
     const copy = cloneUnresolved(record);

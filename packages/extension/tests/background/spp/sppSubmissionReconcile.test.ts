@@ -15,11 +15,13 @@ import {
   resetUnresolvedSubmissionStoreForTests,
 } from '@solanym/wallet-core/src/stellar/spp/sppExecutionGuard.js';
 import { allowlistedSorobanReadBody } from '../../../src/background/spp/sppHostBridgeHandlers.js';
+import { createSppReconcileSubmissionsHandler } from '../../../src/background/handlers/sppReconcileSubmissionsHandler.js';
 import {
   SPP_UNRESOLVED_SUBMISSIONS_KEY,
   confirmationFromAllowlistedGetTransaction,
   installChromeUnresolvedSubmissionStore,
   reconcileFingerprintThroughReadAllowlist,
+  reconcileStoredUnresolvedSubmissions,
 } from '../../../src/background/spp/sppSubmissionReconcile.js';
 
 type ChromeLocal = {
@@ -196,5 +198,48 @@ describe('SPP submission reconcile', () => {
     })).resolves.toEqual({ locked: false, confirmation: 'failed' });
     const afterFailed = beginPrivatePaymentExecution(fingerprint);
     afterFailed.release();
+  });
+
+  it('reconciles stored fingerprints through the read allowlist and returns locked/pending', async () => {
+    installChromeLocal();
+    await persistUnresolvedSubmission({
+      fingerprint: 'fp-batch-01',
+      hashes: ['only-hash'],
+      at: 3,
+    });
+    resetPrivatePaymentExecutionGuardForTests();
+    const urls: string[] = [];
+    const fetchRead = async (url: string, init?: RequestInit) => {
+      urls.push(url);
+      const body = String(init?.body ?? '');
+      expect(JSON.parse(body).method).toBe('getTransaction');
+      expect(body).not.toContain('sendTransaction');
+      return new Response(JSON.stringify({ result: { status: 'NOT_FOUND' } }), { status: 200 });
+    };
+    await expect(reconcileStoredUnresolvedSubmissions({ fetchRead })).resolves.toEqual([{
+      fingerprint: 'fp-batch-01',
+      locked: true,
+      pending: true,
+      confirmation: 'unknown',
+    }]);
+    expect(urls).toEqual(['https://soroban-testnet.stellar.org']);
+    expect(() => beginPrivatePaymentExecution('fp-batch-01')).toThrow(/reconcil/);
+
+    const handler = createSppReconcileSubmissionsHandler({
+      fetchRead: async (_url, init) => {
+        expect(JSON.parse(String(init?.body ?? '')).method).toBe('getTransaction');
+        return new Response(JSON.stringify({ result: { status: 'SUCCESS' } }), { status: 200 });
+      },
+    });
+    await expect(handler({})).resolves.toEqual({
+      submissions: [{
+        fingerprint: 'fp-batch-01',
+        locked: false,
+        pending: false,
+        confirmation: 'confirmed',
+      }],
+    });
+    const release = beginPrivatePaymentExecution('fp-batch-01');
+    release.release();
   });
 });

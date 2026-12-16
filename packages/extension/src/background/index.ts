@@ -51,9 +51,13 @@ import {
   createSppRecipientLookupHandler,
   createSppRegisterPublicKeysHandler,
 } from './handlers/sppAccountHandlers.js';
+import { createSppReconcileSubmissionsHandler } from './handlers/sppReconcileSubmissionsHandler.js';
 import { noteSppHostLifecycle } from './spp/sppPrivatePoolRegistry.js';
 import { installSppPrepareGenerationGuard } from './spp/sppAutoPrepare.js';
-import { installChromeUnresolvedSubmissionStore } from './spp/sppSubmissionReconcile.js';
+import {
+  installChromeUnresolvedSubmissionStore,
+  reconcileStoredUnresolvedSubmissions,
+} from './spp/sppSubmissionReconcile.js';
 import { isSppHostDocumentSender } from './trustedWalletOrigin.js';
 import {
   handleSppHostNymFetchRequest,
@@ -121,6 +125,7 @@ function initBackgroundSynchronous() {
   // In mode=nym, getStellarFetch() remaps to the validated MixFetch-effective base
   // (see stellarHorizonNymConfig.ts).
   const stellarFetch = nymRuntime.getStellarFetch();
+  void reconcileStoredUnresolvedSubmissions({ fetchRead: stellarFetch }).catch(() => undefined);
   const stellarReadClient = new StellarReadClient(
     STELLAR_TESTNET_HORIZON_URL,
     STELLAR_TESTNET_FRIENDBOT_URL,
@@ -205,6 +210,7 @@ function initBackgroundSynchronous() {
   router.registerHandler('SPP_RECIPIENT_LOOKUP', createSppRecipientLookupHandler());
   router.registerHandler('SPP_REGISTER_PUBLIC_KEYS', createSppRegisterPublicKeysHandler({ keyManager }));
   router.registerHandler('SPP_ACCOUNT_SYNC', createSppAccountSyncHandler());
+  router.registerHandler('SPP_RECONCILE_SUBMISSIONS', createSppReconcileSubmissionsHandler());
   router.registerHandler('NYM_CONNECT', createNymConnectHandler());
   router.registerHandler('NYM_DISCONNECT', createNymDisconnectHandler());
   router.registerHandler('NYM_STATUS', createNymStatusHandler());

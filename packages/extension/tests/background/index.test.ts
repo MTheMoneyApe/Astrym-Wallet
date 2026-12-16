@@ -259,6 +259,58 @@ describe('background RPC composition', () => {
     }
   });
 
+  it('reconciles unresolved submissions with getTransaction when the service worker starts', async () => {
+    const records = [{
+      fingerprint: 'fp-startup-1',
+      hashes: ['abc123hash'],
+      at: 1,
+    }];
+    const local = {
+      get(key: string, callback?: (items: Record<string, unknown>) => void) {
+        const items = {
+          [key]: key === 'astrym.spp.unresolvedSubmissions' ? records : undefined,
+        };
+        callback?.(items);
+        return Promise.resolve(items);
+      },
+      set(_items: Record<string, unknown>, callback?: () => void) {
+        callback?.();
+        return Promise.resolve();
+      },
+    };
+    (globalThis as { chrome?: { storage?: { local?: typeof local } } }).chrome = {
+      storage: { local },
+    };
+    mocks.stellarFetch.mockResolvedValue(new Response(
+      JSON.stringify({ result: { status: 'NOT_FOUND' } }),
+      { status: 200 },
+    ));
+    try {
+      await import('../../src/background/index.js');
+      await vi.waitFor(() => {
+        expect(mocks.stellarFetch).toHaveBeenCalled();
+      });
+      const [url, init] = mocks.stellarFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://soroban-testnet.stellar.org');
+      const body = String(init?.body ?? '');
+      expect(JSON.parse(body).method).toBe('getTransaction');
+      expect(body).not.toContain('sendTransaction');
+      const handler = mocks.handlers.get('SPP_RECONCILE_SUBMISSIONS');
+      expect(handler).toEqual(expect.any(Function));
+      await expect(handler!({})).resolves.toEqual({
+        submissions: [{
+          fingerprint: 'fp-startup-1',
+          locked: true,
+          pending: true,
+          confirmation: 'unknown',
+        }],
+      });
+      expect(mocks.stellarFetch.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      delete (globalThis as { chrome?: unknown }).chrome;
+    }
+  });
+
   it('rejects Solana dApp endpoints with typed disabled dApp error', async () => {
     await import('../../src/background/index.js');
 

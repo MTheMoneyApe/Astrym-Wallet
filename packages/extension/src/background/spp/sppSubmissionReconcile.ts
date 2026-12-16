@@ -6,6 +6,7 @@
 
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import {
+  listUnresolvedSubmissions,
   reconcileUnresolvedSubmission,
   setUnresolvedSubmissionStore,
   type ReconcileTxStatus,
@@ -199,6 +200,58 @@ export async function readAllowlistedGetTransactionStatus(
   } catch {
     return 'UNKNOWN';
   }
+}
+
+export type SppSubmissionLockState = {
+  fingerprint: string;
+  locked: boolean;
+  pending: boolean;
+  confirmation: 'confirmed' | 'failed' | 'unknown';
+};
+
+function lockStateFromReconcile(
+  fingerprint: string,
+  result: SubmissionReconcileResult,
+): SppSubmissionLockState {
+  if (result.locked) {
+    return { fingerprint, locked: true, pending: true, confirmation: 'unknown' };
+  }
+  switch (result.confirmation) {
+    case 'confirmed':
+    case 'failed':
+    case 'unknown':
+      return {
+        fingerprint,
+        locked: false,
+        pending: false,
+        confirmation: result.confirmation,
+      };
+    default: {
+      const unexpected: never = result.confirmation;
+      return unexpected;
+    }
+  }
+}
+
+/**
+ * Reconcile every durable unresolved fingerprint through the Soroban read
+ * allowlist. getTransaction is the only RPC method this sends.
+ */
+export async function reconcileStoredUnresolvedSubmissions(input: {
+  fetchRead: (url: string, init?: RequestInit) => Promise<Response>;
+  rpcUrl?: string;
+}): Promise<SppSubmissionLockState[]> {
+  const records = await listUnresolvedSubmissions();
+  const states: SppSubmissionLockState[] = [];
+  for (const record of records) {
+    const result = await reconcileFingerprintThroughReadAllowlist({
+      fingerprint: record.fingerprint,
+      fetchRead: input.fetchRead,
+      ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
+    });
+    states.push(lockStateFromReconcile(record.fingerprint, result));
+  }
+  return states;
 }
 
 export async function reconcileFingerprintThroughReadAllowlist(input: {

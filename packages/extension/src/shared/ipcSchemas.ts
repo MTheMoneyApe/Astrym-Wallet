@@ -834,6 +834,19 @@ export const MessageSchemas = {
       rpcRoutedViaNym: z.literal(true),
     }),
   },
+  SPP_RECONCILE_SUBMISSIONS: {
+    request: z.object({}),
+    response: z.object({
+      submissions: z.array(
+        z.object({
+          fingerprint: z.string().min(8).max(256),
+          locked: z.boolean(),
+          pending: z.boolean(),
+          confirmation: z.enum(['confirmed', 'failed', 'unknown']),
+        }),
+      ),
+    }),
+  },
   NYM_SET_STELLAR_HORIZON_ENDPOINT: {
     request: z.object({
       testnetEffectiveBase: z.string().url().optional(),
