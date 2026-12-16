@@ -12,6 +12,12 @@ import {
   isSppWriteReady,
   type SppPrepareStatus,
 } from '../shared/sppPrepareStatus.js';
+import {
+  SPP_UI_SELECTION_KEY,
+  parseSppUiSelection,
+  selectionForNym,
+  type SppUiSelection,
+} from '../shared/sppUiSelection.js';
 import { ensureSppAutoPrepareIfNeeded } from '../background/spp/sppAutoPrepare.js';
 import { parseSppContractConfig } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import {
@@ -1420,6 +1426,11 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
   const [sppProbeDone, setSppProbeDone] = useState(false);
   const [sppSelected, setSppSelected] = useState(false);
   const [sendKind, setSendKind] = useState<'clear' | 'private'>('clear');
+  const sppSelectionRef = useRef<SppUiSelection>({ sppSelected: false, sendKind: 'clear' });
+  const sppSelectionTouched = useRef(false);
+  const sppRestoredWhileConnected = useRef(false);
+  const [sppSelectionHydrated, setSppSelectionHydrated] = useState(false);
+  const [nymStatusKnown, setNymStatusKnown] = useState(false);
   const [sppPrepareStatus, setSppPrepareStatus] = useState<SppPrepareStatus | null>(null);
   const [sppPoolContract, setSppPoolContract] = useState('');
   const [sppContractConfigJson, setSppContractConfigJson] = useState('');
@@ -1508,12 +1519,46 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
     [horizonPayments, sessionTxs, txTransportHistory],
   );
 
-  useEffect(() => {
-    if (!nymReadyForSpp && (sppSelected || sendKind === 'private')) {
-      setSppSelected(false);
-      setSendKind('clear');
+  const rememberSppSelection = (next: SppUiSelection) => {
+    sppSelectionTouched.current = true;
+    sppSelectionRef.current = next;
+    if (typeof chrome !== 'undefined' && chrome.storage?.local?.set) {
+      void chrome.storage.local.set({ [SPP_UI_SELECTION_KEY]: next });
     }
-  }, [nymReadyForSpp, sppSelected, sendKind]);
+  };
+
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local?.get) {
+      setSppSelectionHydrated(true);
+      return;
+    }
+    chrome.storage.local.get([SPP_UI_SELECTION_KEY], (res) => {
+      if (!sppSelectionTouched.current) {
+        const parsed = parseSppUiSelection((res as Record<string, unknown>)[SPP_UI_SELECTION_KEY]);
+        if (parsed) sppSelectionRef.current = parsed;
+      }
+      setSppSelectionHydrated(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!sppSelectionHydrated || !nymStatusKnown) return;
+    if (!nymReadyForSpp) {
+      sppRestoredWhileConnected.current = false;
+      if (sppSelected || sendKind === 'private') {
+        setSppSelected(false);
+        setSendKind('clear');
+      }
+      return;
+    }
+    if (sppRestoredWhileConnected.current) return;
+    sppRestoredWhileConnected.current = true;
+    const restored = selectionForNym(sppSelectionRef.current, true);
+    if (restored.sppSelected) {
+      setSppSelected(true);
+      setSendKind(restored.sendKind);
+    }
+  }, [sppSelectionHydrated, nymStatusKnown, nymReadyForSpp, sppSelected, sendKind]);
 
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.storage?.local?.get) return;
@@ -1591,7 +1636,10 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
     const pull = async () => {
       try {
         const snap = await sendIpcMessage('NYM_STATUS', {});
-        if (!cancelled) setNymSnapshot(coerceNymUiSnapshot(snap));
+        if (!cancelled) {
+          setNymSnapshot(coerceNymUiSnapshot(snap));
+          setNymStatusKnown(true);
+        }
       } catch (err: unknown) {
         if (!cancelled) {
           setNymSnapshot((prev) => ({
@@ -1601,6 +1649,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
             lastError: err instanceof Error ? err.message : 'NYM_STATUS failed',
             documentReady: false,
           }));
+          setNymStatusKnown(true);
         }
       }
     };
@@ -1619,6 +1668,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
       typeof chrome !== 'undefined' ? chrome.runtime?.onMessage : undefined,
       (snapshot) => {
         if (!cancelled) {
+          setNymStatusKnown(true);
           setNymSnapshot(coerceNymUiSnapshot(snapshot));
           setFriendbotGate(
             applyFriendbotModeStatus({
@@ -2235,6 +2285,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
           paymentMode={sendKind}
           onPaymentModeChange={(nextMode) => {
             setSendKind(nextMode);
+            rememberSppSelection({ sppSelected: true, sendKind: nextMode });
             if (nextMode === 'private' && nymReadyForSpp && !isSppWriteReady(sppPrepareStatus)) {
               void ensureSppAutoPrepareIfNeeded({
                 nymConnected: true,
@@ -2275,6 +2326,8 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
         onToggleSpp={(next) => {
           if (!nymReadyForSpp) return;
           setSppSelected(next);
+          if (!next) setSendKind('clear');
+          rememberSppSelection({ sppSelected: next, sendKind: next ? sendKind : 'clear' });
           if (next) {
             if (!isSppWriteReady(sppPrepareStatus)) {
               void ensureSppAutoPrepareIfNeeded({
@@ -2288,8 +2341,6 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
                   /* prepare status publisher records failure */
                 });
             }
-          } else {
-            setSendKind('clear');
           }
         }}
         onPoolContractChange={(contract) => {
