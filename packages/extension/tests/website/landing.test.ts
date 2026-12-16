@@ -1,6 +1,42 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+
+const nodeRequire = createRequire(import.meta.url);
+
+type DomWindow = Window & typeof globalThis;
+
+type JsdomConstructor = new (
+  html: string,
+  options?: { url?: string; runScripts?: 'dangerously' | 'outside-only' },
+) => { window: DomWindow };
+
+const languageScript = readFileSync(resolve(__dirname, '../../public/site-language.js'), 'utf8');
+
+const languagePage = `<!doctype html><html lang="es"><body>
+<div class="lang">
+  <button type="button" data-language="es" aria-pressed="true">ES</button>
+  <button type="button" data-language="en" aria-pressed="false">EN</button>
+  <button type="button" data-language="zh-CN" aria-pressed="false" lang="zh-CN">简中</button>
+</div>
+<h1><span data-en="Your money. Your keys. Your privacy.">Tu dinero. Tus claves. Tu privacidad.</span></h1>
+</body></html>`;
+
+function bootLanguage(browserLanguage: string, saved: string | null): DomWindow {
+  const { JSDOM } = nodeRequire('jsdom') as { JSDOM: JsdomConstructor };
+  const { window } = new JSDOM(languagePage, { url: 'https://astrym.test/', runScripts: 'dangerously' });
+  if (saved) window.localStorage.setItem('astrym-site-language', saved);
+  Object.defineProperty(window.navigator, 'language', { configurable: true, get: () => browserLanguage });
+  Object.defineProperty(window.navigator, 'languages', {
+    configurable: true,
+    get: () => [browserLanguage],
+  });
+  const element = window.document.createElement('script');
+  element.textContent = languageScript;
+  window.document.body.appendChild(element);
+  return window;
+}
 
 const root = resolve(__dirname, '../..');
 
@@ -19,7 +55,7 @@ describe('Astrym landing page', () => {
   const i18n = readFileSync(resolve(root, 'public/site-language.js'), 'utf8');
   const vercel = readFileSync(resolve(root, '../../vercel.json'), 'utf8');
 
-  it('uses the official brand and honest bilingual product copy', () => {
+  it('uses the official brand, honest product copy, and HackMeridian badge', () => {
     for (const marker of ['brand/astrym-logo-transparent.svg','Tu dinero. Tus claves. Tu privacidad.','Abrir Astrym Webapp','href="./webapp.html"','Instalar PWA (Android / iOS)','Stellar Private Payments','No afirma anonimato','data-language="en"','data-language="es"']) expect(html).toContain(marker);
     expect(i18n).toContain('astrym-site-language');
     for (const page of ['wallet','privacy','payments','learn','security','download','docs','about','roadmap','faq']) {
@@ -32,6 +68,23 @@ describe('Astrym landing page', () => {
     const docs = readFileSync(resolve(root,'public/docs.html'),'utf8');
     expect(docs).not.toContain('spp-host.html');
     expect(docs).not.toContain('href="/spp-host.html"');
+  });
+
+  it('ships both languages and toggles the persisted document language', () => {
+    const english = bootLanguage('en-US', null);
+    expect(english.document.documentElement.lang).toBe('en');
+    expect(english.document.querySelector('h1')?.textContent).toBe('Your money. Your keys. Your privacy.');
+    const spanishButton = english.document.querySelector('[data-language="es"]');
+    if (!(spanishButton instanceof english.HTMLElement)) throw new Error('missing ES button');
+    spanishButton.dispatchEvent(new english.MouseEvent('click', { bubbles: true }));
+    expect(english.document.documentElement.lang).toBe('es');
+    expect(english.document.querySelector('h1')?.textContent).toBe('Tu dinero. Tus claves. Tu privacidad.');
+    expect(english.localStorage.getItem('astrym-site-language')).toBe('es');
+
+    const restored = bootLanguage('en-GB', 'zh-CN');
+    expect(restored.document.documentElement.lang).toBe('zh-CN');
+    expect(restored.document.querySelector('h1')?.textContent).toBe('你的钱，你的密钥，你的隐私。');
+    expect(restored.localStorage.getItem('astrym-site-language')).toBe('zh-CN');
   });
 
   it('uses the Astrym palette and local font fallbacks', () => {
