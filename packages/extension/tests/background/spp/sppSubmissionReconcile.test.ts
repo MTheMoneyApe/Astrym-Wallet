@@ -349,6 +349,23 @@ describe('SPP submission reconcile', () => {
     }]);
 
     resetSppSubmissionReconcileScheduleForTests();
+    const refused = vi.fn(async () => new Response('{}', { status: 200 }));
+    await persistUnresolvedSubmission({
+      fingerprint: 'fp-direct-host',
+      hashes: ['hash-host'],
+      at: 2,
+    });
+    await expect(reconcileStoredUnresolvedSubmissions({
+      directMode: true,
+      rpcUrl: 'https://evil.example',
+      now: 45_000,
+      fetchRead: refused,
+    })).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ fingerprint: 'fp-direct-host', locked: true, pending: true }),
+    ]));
+    expect(refused).not.toHaveBeenCalled();
+
+    resetSppSubmissionReconcileScheduleForTests();
     await persistUnresolvedSubmission({
       fingerprint: 'fp-huge-body',
       hashes: ['hash-huge'],

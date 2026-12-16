@@ -356,10 +356,15 @@ async function runReconcilePass(input: {
   const now = input.now ?? Date.now();
   const timeoutMs = input.directTimeoutMs ?? SPP_RECONCILE_DIRECT_TIMEOUT_MS;
   const fetchRead = input.directMode
-    ? (url: string, init?: RequestInit) => input.fetchRead(url, {
-      ...init,
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    ? (url: string, init?: RequestInit) => {
+      if (url !== STELLAR_SOROBAN_TESTNET_RPC) {
+        throw new Error('Direct reconcile refused a non-allowlisted RPC URL');
+      }
+      return input.fetchRead(url, {
+        ...init,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    }
     : input.fetchRead;
   const records = [...await listUnresolvedSubmissions()].sort((left, right) => {
     const leftAttempt = reconcileAttemptAt.get(left.fingerprint) ?? 0;

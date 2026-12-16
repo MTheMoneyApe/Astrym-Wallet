@@ -234,13 +234,13 @@ describe('unresolved SPP submission lock', () => {
 
   it('keeps a fresh lock when reconcile writes while persist is in flight', async () => {
     const saved: UnresolvedSubmissionRecord[] = [];
-    let releaseEmptyWrite: (() => void) | null = null;
-    let emptyWriteEntered: (() => void) | null = null;
+    let emptyWriteEntered: (() => void) | undefined;
+    const releaseEmptyWrite: { release?: () => void } = {};
     const emptyWriteGate = new Promise<void>((resolve) => {
       emptyWriteEntered = resolve;
     });
     const emptyWriteRelease = new Promise<void>((resolve) => {
-      releaseEmptyWrite = resolve;
+      releaseEmptyWrite.release = resolve;
     });
     let pausedEmptyWrite = false;
     setUnresolvedSubmissionStore({
@@ -277,7 +277,7 @@ describe('unresolved SPP submission lock', () => {
       hashes: ['fresh-hash'],
       at: 2,
     });
-    releaseEmptyWrite?.();
+    releaseEmptyWrite.release?.();
     await expect(reconcilePromise).resolves.toEqual({ locked: false, confirmation: 'confirmed' });
     await persistPromise;
     expect(saved.map((record) => record.fingerprint)).toEqual([freshFingerprint]);
