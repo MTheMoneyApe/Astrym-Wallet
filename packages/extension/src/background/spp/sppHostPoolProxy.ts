@@ -13,6 +13,7 @@ import {
   parseSppHostExecuteResult,
   type SppHostExecuteRequest,
 } from '../../shared/sppHostBridge.js';
+import { sppStatus } from '../../shared/sppStatusText.js';
 
 export type SppHostBridgeSender = (message: SppHostExecuteRequest) => Promise<unknown>;
 
@@ -71,7 +72,7 @@ async function executeViaHost(
   } catch (cause) {
     throw new SppPrivatePaymentError(
       'HOST_UNAVAILABLE',
-      'No se pudo contactar spp-host. Abre el host SPP con Nym conectado.',
+      sppStatus('PAGE_UNREACHABLE'),
       { cause },
     );
   }
@@ -80,7 +81,7 @@ async function executeViaHost(
   if (!result || result.id !== id) {
     throw new SppPrivatePaymentError(
       'HOST_UNAVAILABLE',
-      'spp-host no respondió un resultado SPP válido.',
+      sppStatus('PAGE_UNREACHABLE'),
     );
   }
   if (!result.ok) {

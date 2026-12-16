@@ -13,6 +13,7 @@ import {
   type SppPreparePhase,
   type SppPrepareStatus,
 } from '../../shared/sppPrepareStatus.js';
+import { sppStatus } from '../../shared/sppStatusText.js';
 import { openSppHostInternal } from '../../spp-host/openSppHost.js';
 import { revokeSppSignApprovals } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { revokeSppStorageUnlockApprovals } from '@solanym/wallet-core/src/stellar/spp/sppStorageUnlockGate.js';
@@ -65,7 +66,7 @@ export function installSppPrepareGenerationGuard(): void {
       const recovered: SppPrepareStatus = {
         ...createIdleSppPrepareStatus(),
         phase: 'opening_host',
-        message: 'Recuperando estado de la generación SPP vigente…',
+        message: sppStatus('RECOVERING'),
         poolContract: intent.poolContract ?? status.poolContract ?? null,
         generation: intent.generation,
         updatedAt: Date.now(),
@@ -159,7 +160,7 @@ export async function startSppAutoPrepareAfterNymConnect(): Promise<void> {
   const poolContract = await readStoredPoolContract();
   const openingStatus = await publishSppPrepareStatus({
     phase: 'opening_host',
-    message: 'Abriendo host SPP interno…',
+    message: sppStatus('OPENING_HOST'),
     poolContract,
   });
 
@@ -181,10 +182,7 @@ export async function startSppAutoPrepareAfterNymConnect(): Promise<void> {
   } catch (cause) {
     await publishSppPrepareStatus({
       phase: 'failed',
-      message:
-        cause instanceof Error
-          ? cause.message
-          : 'No se pudo abrir el host SPP interno',
+      message: sppStatus('PAGE_CLOSED'),
       poolContract,
     });
   }
@@ -224,7 +222,7 @@ export async function clearSppAutoPrepareOnNymDisconnect(): Promise<void> {
   }
   await publishSppPrepareStatus({
     phase: 'idle',
-    message: 'Nym desconectado. SPP pausado hasta la próxima conexión.',
+    message: sppStatus('NYM_LOST'),
     poolContract: await readStoredPoolContract(),
   });
 }

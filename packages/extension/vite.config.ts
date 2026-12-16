@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import { stripSppLabPlugin } from './src/spp-host/stripSppLabHtml.js';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), stripSppLabPlugin()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

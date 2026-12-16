@@ -1,151 +1,144 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#191A1C" />
     <meta name="color-scheme" content="dark" />
-    <title>Astrym — SPP Host</title>
+    <title>Astrym — Private send</title>
     <link rel="stylesheet" href="./spp-host.css" />
   </head>
   <body>
     <div class="shell">
       <div class="brand">
         <img src="./brand/astrym-logo.png" alt="Astrym" />
-        <a href="./webapp.html">← Volver a la wallet</a>
+        <a href="./webapp.html" data-i18n="Back to the wallet">Back to the wallet</a>
       </div>
-      <h1>Astrym — SPP Host</h1>
-      <p class="meta">
-        Host de sesión Stellar Private Payments · auto-prepare con Nym · desbloqueo cifrado con consentimiento explícito ·
-        Storage lab separado y gated · broadcasts bloqueados por defecto
+      <h1 data-i18n="Private send">Private send</h1>
+      <p class="meta" data-i18n="This page prepares a private send. If Astrym asks, approve storage here. Nothing is sent yet.">
+        This page prepares a private send. If Astrym asks, approve storage here. Nothing is sent yet.
       </p>
-      <p class="banner">
-        Facade <code>spp/js/index.js</code> · WASM
-        <code>spp/dist/stellar_private_payments_web_bg.wasm</code>.
-        Pool Nethermind Testnet <code>CAMWBUWH…WG24U</code>.
-        Al conectar Nym, el host ejecuta el auto-prepare y enfoca una sola pestaña.
-        El desbloqueo de la base cifrada muestra una confirmación separada; firmar ese reto no deriva claves privadas SPP ni autoriza pagos.
-        No inventa readiness: <code>write_pool_ready</code> solo tras PrivatePool real vía Nym.
+      <p id="spp-user-status" class="banner" data-i18n="Waiting to prepare private send.">
+        Waiting to prepare private send.
       </p>
 
-      <div class="panel">
-        <p class="panel-title">Estado del runtime</p>
-        <div class="status-row">Facade phase: <span id="spp-phase">uninitialized</span></div>
-        <div class="status-row">WASM phase: <span id="spp-wasm-phase">not-started</span></div>
-        <div class="status-row">
-          Session: <span id="spp-session-state">none</span>
-          <span class="meta" id="spp-session-gen"></span>
-        </div>
-        <div class="status-row">
-          Storage lab phase: <span id="spp-storage-lab-phase">not-run</span>
-        </div>
-        <div id="spp-boot" class="meta">Idle</div>
-        <div class="actions">
-          <button id="spp-probe-btn" class="spp-btn" type="button">Comprobar SDK</button>
-          <button id="spp-wasm-btn" class="spp-btn secondary" type="button" disabled>
-            Inicializar WASM
-          </button>
-        </div>
-
-        <div class="panel panel-inset">
-          <p class="panel-title">Sesión SPP</p>
-          <div class="meta meta-tight">
-            Flujo normal: el auto-prepare construye e inicializa la sesión tras conectar Nym.
-            Los controles siguientes son manuales/de diagnóstico; el desbloqueo cifrado requiere el diálogo de consentimiento del host.
+      <!-- spp-lab:start -->
+      <div id="spp-lab" class="spp-lab" hidden>
+        <div class="panel">
+          <p class="panel-title">Runtime</p>
+          <div class="status-row">Facade phase: <span id="spp-phase">uninitialized</span></div>
+          <div class="status-row">WASM phase: <span id="spp-wasm-phase">not-started</span></div>
+          <div class="status-row">
+            Session: <span id="spp-session-state">none</span>
+            <span class="meta" id="spp-session-gen"></span>
           </div>
-          <label class="meta field">
-            rpcUrl (obligatorio, sin default)
-            <input
-              id="spp-session-rpc"
-              type="text"
-              spellcheck="false"
-              placeholder="http://127.0.0.1:…/rpc-lab-only"
-            />
-          </label>
-          <label class="meta field">
-            contractConfig JSON
-            <textarea id="spp-session-contracts" rows="2" spellcheck="false">{"labPlaceholder":true}</textarea>
-          </label>
-          <label class="meta field">
-            circuitLock JSON
-            <textarea id="spp-session-circuits" rows="2" spellcheck="false">{"labPlaceholder":true}</textarea>
-          </label>
+          <div class="status-row">
+            Storage lab phase: <span id="spp-storage-lab-phase">not-run</span>
+          </div>
+          <div id="spp-boot" class="meta">Idle</div>
           <div class="actions">
-            <button id="spp-session-construct-btn" class="spp-btn secondary" type="button" disabled>
-              Construir sesión (sin initialize)
-            </button>
-            <button id="spp-session-init-btn" class="spp-btn secondary" type="button" disabled>
-              Inicializar sesión (manual; auto-prepare preferido)
-            </button>
-            <button id="spp-session-clear-btn" class="spp-btn secondary" type="button" disabled>
-              Soltar sesión (sin dispose)
-            </button>
-            <button id="spp-write-pool-btn" class="spp-btn secondary" type="button" disabled>
-              Inicializar write pool (Nym + vault signer)
+            <button id="spp-probe-btn" class="spp-btn" type="button">Check SDK</button>
+            <button id="spp-wasm-btn" class="spp-btn secondary" type="button" disabled>
+              Initialize WASM
             </button>
           </div>
-          <label class="meta field">
-            poolContract (C…)
-            <input
-              id="spp-write-pool-contract"
-              type="text"
-              spellcheck="false"
-              placeholder="CAMWBUWHYXEGBM3Q7M5DBGW7LLJL3I4QGANQEZFEWLRNTOJMTT2WG24U"
-            />
-          </label>
+
+          <div class="panel panel-inset">
+            <p class="panel-title">Session</p>
+            <div class="meta meta-tight">
+              Normal flow builds the session after Nym connects. The controls below are diagnostic.
+              Encrypted storage still uses the consent dialog.
+            </div>
+            <label class="meta field">
+              rpcUrl (required, no default)
+              <input
+                id="spp-session-rpc"
+                type="text"
+                spellcheck="false"
+                placeholder="http://127.0.0.1:…/rpc-lab-only"
+              />
+            </label>
+            <label class="meta field">
+              contractConfig JSON
+              <textarea id="spp-session-contracts" rows="2" spellcheck="false">{"labPlaceholder":true}</textarea>
+            </label>
+            <label class="meta field">
+              circuitLock JSON
+              <textarea id="spp-session-circuits" rows="2" spellcheck="false">{"labPlaceholder":true}</textarea>
+            </label>
+            <div class="actions">
+              <button id="spp-session-construct-btn" class="spp-btn secondary" type="button" disabled>
+                Build session (without initialize)
+              </button>
+              <button id="spp-session-init-btn" class="spp-btn secondary" type="button" disabled>
+                Initialize session (manual)
+              </button>
+              <button id="spp-session-clear-btn" class="spp-btn secondary" type="button" disabled>
+                Release session (without dispose)
+              </button>
+              <button id="spp-write-pool-btn" class="spp-btn secondary" type="button" disabled>
+                Initialize write pool
+              </button>
+            </div>
+            <label class="meta field">
+              poolContract (C…)
+              <input
+                id="spp-write-pool-contract"
+                type="text"
+                spellcheck="false"
+                placeholder="CAMWBUWHYXEGBM3Q7M5DBGW7LLJL3I4QGANQEZFEWLRNTOJMTT2WG24U"
+              />
+            </label>
+          </div>
+
+          <div class="panel panel-inset">
+            <p class="panel-title">Storage lab</p>
+            <div class="meta meta-tight">
+              Run stays disabled while the phase gate is false
+            </div>
+            <label class="check">
+              <input id="spp-gate-lab-profile" type="checkbox" />
+              I confirm a dedicated lab Chrome profile (not daily use)
+            </label>
+            <label class="check">
+              <input id="spp-gate-opfs-risk" type="checkbox" />
+              I accept OPFS spp.db may persist with no public wipe API
+            </label>
+            <label class="check">
+              <input id="spp-gate-phase-diff" type="checkbox" />
+              I reviewed and authorize the lab execution diff for this session
+            </label>
+            <div class="actions">
+              <button id="spp-storage-eval-btn" class="spp-btn secondary" type="button">
+                Evaluate storage prep
+              </button>
+              <button id="spp-storage-run-btn" class="spp-btn" type="button" disabled>
+                Run Storage.open once
+              </button>
+              <button id="spp-storage-free-btn" class="spp-btn secondary" type="button" disabled>
+                Try free()
+              </button>
+            </div>
+          </div>
+
+          <ol class="manual">
+            <li>Load unpacked packages/extension/dist in chrome://extensions.</li>
+            <li>Open this page from the extension, or use the webapp embed.</li>
+            <li>Check SDK, then initialize WASM.</li>
+            <li>Deposit, transfer, and withdraw stay off until payments are available.</li>
+          </ol>
         </div>
 
-        <div class="panel panel-inset">
-          <p class="panel-title">Storage lab (Fase 5D)</p>
-          <div class="meta meta-tight">
-            Run stays disabled while phase gate is false
-          </div>
-          <label class="check">
-            <input id="spp-gate-lab-profile" type="checkbox" />
-            I confirm a dedicated lab Chrome profile (not daily use)
-          </label>
-          <label class="check">
-            <input id="spp-gate-opfs-risk" type="checkbox" />
-            I accept OPFS <code>spp.db</code> may persist with no public wipe API
-          </label>
-          <label class="check">
-            <input id="spp-gate-phase-diff" type="checkbox" />
-            I reviewed and authorize the Fase 5D execution diff for this lab session
-          </label>
-          <div class="actions">
-            <button id="spp-storage-eval-btn" class="spp-btn secondary" type="button">
-              Evaluar prep Storage
-            </button>
-            <button id="spp-storage-run-btn" class="spp-btn" type="button" disabled>
-              Ejecutar Storage.open (una vez)
-            </button>
-            <button id="spp-storage-free-btn" class="spp-btn secondary" type="button" disabled>
-              Intentar free()
-            </button>
-          </div>
+        <div class="panel">
+          <p class="panel-title">Detail</p>
+          <pre id="spp-detail"></pre>
         </div>
-
-        <ol class="manual">
-          <li>Load unpacked <code>packages/extension/dist</code> in <code>chrome://extensions</code>.</li>
-          <li>Open <code>chrome-extension://&lt;ID&gt;/spp-host.html</code> or use the webapp embed.</li>
-          <li>Click <strong>Comprobar SDK</strong> → facade phase <code>ready</code>.</li>
-          <li>Click <strong>Inicializar WASM</strong> → WASM phase <code>ready</code>.</li>
-          <li>
-            Confirm Storage gates → <code>ready-for-lab</code>. Run enables only if
-            <code>STORAGE_LAB_EXECUTION_AUTHORIZED</code> is true.
-          </li>
-          <li>Deposit / transfer / withdraw remain blocked until the Testnet broadcast gate is approved.</li>
-        </ol>
+        <div class="panel">
+          <p class="panel-title">Errors</p>
+          <pre id="spp-error" hidden></pre>
+        </div>
       </div>
-
-      <div class="panel">
-        <p class="panel-title">Detalle</p>
-        <pre id="spp-detail"></pre>
-      </div>
-      <div class="panel">
-        <p class="panel-title">Errores</p>
-        <pre id="spp-error" hidden></pre>
-      </div>
+      <!-- spp-lab:end -->
     </div>
     <script type="module" src="/src/spp-host/main.ts"></script>
   </body>

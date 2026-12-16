@@ -14,6 +14,7 @@
 import { defineConfig } from 'vite';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripSppLabPlugin } from './src/spp-host/stripSppLabHtml.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -31,7 +32,7 @@ export default defineConfig({
   publicDir: false,
 
   // spp-host is vanilla TS — no React plugin (avoids pulling popup toolchain).
-  plugins: [],
+  plugins: [stripSppLabPlugin()],
 
   build: {
     outDir: 'dist',

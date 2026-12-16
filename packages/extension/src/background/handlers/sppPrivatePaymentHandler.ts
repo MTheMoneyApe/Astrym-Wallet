@@ -16,6 +16,7 @@ import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/s
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import type { ValidatedRequestPayload, ValidatedResponsePayload } from '../../shared/ipcTypes.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
+import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../shared/sppPrivatePayments.js';
 import { isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
 import { resolveActiveStellarAddress } from '../spp/sppBoundAccount.js';
 import {
@@ -35,6 +36,12 @@ export function createSppPrivatePaymentHandler(deps: { keyManager: KeyManager })
         new Error('SPP payment approval must originate from trusted wallet UI'),
         { name: 'UNAUTHORIZED' },
       );
+    }
+    if (!SPP_PRIVATE_PAYMENTS_AVAILABLE) {
+      throw Object.assign(new Error('Private payments are not available yet.'), {
+        name: 'PAYMENTS_UNAVAILABLE',
+        code: 'PAYMENTS_UNAVAILABLE',
+      });
     }
     const { address } = await resolveActiveStellarAddress(deps.keyManager);
     if (!isSppTestnetBroadcastAuthorized()) {
