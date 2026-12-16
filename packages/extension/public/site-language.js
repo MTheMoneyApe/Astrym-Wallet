@@ -427,8 +427,8 @@ const dictionary = {
   "SPP laboratory": {
     "zh": "SPP 实验室"
   },
-  "The technical host is available at spp-host.html. Do not open duplicate runtimes during a wallet session.": {
-    "zh": "技术会话页面位于 spp-host.html。钱包会话期间不要打开重复运行环境。"
+  "The technical host is a development tool and is not linked from this site. Do not open duplicate runtimes during a wallet session.": {
+    "zh": "技术会话页面是开发工具，本站不提供公开链接。钱包会话期间不要打开重复运行环境。"
   },
   "Open SPP Host": {
     "zh": "打开 SPP 会话页面"

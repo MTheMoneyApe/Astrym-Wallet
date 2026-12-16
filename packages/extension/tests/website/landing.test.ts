@@ -29,7 +29,9 @@ describe('Astrym landing page', () => {
       expect(body).toContain('Testnet');
     }
     expect(readFileSync(resolve(root,'public/about.html'),'utf8')).toContain('HACKMERIDIAN 2026');
-    expect(readFileSync(resolve(root,'public/docs.html'),'utf8')).toContain('spp-host.html');
+    const docs = readFileSync(resolve(root,'public/docs.html'),'utf8');
+    expect(docs).not.toContain('spp-host.html');
+    expect(docs).not.toContain('href="/spp-host.html"');
   });
 
   it('uses the Astrym palette and local font fallbacks', () => {
