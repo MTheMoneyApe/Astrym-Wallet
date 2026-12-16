@@ -11,6 +11,8 @@ import type {
 import { parseSolToLamports } from '../shared/solToLamports.js';
 import { SppPrivateSend } from './SppPrivateSend.js';
 import { SppAccountPanel } from './SppAccountPanel.js';
+import { SppConsentPrompt } from './SppConsentPrompt.js';
+import { focusSppHost, retrySppPrepare } from './sppHostActions.js';
 import { recordTxTransport, type TxTransportKind } from '../shared/txTransportHistory.js';
 import { t } from './i18n/locale.js';
 import { useI18n } from './i18n/useI18n.js';
@@ -105,6 +107,10 @@ export function Send({
   onComplete,
   privatePaymentsEnabled = false,
   privatePreparePhase = 'idle',
+  privatePrepareMessage = null,
+  privatePrepareUpdatedAt = null,
+  privatePrepareGeneration = 0,
+  privateKdfDomain,
   privatePoolContract = '',
   paymentMode = 'clear',
   onPaymentModeChange,
@@ -119,6 +125,10 @@ export function Send({
   onUsePrivatePayment?: () => void;
   privatePaymentsEnabled?: boolean;
   privatePreparePhase?: string;
+  privatePrepareMessage?: string | null;
+  privatePrepareUpdatedAt?: number | null;
+  privatePrepareGeneration?: number;
+  privateKdfDomain?: string;
   privatePoolContract?: string;
   paymentMode?: 'clear' | 'private';
   onPaymentModeChange?: (mode: 'clear' | 'private') => void;
@@ -597,24 +607,35 @@ export function Send({
                 data-testid="send-mode-private"
                 onClick={() => onPaymentModeChange?.('private')}
               >
-                {t('Private (SPP)')}
+                {t('Private send')}
               </button>
             </div>
           ) : null}
           {privateMode ? (
             <>
+              <SppConsentPrompt
+                phase={privatePreparePhase}
+                updatedAt={privatePrepareUpdatedAt}
+                onFocusHost={focusSppHost}
+                onRetry={retrySppPrepare}
+              />
               <SppPrivateSend
                 poolContract={privatePoolContract}
                 preparePhase={privatePreparePhase}
+                prepareMessage={privatePrepareMessage}
+                prepareUpdatedAt={privatePrepareUpdatedAt}
                 nymConnected={privatePaymentsEnabled}
                 destination={destination}
                 amount={amountSol}
                 onDestinationChange={(value) => { setDestination(value); setError(null); }}
                 onAmountChange={(value) => { setAmountSol(value); setError(null); }}
+                onRetryPrepare={retrySppPrepare}
               />
               <SppAccountPanel
                 preparePhase={privatePreparePhase}
+                prepareGeneration={privatePrepareGeneration}
                 nymConnected={privatePaymentsEnabled}
+                {...(privateKdfDomain ? { kdfDomain: privateKdfDomain } : {})}
                 defaultLookupAddress={destination}
               />
             </>

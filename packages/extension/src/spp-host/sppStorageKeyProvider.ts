@@ -12,6 +12,8 @@ import {
   sppStorageUnlockOriginFromUrl,
 } from '@solanym/wallet-core/src/stellar/spp/sppStorageUnlockGate.js';
 import type { SppHostRemoteSigner } from './sppHostRemoteSigner.js';
+import { SPP_CONSENT_DIALOG_OPENED_AT_KEY } from '../shared/sppConsentDialog.js';
+import { t } from '../popup/i18n/locale.js';
 
 const DIRECTORY = '.opfs-sahpool-encrypted';
 const DIRECTORY_PREFIX = `${DIRECTORY}-`;
@@ -117,55 +119,50 @@ export async function confirmStorageUnlock(details: {
   }
   return new Promise<boolean>((resolve) => {
     const dialog = document.createElement('dialog');
+    dialog.className = 'spp-unlock-dialog';
     dialog.setAttribute('aria-labelledby', 'spp-storage-unlock-title');
     dialog.setAttribute('aria-describedby', 'spp-storage-unlock-description');
-    dialog.style.cssText = [
-      'max-width:min(680px,calc(100vw - 32px))',
-      'width:calc(100vw - 48px)',
-      'max-height:calc(100vh - 48px)',
-      'overflow:auto',
-      'border:1px solid #64748b',
-      'border-radius:16px',
-      'padding:24px',
-      'color:#e5e7eb',
-      'background:#111827',
-      'box-shadow:0 24px 80px rgba(0,0,0,.55)',
-    ].join(';');
     const title = document.createElement('h2');
     title.id = 'spp-storage-unlock-title';
-    title.textContent = details.fresh
-      ? 'Crear almacenamiento privado SPP cifrado'
-      : 'Desbloquear almacenamiento privado SPP';
+    title.textContent = details.fresh ? t('Create private storage') : t('Unlock private storage');
     const description = document.createElement('p');
     description.id = 'spp-storage-unlock-description';
+    description.className = 'spp-unlock-copy';
     description.textContent = [
-      `Cuenta Stellar: ${details.account}`,
-      `Origen: ${details.origin}`,
-      `Base de datos: ${SPP_STORAGE_DATABASE_ID}`,
+      t('Stellar account: {account}', { account: details.account }),
+      t('Origin: {origin}', { origin: details.origin }),
+      t('Database: {database}', { database: SPP_STORAGE_DATABASE_ID }),
       details.fresh
-        ? 'Se creará una clave aleatoria cifrada para esta base de datos.'
-        : 'Se recuperará la clave cifrada existente para esta cuenta.',
-      'La firma solo envuelve o recupera la clave local. No deriva claves privadas SPP, no autoriza pagos y no transmite transacciones.',
+        ? t('A new encrypted key will be created for this database.')
+        : t('The existing encrypted key for this account will be recovered.'),
+      t('This signature only wraps or recovers the local key. It does not create payment keys, approve a payment, or send a transaction.'),
     ].join('\n\n');
-    description.style.whiteSpace = 'pre-wrap';
     const exactMessage = document.createElement('pre');
+    exactMessage.className = 'spp-unlock-exact';
     exactMessage.textContent = details.message;
-    exactMessage.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:10px;background:#030712;font-size:12px;max-height:240px;overflow:auto';
     const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:12px;margin-top:20px';
+    actions.className = 'spp-unlock-actions';
     const cancel = document.createElement('button');
     cancel.type = 'button';
-    cancel.textContent = 'Cancelar';
+    cancel.className = 'spp-btn secondary';
+    cancel.textContent = t('Cancel');
     const authorize = document.createElement('button');
     authorize.type = 'button';
-    authorize.textContent = 'Autorizar firma de desbloqueo';
-    authorize.style.cssText = 'padding:10px 16px;border-radius:10px;background:#155e75;color:white;font-weight:600';
+    authorize.className = 'spp-unlock-authorize';
+    authorize.textContent = t('Approve storage unlock');
+    const storage = typeof chrome !== 'undefined' ? chrome.storage?.local : undefined;
+    if (storage?.set) {
+      void storage.set({
+        [SPP_CONSENT_DIALOG_OPENED_AT_KEY]: { kind: 'storage', openedAt: Date.now() },
+      });
+    }
     let settled = false;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let cancelAlarm: (() => void) | null = null;
     const finish = (accepted: boolean) => {
       if (settled) return;
       settled = true;
+      if (storage?.remove) void storage.remove(SPP_CONSENT_DIALOG_OPENED_AT_KEY);
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
         timeoutId = undefined;

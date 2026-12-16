@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import { stripSppLabPlugin } from './src/spp-host/stripSppLabHtml.js';
 
 /** Standalone Android / browser build. No MV3 service worker bundle. */
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), stripSppLabPlugin()],
   base: './',
   server: {
     host: true,

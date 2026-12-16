@@ -58,6 +58,8 @@ const DENIED_FROM_UNTRUSTED_PAGES = [
   'SPP_ACCOUNT_SYNC',
   'SPP_AUTHORIZE_KEY_DERIVATION',
   'SPP_PRIVATE_PAYMENT',
+  'SPP_RECONCILE_SUBMISSIONS',
+  'SPP_RETRY_PREPARE',
   'UNLOCK_VAULT',
   'REVEAL_RECOVERY_PHRASE',
   'RESET_WALLET',
@@ -143,6 +145,29 @@ describe('MessageRouter internal sender allowlist', () => {
     expect(unlockResult.error).toBeUndefined();
     expect(unlockResult.payload).toEqual({ approved: true, approvalToken: ID });
     expect(unlock).toHaveBeenCalledWith(unlockPayload, sppHost);
+  });
+
+  it.each([
+    ['popup.html', popup],
+    ['webapp.html', webapp],
+  ] as const)('lets %s reconcile submissions and keeps spp-host.html off that route', async (_label, who) => {
+    await expectRejected('SPP_RECONCILE_SUBMISSIONS', sppHost);
+    const router = new MessageRouter();
+    const submissions = [{
+      fingerprint: 'deposit|pool|10|',
+      locked: true,
+      pending: true,
+      confirmation: 'unknown' as const,
+    }];
+    const handler = vi.fn(async () => ({ submissions, failure: null }));
+    router.registerHandler('SPP_RECONCILE_SUBMISSIONS', handler);
+    const result = await router.routeMessage(
+      { id: 'reconcile-1', type: 'SPP_RECONCILE_SUBMISSIONS', payload: {} },
+      who as never,
+    );
+    expect(result.error).toBeUndefined();
+    expect(handler).toHaveBeenCalledOnce();
+    expect(result.payload).toEqual({ submissions, failure: null });
   });
 
   it('does not let a spp-host query string widen the allowlist', async () => {

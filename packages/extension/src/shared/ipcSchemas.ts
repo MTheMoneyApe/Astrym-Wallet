@@ -747,6 +747,12 @@ export const MessageSchemas = {
       approvalToken: z.string().uuid(),
     }),
   },
+  SPP_RETRY_PREPARE: {
+    request: z.object({}),
+    response: z.object({
+      started: z.literal(true),
+    }),
+  },
   SPP_PRIVATE_PAYMENT: {
     request: z.object({
       enabled: z.literal(true),
@@ -834,6 +840,23 @@ export const MessageSchemas = {
       rpcRoutedViaNym: z.literal(true),
     }),
   },
+  SPP_RECONCILE_SUBMISSIONS: {
+    request: z.object({}),
+    response: z.object({
+      submissions: z.array(
+        z.object({
+          fingerprint: z.string().min(8).max(256),
+          locked: z.boolean(),
+          pending: z.boolean(),
+          confirmation: z.enum(['confirmed', 'failed', 'unknown']),
+        }),
+      ),
+      failure: z.object({
+        name: z.string().min(1).max(80),
+        message: z.string().max(180),
+      }).nullable(),
+    }),
+  },
   NYM_SET_STELLAR_HORIZON_ENDPOINT: {
     request: z.object({
       testnetEffectiveBase: z.string().url().optional(),
@@ -845,8 +868,3 @@ export const MessageSchemas = {
     }),
   },
 } as const;
-
-
-
-
-

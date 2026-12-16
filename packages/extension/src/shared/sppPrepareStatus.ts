@@ -3,6 +3,8 @@
  * Does not invent write-pool readiness — only mirrors verified host/SW state.
  */
 
+import { sppStatus } from './sppStatusText.js';
+
 export const SPP_PREPARE_STATUS_KEY = 'astrym_spp_prepare_status' as const;
 export const SPP_POOL_CONTRACT_KEY = 'astrym_spp_pool_contract' as const;
 export const SPP_CONTRACT_CONFIG_KEY = 'astrym_spp_contract_config' as const;
@@ -48,7 +50,7 @@ export function createIdleSppPrepareStatus(
 ): SppPrepareStatus {
   return {
     phase: 'idle',
-    message: 'SPP en espera. Conecta Nym para preparar pagos privados.',
+    message: sppStatus('WAITING'),
     poolContract: null,
     updatedAt: Date.now(),
     generation: 0,
@@ -59,29 +61,29 @@ export function createIdleSppPrepareStatus(
 export function describeSppPreparePhase(phase: SppPreparePhase): string {
   switch (phase) {
     case 'idle':
-      return 'En espera';
+      return 'Waiting';
     case 'opening_host':
-      return 'Abriendo host SPP…';
+      return 'Opening the private send page…';
     case 'probing_assets':
-      return 'Comprobando SDK / assets…';
+      return 'Checking private send files…';
     case 'assets_ready':
-      return 'Assets listos';
+      return 'Private send files are ready.';
     case 'missing_configuration':
-      return 'Falta deployments.json (ContractConfig)';
+      return 'Private send setup is incomplete.';
     case 'missing_proving_keys':
-      return 'Faltan proving keys empaquetadas';
+      return 'Private send files are missing.';
     case 'awaiting_pool_config':
-      return 'Falta contrato del pool (C…)';
+      return 'A pool address is missing from the setup.';
     case 'initializing_session':
-      return 'Inicializando sesión SPP…';
+      return 'Preparing private send…';
     case 'read_only':
-      return 'Sesión solo lectura lista';
+      return 'Preparing your private balance…';
     case 'initializing_write_pool':
-      return 'Preparando PrivatePool…';
+      return 'Preparing your private balance…';
     case 'ready':
-      return 'Listo para pagos privados (write)';
+      return 'Private send is ready.';
     case 'failed':
-      return 'Preparación fallida';
+      return 'Private send setup did not finish. Try again.';
     default: {
       const _exhaustive: never = phase;
       return _exhaustive;

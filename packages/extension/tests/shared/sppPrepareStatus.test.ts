@@ -13,12 +13,13 @@ describe('sppPrepareStatus', () => {
   });
 
   it('describes every prepare phase including missing config/keys', () => {
-    expect(describeSppPreparePhase('ready')).toMatch(/Listo/i);
+    expect(describeSppPreparePhase('ready')).toBe('Private send is ready.');
     expect(describeSppPreparePhase('awaiting_pool_config')).toMatch(/pool/i);
-    expect(describeSppPreparePhase('missing_configuration')).toMatch(/deployments/i);
-    expect(describeSppPreparePhase('missing_proving_keys')).toMatch(/proving/i);
-    expect(describeSppPreparePhase('read_only')).toMatch(/lectura/i);
-    expect(describeSppPreparePhase('failed')).toMatch(/fallida/i);
+    expect(describeSppPreparePhase('missing_configuration')).toMatch(/incomplete/i);
+    expect(describeSppPreparePhase('missing_proving_keys')).toMatch(/missing/i);
+    expect(describeSppPreparePhase('read_only')).toMatch(/private balance/i);
+    expect(describeSppPreparePhase('failed')).toMatch(/did not finish/i);
+    expect(describeSppPreparePhase('idle')).not.toMatch(/[áéíóúñ¿¡]/);
   });
 
   it('only write-ready when phase is ready', () => {
