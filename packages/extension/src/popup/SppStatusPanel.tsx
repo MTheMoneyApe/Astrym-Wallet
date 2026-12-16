@@ -20,6 +20,7 @@ import {
   type SppPreparePhase,
   type SppPrepareStatus,
 } from '../shared/sppPrepareStatus.js';
+import { explainSppStatus } from '../shared/sppStatusText.js';
 import { t } from './i18n/locale.js';
 import { useI18n } from './i18n/useI18n.js';
 import { SppAccountPanel } from './SppAccountPanel.js';
@@ -234,11 +235,11 @@ export function SppStatusPanel({
           ? t('Nethermind public pool (not Astrym-owned). Admin, ASP, fees, and KDF belong to Nethermind. Deposit, transfer, and withdraw use the same shared pool.')
           : ownership.ownership === 'astrym_owned'
             ? t('Astrym-owned deployment (future / our own). Different from the public Nethermind pin.')
-            : ownership.detail}
+            : t(explainSppStatus(ownership.detail).key, explainSppStatus(ownership.detail).vars)}
       </p>
       {snapshot.error && !probing ? (
         <p style={{ margin: '0 0 8px', fontSize: '0.8rem', color: 'var(--danger, #c44)' }} data-spp-error={snapshot.error.code}>
-          {snapshot.error.message}
+          {t(explainSppStatus(snapshot.error.message, snapshot.error.code).key)}
         </p>
       ) : null}
       <ul style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.78rem', color: 'var(--muted, #888)' }}>
@@ -255,7 +256,9 @@ export function SppStatusPanel({
         </li>
         <li data-testid="spp-prepare-phase" data-spp-prepare={prepareStatus?.phase ?? 'idle'}>
           {t('Preparation: {value}', { value: t(sppPhaseTitle(prepareStatus?.phase ?? 'idle')) })}
-          {prepareStatus?.message ? ` — ${t(prepareStatus.message)}` : ''}
+          {prepareStatus?.message
+            ? ` — ${t(explainSppStatus(prepareStatus.message).key, explainSppStatus(prepareStatus.message).vars)}`
+            : ''}
         </li>
         <li data-testid="spp-write-ready" data-spp-write-ready={prepareStatus?.phase === 'ready' ? 'yes' : 'no'}>
           {t('write_pool_ready: {value}', { value: prepareStatus?.phase === 'ready' ? t('yes (verified)') : t('No') })}

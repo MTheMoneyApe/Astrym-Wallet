@@ -9,6 +9,7 @@ import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/
 import { sppKeyDerivationMessage, sppRegistrationDigest } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import { sendIpcMessage } from './ipc.js';
+import { explainSppStatus } from '../shared/sppStatusText.js';
 import { t } from './i18n/locale.js';
 import { useI18n } from './i18n/useI18n.js';
 
@@ -425,7 +426,7 @@ export function SppAccountPanel({
       </p>
       {error ? (
         <p className="error-text" role="alert" data-testid="spp-account-error">
-          {t(error)}
+          {t(explainSppStatus(error).key, explainSppStatus(error).vars)}
         </p>
       ) : null}
     </section>

@@ -14,6 +14,7 @@ import {
   registerSppHostPublicKeys,
   syncSppHostAccountIndexer,
 } from './sppHostAccountSurface.js';
+import { sppStatus } from '../shared/sppStatusText.js';
 
 export async function executeSppHostAccountQuery(
   request: SppHostAccountQueryRequest,
@@ -27,7 +28,7 @@ export async function executeSppHostAccountQuery(
       id,
       ok: false,
       code: 'NYM_REQUIRED',
-      message: 'Consultas SPP de cuenta requieren Nym conectado (fail-closed).',
+      message: sppStatus('NYM_REQUIRED'),
     };
   }
 
@@ -40,7 +41,7 @@ export async function executeSppHostAccountQuery(
       ok: false,
       code: 'SESSION_NOT_READY',
       message:
-        'Account surface no está vinculado. Espera write_pool_ready / PrivatePool en el host.',
+        sppStatus('NOT_READY'),
     };
   }
 
@@ -108,13 +109,14 @@ export async function executeSppHostAccountQuery(
       }
       default: {
         const unexpected: never = payload.action;
+        void unexpected;
         return {
           channel: SPP_HOST_BRIDGE_CHANNEL,
           type: 'SPP_HOST_ACCOUNT_QUERY_RESULT',
           id,
           ok: false,
           code: 'INVALID_REQUEST',
-          message: `Acción desconocida: ${String(unexpected)}`,
+          message: sppStatus('COULD_NOT_CONTINUE'),
         };
       }
     }

@@ -44,6 +44,7 @@ const CODE_KEYS: Record<string, string> = {
   UNKNOWN_RESULT: 'Check the private send page before trying again.',
   INSUFFICIENT_BALANCE: 'There is not enough private balance for this send.',
   COULD_NOT_CONTINUE: 'Private send could not continue. Try again.',
+  REGISTRATION_HELD: 'Registration held: there is no Registration v1 signature yet',
 };
 
 const LEGACY_EXACT: Record<string, keyof typeof CODE_KEYS> = {
@@ -79,6 +80,7 @@ const LEGACY_EXACT: Record<string, keyof typeof CODE_KEYS> = {
   'Abriendo host SPP interno…': 'OPENING_HOST',
   'No se pudo abrir el host SPP interno': 'PAGE_CLOSED',
   'Nym desconectado. SPP pausado hasta la próxima conexión.': 'NYM_LOST',
+  'Registro retenido: aún no hay firma Registration v1': 'REGISTRATION_HELD',
 };
 
 const CODE_ALIASES: Record<string, keyof typeof CODE_KEYS> = {
