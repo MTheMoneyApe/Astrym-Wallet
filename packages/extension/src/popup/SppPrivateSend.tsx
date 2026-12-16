@@ -59,7 +59,9 @@ export type SppPrivateSendProps = {
   amount?: string;
   onDestinationChange?: (value: string) => void;
   onAmountChange?: (value: string) => void;
-  /** Defaults to the economics flag. Tests pass true to exercise the ready path. */
+  /**
+   * Vitest only. Production builds ignore this and use SPP_PRIVATE_PAYMENTS_AVAILABLE.
+   */
   paymentsAvailable?: boolean;
   onRetryPrepare?: () => void;
 };
@@ -74,10 +76,13 @@ export function SppPrivateSend({
   amount = '',
   onDestinationChange,
   onAmountChange,
-  paymentsAvailable = SPP_PRIVATE_PAYMENTS_AVAILABLE,
+  paymentsAvailable: paymentsAvailableProp,
   onRetryPrepare,
 }: SppPrivateSendProps) {
   useI18n();
+  const paymentsAvailable = import.meta.env['MODE'] === 'test'
+    ? (paymentsAvailableProp ?? SPP_PRIVATE_PAYMENTS_AVAILABLE)
+    : SPP_PRIVATE_PAYMENTS_AVAILABLE;
   const [operation, setOperation] = useState<SppPrivateOperation>('transfer');
   const [localAmount, setLocalAmount] = useState(amount);
   const [localRecipient, setLocalRecipient] = useState(destination);
