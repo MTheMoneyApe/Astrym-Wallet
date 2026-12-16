@@ -12,6 +12,7 @@ import {
   sppStorageUnlockOriginFromUrl,
 } from '@solanym/wallet-core/src/stellar/spp/sppStorageUnlockGate.js';
 import type { SppHostRemoteSigner } from './sppHostRemoteSigner.js';
+import { SPP_CONSENT_DIALOG_OPENED_AT_KEY } from '../shared/sppConsentDialog.js';
 import { t } from '../popup/i18n/locale.js';
 
 const DIRECTORY = '.opfs-sahpool-encrypted';
@@ -149,12 +150,19 @@ export async function confirmStorageUnlock(details: {
     authorize.type = 'button';
     authorize.className = 'spp-unlock-authorize';
     authorize.textContent = t('Approve storage unlock');
+    const storage = typeof chrome !== 'undefined' ? chrome.storage?.local : undefined;
+    if (storage?.set) {
+      void storage.set({
+        [SPP_CONSENT_DIALOG_OPENED_AT_KEY]: { kind: 'storage', openedAt: Date.now() },
+      });
+    }
     let settled = false;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let cancelAlarm: (() => void) | null = null;
     const finish = (accepted: boolean) => {
       if (settled) return;
       settled = true;
+      if (storage?.remove) void storage.remove(SPP_CONSENT_DIALOG_OPENED_AT_KEY);
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
         timeoutId = undefined;
