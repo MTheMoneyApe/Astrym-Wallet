@@ -1345,19 +1345,19 @@ describe('SPP sign gate attack cases', () => {
       input: transactXdr({ amount: 0n, recipient: POOL }),
       boundAccount: ACCOUNT,
       networkPassphrase: Networks.TESTNET,
-    })).toThrow(/ext_amount must be positive/);
+    })).toThrow(/no matching prior approval/);
     expect(() => authorizeSppSignature({
       kind: 'transaction',
       input: transactXdr({ amount: -4n, recipient: ACCOUNT }),
       boundAccount: ACCOUNT,
       networkPassphrase: Networks.TESTNET,
-    })).toThrow(/ext_amount must be positive/);
+    })).toThrow(/no matching prior approval/);
     expect(() => authorizeSppSignature({
       kind: 'transaction',
       input: transactXdr({ amount: 13n, recipient: POOL }),
       boundAccount: ACCOUNT,
       networkPassphrase: Networks.TESTNET,
-    })).toThrow(/recipient is not a G/);
+    })).toThrow(/no matching prior approval/);
     expect(() => assertSppPoolPaymentEconomicsBound('deposit')).toThrow(/BLOCKED|SPP_POOL_ECONOMICS_NOT_VERIFIED/);
     expect(() => assertSppPoolPaymentEconomicsBound('transfer')).toThrow(/SPP_POOL_ECONOMICS_NOT_VERIFIED/);
     expect(() => assertSppPoolPaymentEconomicsBound('withdraw')).toThrow(/SPP_POOL_ECONOMICS_NOT_VERIFIED/);

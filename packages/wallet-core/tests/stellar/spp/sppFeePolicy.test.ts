@@ -5,6 +5,8 @@ import {
   assertFeeWithinCeiling,
   feeComparisonRow,
   maxFeeStroopsForOperation,
+  poolApplicationFeeStroops,
+  SPP_POOL_APPLICATION_FEE_STROOPS,
   totalMaxFeeExposureStroops,
 } from '../../../src/stellar/spp/sppFeePolicy.js';
 
@@ -48,6 +50,17 @@ describe('sppFeePolicy', () => {
     expect(() => assertFeeWithinCeiling('deposit', '13418332')).not.toThrow();
     expect(() => assertFeeWithinCeiling('transfer', '15000000')).not.toThrow();
     expect(() => assertFeeWithinCeiling('withdraw', '15000001')).toThrow(/exceeds policy ceiling/);
+  });
+
+  it('binds the pool application fee separately from the 1.5 XLM tx.fee cap', () => {
+    expect(SPP_POOL_APPLICATION_FEE_STROOPS).toBe(1_000_000);
+    expect(poolApplicationFeeStroops('deposit')).toBe('1000000');
+    expect(poolApplicationFeeStroops('transfer')).toBe('1000000');
+    expect(poolApplicationFeeStroops('withdraw')).toBe('1000000');
+    expect(poolApplicationFeeStroops('register_public_keys')).toBe('0');
+    expect(Number(poolApplicationFeeStroops('withdraw'))).toBeLessThan(
+      SPP_PROPOSED_MAX_FEE_STROOPS.withdraw,
+    );
   });
 
   it('computes total exposure for the planned E2E sequence', () => {
