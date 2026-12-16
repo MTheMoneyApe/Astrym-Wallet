@@ -5,7 +5,6 @@
 
 import React, { useEffect, useState } from 'react';
 import { StrKey } from '@solanym/wallet-core';
-import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
 import { sppKeyDerivationMessage, sppRegistrationDigest } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import { sendIpcMessage } from './ipc.js';
@@ -66,13 +65,6 @@ export function sppDerivationV3RegisterFields(kdfDomain: string): {
   };
 }
 
-const HELD_REGISTRATION_NOTE = 'Registration held: there is no Registration v1 signature yet';
-
-function isBroadcastAwaitingApproval(cause: unknown): boolean {
-  if (typeof cause !== 'object' || cause === null || !('code' in cause)) return false;
-  return (cause as { code: unknown }).code === 'BROADCAST_AWAITING_APPROVAL';
-}
-
 function stroopsToXlm(stroops: string | null): string {
   if (!stroops) return '—';
   try {
@@ -99,12 +91,8 @@ export function SppAccountPanel({
   const [lookupAddress, setLookupAddress] = useState(defaultLookupAddress);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [registerNote, setRegisterNote] = useState<string | null>(null);
-  const [registerState, setRegisterState] = useState<'idle' | 'sign-blocked' | 'failed'>('idle');
-  const [confirmRegister, setConfirmRegister] = useState(false);
   const [confirmDerivation, setConfirmDerivation] = useState(false);
   const [derivationNote, setDerivationNote] = useState<string | null>(null);
-  const contractConfig = getNethermindPublicTestnetContractConfig();
   const derivationMessage = sppKeyDerivationMessage(kdfDomain);
   const derivationAwaiting = nymConnected && preparePhase === 'initializing_write_pool' && Number.isSafeInteger(prepareGeneration) && prepareGeneration > 0;
 
@@ -115,10 +103,7 @@ export function SppAccountPanel({
   useEffect(() => {
     setConfirmDerivation(false);
     setDerivationNote(null);
-    setConfirmRegister(false);
   }, [preparePhase, prepareGeneration, kdfDomain, nymConnected]);
-
-  const registerFlowState = busy === 'register' ? 'busy' : registerState;
 
   const refresh = () => {
     setError(null);
@@ -187,36 +172,6 @@ export function SppAccountPanel({
       .finally(() => {
         setBusy(null);
         setConfirmDerivation(false);
-      });
-  };
-
-  const registerKeys = () => {
-    setError(null);
-    setRegisterNote(null);
-    setRegisterState('idle');
-    if (!confirmRegister) {
-      setConfirmRegister(true);
-      return;
-    }
-    setBusy('register');
-    const derived = sppDerivationV3RegisterFields(contractConfig.kdf_domain);
-    void sendIpcMessage('SPP_REGISTER_PUBLIC_KEYS', {
-      acknowledgeBroadcast: true,
-      ...derived,
-    })
-      .catch((cause: unknown) => {
-        if (isBroadcastAwaitingApproval(cause)) {
-          setError(null);
-          setRegisterState('sign-blocked');
-          setRegisterNote(HELD_REGISTRATION_NOTE);
-          return;
-        }
-        setRegisterNote(null);
-        setRegisterState('failed');
-        setError(cause instanceof Error ? cause.message : 'Key registration failed');
-      })
-      .finally(() => {
-        setBusy(null);
       });
   };
 
@@ -311,50 +266,15 @@ export function SppAccountPanel({
           type="button"
           className="btn-secondary"
           data-testid="spp-account-register"
-          data-confirm={confirmRegister ? 'yes' : 'no'}
-          disabled={gateClosed || busy !== null}
-          onClick={registerKeys}
+          data-spp-register-state="coming-soon"
+          disabled
         >
-          {t('Prepare registration (held)')}
+          {t('Registration coming soon')}
         </button>
       </div>
-      {confirmRegister ? (
-        <div data-testid="spp-register-review" style={{ fontSize: '0.78rem', display: 'grid', gap: 4 }}>
-          <strong>{t('Confirm key registration (Testnet)')}</strong>
-          <span>{t('Operation: register_public_keys')}</span>
-          <span>{t('Network: Stellar Testnet')}</span>
-          <span className="address-wrap">
-            {t('Registry: {value}', { value: contractConfig.public_key_registry })}
-          </span>
-          <span>{t('Owner: the active account')}</span>
-          <span className="address-wrap" data-testid="spp-register-message">
-            {t('Derivation v3 message: {value}', { value: sppKeyDerivationMessage(contractConfig.kdf_domain) })}
-          </span>
-          <span>
-            {t('maxFee cap: {value} stroops', { value: maxFeeStroopsForOperation('register_public_keys') })}
-          </span>
-          <span className="text-secondary" data-testid="spp-register-derived">
-            {t('The request uses the Derivation v3 message. This screen does not ask you to paste note_key, encryption_key, or signatures.')}
-          </span>
-          <span className="text-secondary">
-            {t('The v3 message creates a new key. A v2 signature is not reused or migrated.')}
-          </span>
-          <button
-            type="button"
-            className="btn-secondary"
-            data-testid="spp-register-cancel"
-            disabled={busy !== null}
-            onClick={() => {
-              setConfirmRegister(false);
-              setRegisterNote(null);
-              setRegisterState('idle');
-              setError(null);
-            }}
-          >
-            {t('Cancel')}
-          </button>
-        </div>
-      ) : null}
+      <p className="text-secondary spp-fine" data-testid="spp-register-soon">
+        {t('Registration lets other people pay this account privately. It is not available yet, so nothing is submitted.')}
+      </p>
 
       {snapshot ? (
         <div
@@ -420,10 +340,8 @@ export function SppAccountPanel({
         role="status"
         aria-live="polite"
         data-testid="spp-register-note"
-        data-spp-register-state={registerFlowState}
-      >
-        {registerNote ? t(registerNote) : null}
-      </p>
+        data-spp-register-state="coming-soon"
+      />
       {error ? (
         <p className="error-text" role="alert" data-testid="spp-account-error">
           {t(explainSppStatus(error).key, explainSppStatus(error).vars)}
