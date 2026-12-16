@@ -540,9 +540,8 @@ function main(): void {
       }
     });
   }
-  void prepareSppHostLocale().finally(() => {
-    processAutoPrepareIntent();
-  });
+  processAutoPrepareIntent();
+  void prepareSppHostLocale();
 }
 
 try {

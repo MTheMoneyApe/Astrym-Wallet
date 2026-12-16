@@ -38,6 +38,9 @@ export function paintHostUserStatus(message: string | null | undefined): void {
 }
 
 export async function prepareSppHostLocale(): Promise<void> {
+  // A partial document (tests, or a page whose lab nodes were stripped) cannot
+  // apply copy. Returning here keeps auto-prepare from waiting on locale I/O.
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
   const language = typeof navigator !== 'undefined' ? navigator.language : undefined;
   await restoreLocale(chromeLocaleStore(), language);
   applyHostStaticCopy();
