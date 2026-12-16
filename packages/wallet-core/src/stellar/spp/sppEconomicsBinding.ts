@@ -120,16 +120,70 @@ function requireType(value: xdr.ScVal, type: string, label: string): void {
   }
 }
 
+function readScVal<T>(
+  value: xdr.ScVal,
+  label: string,
+  accept: {
+    scvMap?: (arm: xdr.ScValMap) => T;
+    scvSymbol?: (arm: xdr.ScValSymbol) => T;
+    scvVec?: (arm: xdr.ScValVec) => T;
+  },
+): T {
+  switch (value.type) {
+    case 'scvMap':
+      if (accept.scvMap) return accept.scvMap(value);
+      break;
+    case 'scvSymbol':
+      if (accept.scvSymbol) return accept.scvSymbol(value);
+      break;
+    case 'scvVec':
+      if (accept.scvVec) return accept.scvVec(value);
+      break;
+    case 'scvBool':
+    case 'scvVoid':
+    case 'scvError':
+    case 'scvU32':
+    case 'scvI32':
+    case 'scvU64':
+    case 'scvI64':
+    case 'scvTimepoint':
+    case 'scvDuration':
+    case 'scvU128':
+    case 'scvI128':
+    case 'scvU256':
+    case 'scvI256':
+    case 'scvBytes':
+    case 'scvString':
+    case 'scvAddress':
+    case 'scvContractInstance':
+    case 'scvLedgerKeyContractInstance':
+    case 'scvLedgerKeyNonce':
+    case 'scvExecutableTag':
+      break;
+    default: {
+      const unexpected: never = value;
+      return fail(`${label} has unexpected ScVal type "${String(unexpected)}"`);
+    }
+  }
+  return fail(`${label} has unexpected ScVal type "${value.type}"`);
+}
+
 function mapEntries(value: xdr.ScVal, label: string): xdr.ScMapEntry[] {
-  requireType(value, 'scvMap', label);
-  if (!value.map) fail(`${label} map is empty`);
-  return value.map;
+  return readScVal(value, label, {
+    scvMap: (arm) => {
+      if (!arm.map) fail(`${label} map is empty`);
+      return arm.map;
+    },
+  });
 }
 
 function symbolKey(value: xdr.ScVal, label: string): string {
-  requireType(value, 'scvSymbol', label);
-  if (value.sym == null) fail(`${label} symbol is empty`);
-  return value.sym.toString();
+  return readScVal(value, label, {
+    scvSymbol: (arm) => {
+      if (arm.sym == null) fail(`${label} symbol is empty`);
+      return arm.sym.toString();
+    },
+  });
 }
 
 function readMap(value: xdr.ScVal, label: string, expected: readonly string[]): Map<string, xdr.ScVal> {
@@ -219,9 +273,12 @@ function requireAddress(value: xdr.ScVal, label: string): string {
 }
 
 function requireVec(value: xdr.ScVal, label: string): xdr.ScVal[] {
-  requireType(value, 'scvVec', label);
-  if (!value.vec) fail(`${label} vector is empty`);
-  return value.vec;
+  return readScVal(value, label, {
+    scvVec: (arm) => {
+      if (!arm.vec) fail(`${label} vector is empty`);
+      return arm.vec;
+    },
+  });
 }
 
 function decodeGroth16(value: xdr.ScVal): void {
