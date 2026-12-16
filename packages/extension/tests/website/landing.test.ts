@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -167,4 +168,39 @@ describe('landing stays compatible with style-src self', () => {
     expect(css).not.toContain('fonts.googleapis.com');
     expect(css).not.toContain('fonts.gstatic.com');
   });
+});
+
+describe('localized social cards', () => {
+  it('declares crawlable social previews and locale links', () => {
+    const source = readFileSync(resolve(root, 'index.html'), 'utf8');
+    for (const language of ['en', 'es', 'zh']) {
+      expect(source).toContain('https://astrym-wallet.vercel.app/' + language + '.html');
+    }
+    expect(source).toContain('property="og:image:width" content="1200"');
+    expect(source).toContain('property="og:image:height" content="630"');
+  });
+
+  it('renders localized social previews in the delivered HTML before any JavaScript runs', () => {
+    const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { readFileSync } from 'node:fs';
+      import { renderLocalizedLanding } from './scripts/render-localized-landing.mjs';
+      const source = readFileSync('index.html', 'utf8');
+      console.log(JSON.stringify(['/', '/es.html', '/zh.html', '/en.html'].map(path =>
+        renderLocalizedLanding(source, path.slice(1,3) || 'en', path))));
+    `], { cwd: root, encoding: 'utf8' });
+    const pages = JSON.parse(result) as string[];
+    const { JSDOM } = nodeRequire('jsdom') as { JSDOM: JsdomConstructor };
+    expect(pages).toHaveLength(4);
+    pages.forEach((page, i) => {
+      const doc = new JSDOM(page).window.document;
+      const meta = (key: string) => doc.querySelector<HTMLMetaElement>('meta[property="' + key + '"],meta[name="' + key + '"]')?.content;
+      expect(meta('og:locale')).toBe(['en_US', 'es_ES', 'zh_CN', 'en_US'][i]);
+      expect(meta('og:description')).toBe(meta('description'));
+      expect(meta('twitter:description')).toBe(meta('description'));
+      expect(meta('description')).toMatch([/Experimental Stellar/, /Wallet Stellar experimental/, /测试|实验性/, /Experimental Stellar/][i]!);
+      expect(meta('og:title')).toBe(meta('twitter:title'));
+      expect(meta('og:url')).toBe('https://astrym-wallet.vercel.app' + ['/', '/es.html', '/zh.html', '/en.html'][i]);
+      expect(doc.querySelector('h1')?.textContent).toBe(['Your money. Your keys. Your privacy.', 'Tu dinero. Tus claves. Tu privacidad.', '你的钱，你的密钥，你的隐私。', 'Your money. Your keys. Your privacy.'][i]);
+    });
+  }, 20000);
 });

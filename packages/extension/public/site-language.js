@@ -721,7 +721,7 @@ const dictionary = {
   }
 };
 const nodes = [...document.querySelectorAll('[data-en]')];
-const original = new Map(nodes.map(node => [node, node.tagName === 'META' ? node.content : node.textContent]));
+const original = new Map(nodes.map(node => [node, node.dataset.es ?? (node.tagName === 'META' ? node.content : node.textContent)]));
 // Translate short editorial labels as well as paragraphs; keep protocol names intact.
 const brandLabels = [...document.querySelectorAll('.card > .eyebrow, .card > h3')];
 for (const node of brandLabels) {
@@ -755,11 +755,35 @@ function setLanguage(lang, remember = false) {
   if (!languages.includes(lang)) return;
   document.documentElement.lang = lang;
   for (const node of nodes) {
+    node.dataset.es = original.get(node);
     const value = translate(node.dataset.en, original.get(node), lang);
     if (node.tagName === 'META') node.content = value;
     else node.textContent = value;
   }
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.language === lang));
+  const social = document.querySelector('meta[property="og:site_name"]');
+  if (social && document.querySelector('meta[name="description"]') && /^\/(?:index\.html|(?:es|en|zh)\.html)?$/.test(location.pathname)) {
+    const locale = { en: 'en_US', es: 'es_ES', 'zh-CN': 'zh_CN' }[lang];
+    const slug = lang === 'zh-CN' ? 'zh' : lang;
+    const url = new URL(remember ? '/' + slug + '.html' : location.pathname, location.origin);
+    const title = document.title.replace(/^Astrym — /, 'Astrym Wallet — ');
+    const description = document.querySelector('meta[name="description"]').content;
+    const alt = { en: 'Astrym Wallet — Stellar Testnet wallet preview', es: 'Astrym Wallet — Vista previa de la billetera en Stellar Testnet', 'zh-CN': 'Astrym Wallet — Stellar 测试网钱包预览' }[lang];
+    const fields = {
+      'og:title': title, 'og:description': description, 'og:locale': locale,
+      'og:image:alt': alt, 'og:url': url.href, 'twitter:title': title,
+      'twitter:description': description, 'twitter:image:alt': alt,
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      const tag = document.querySelector('meta[property="' + key + '"],meta[name="' + key + '"]');
+      if (tag) tag.content = value;
+    }
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) canonical.href = url.href;
+    const others = ['en_US', 'es_ES', 'zh_CN'].filter(value => value !== locale);
+    document.querySelectorAll('meta[property="og:locale:alternate"]').forEach((tag, i) => { tag.content = others[i]; });
+    if (remember) history.replaceState(null, '', url.pathname + location.search + location.hash);
+  }
   if (remember) { try { localStorage.setItem('astrym-site-language', lang); } catch {} }
 }
 function detectLanguage(preferred) {
@@ -767,7 +791,9 @@ function detectLanguage(preferred) {
   return primary === 'zh' ? 'zh-CN' : primary === 'es' ? 'es' : 'en';
 }
 let lang = detectLanguage(navigator.languages?.[0] || navigator.language);
-try { const saved = localStorage.getItem('astrym-site-language'); if (languages.includes(saved)) lang = saved; } catch {}
+try { const saved = localStorage.getItem('astrym-site-language'); if (saved === 'zh') lang = 'zh-CN'; else if (languages.includes(saved)) lang = saved; } catch {}
+const explicit = location.pathname.match(/^\/(es|en|zh)\.html$/);
+if (explicit) lang = detectLanguage(explicit[1]);
 buttons.forEach(button => button.addEventListener('click', () => setLanguage(button.dataset.language, true)));
 setLanguage(lang);
 document.addEventListener('click', event => { for (const menu of document.querySelectorAll('.nav details[open]')) if (!menu.contains(event.target)) menu.open = false; });

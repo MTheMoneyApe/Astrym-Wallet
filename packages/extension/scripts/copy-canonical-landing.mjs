@@ -8,6 +8,7 @@
  * beside them.
  */
 import { copyFileSync, cpSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { renderLocalizedLanding } from './render-localized-landing.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,7 +59,14 @@ if (!css.includes('@font-face') || css.includes('fonts.googleapis.com') || css.i
   throw new Error('copy-canonical-landing: website.css must self-host fonts');
 }
 
-writeFileSync(builtPath, html);
+writeFileSync(builtPath, renderLocalizedLanding(html, 'en', '/'));
+for (const language of ['en', 'es', 'zh']) {
+  const filename = language + '.html';
+  writeFileSync(resolve(dist, filename), renderLocalizedLanding(html, language, '/' + filename));
+}
+if (!existsSync(resolve(dist, 'brand/astrym-social-v2.png'))) {
+  throw new Error('Missing social preview image');
+}
 copyFileSync(cssPath, resolve(dist, 'website.css'));
 
 const fontFiles = [
