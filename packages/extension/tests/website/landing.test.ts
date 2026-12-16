@@ -97,3 +97,19 @@ it('uses English sharing metadata and detects Spanish and Chinese browser langua
  expect(js).toContain('navigator.languages?.[0] || navigator.language');
  expect(js).toContain('setLanguage(button.dataset.language, true)');
 });
+
+describe('landing stays compatible with style-src self', () => {
+  const pages = ['index.html', ...['wallet','privacy','payments','learn','security','download','docs','about','roadmap','faq'].map((page) => `public/${page}.html`)];
+
+  it('keeps marketing pages free of inline styles and inline scripts', () => {
+    for (const page of pages) {
+      const html = readFileSync(resolve(root, page), 'utf8');
+      expect(html, page).not.toMatch(/<style[\s>]/i);
+      expect(html, page).not.toMatch(/\sstyle=/i);
+      expect(html, page).not.toMatch(/<script(?![^>]*\bsrc=)/i);
+    }
+    const css = readFileSync(resolve(root, 'public/website.css'), 'utf8');
+    expect(css).not.toContain('fonts.googleapis.com');
+    expect(css).not.toContain('fonts.gstatic.com');
+  });
+});
