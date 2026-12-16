@@ -3,8 +3,7 @@
     "deploymentEnabled": {
       "*": false,
       "**": false,
-      "master": true,
-      "cursor/website-redesign-dev-b678": true
+      "master": true
     }
   },
   "framework": null,
