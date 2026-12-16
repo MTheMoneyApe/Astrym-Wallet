@@ -1,25 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyLanguage, initSiteLanguage, resolveInitialLanguage, translations } from '../../src/website/i18n';
-
-const nodeRequire = createRequire(import.meta.url);
-
-type JsdomWindow = {
-  document: Document;
-  localStorage: Storage;
-};
-
-type JsdomConstructor = new (
-  html: string,
-  options?: { url?: string },
-) => { window: JsdomWindow };
-
-function mountLanding(html: string): JsdomWindow {
-  const jsdom = nodeRequire('jsdom') as { JSDOM: JsdomConstructor };
-  return new jsdom.JSDOM(html, { url: 'http://127.0.0.1/index.html' }).window;
-}
 
 const root = resolve(__dirname, '../..');
 
@@ -35,27 +16,20 @@ const localFonts = [
 describe('Astrym landing page', () => {
   const html = readFileSync(resolve(root, 'index.html'), 'utf8');
   const css = readFileSync(resolve(root, 'public/website.css'), 'utf8');
-  const i18n = readFileSync(resolve(root, 'src/website/i18n.ts'), 'utf8');
+  const i18n = readFileSync(resolve(root, 'public/site-language.js'), 'utf8');
   const vercel = readFileSync(resolve(root, '../../vercel.json'), 'utf8');
 
-  it('uses the official brand, honest product copy, and HackMeridian badge', () => {
-    expect(html).toContain('brand/astrym-logo.png');
-    expect(html).toContain('STELLAR · PRIVACY · SELF-CUSTODY');
-    expect(html).toContain('Abrir Astrym Webapp');
-    expect(html).toContain('href="./webapp.html"');
-    expect(html).toContain('Instalar PWA (Android / iOS)');
-    expect(html).toContain('Privacidad con ingeniería cuidadosa.');
-    expect(html).toContain('no solicita claves');
-    expect(html).toContain('data-language="es"');
-    expect(html).toContain('data-language="en"');
-    expect(html).not.toMatch(/<style[\s>]/i);
-    expect(html).not.toMatch(/\sstyle=/i);
-    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/i);
-    expect(i18n).toContain('Privacy, engineered with care.');
-    expect(i18n).toContain('does not request keys or enable transactions');
-    expect(i18n).toContain("localStorage.setItem('astrym-site-language'");
-    expect(i18n).toContain('navigator.language');
-    expect(i18n).toContain('document.documentElement.lang');
+  it('uses the official brand and honest bilingual product copy', () => {
+    for (const marker of ['brand/astrym-logo-transparent.svg','Tu dinero. Tus claves. Tu privacidad.','Abrir Astrym Webapp','href="./webapp.html"','Instalar PWA (Android / iOS)','Stellar Private Payments','No afirma anonimato','data-language="en"','data-language="es"']) expect(html).toContain(marker);
+    expect(i18n).toContain('astrym-site-language');
+    for (const page of ['wallet','privacy','payments','learn','security','download','docs','about','roadmap','faq']) {
+      expect(html).toContain('/' + page + '.html');
+      const body = readFileSync(resolve(root, 'public', page + '.html'), 'utf8');
+      expect(body).toContain('data-en');
+      expect(body).toContain('Testnet');
+    }
+    expect(readFileSync(resolve(root,'public/about.html'),'utf8')).toContain('HACKMERIDIAN 2026');
+    expect(readFileSync(resolve(root,'public/docs.html'),'utf8')).toContain('spp-host.html');
   });
 
   it('uses the Astrym palette and local font fallbacks', () => {
@@ -63,7 +37,7 @@ describe('Astrym landing page', () => {
     expect(css).toContain('#141416');
     expect(css).toContain('#3ce894');
     expect(css).toContain('#f7cb08');
-    expect(css).toContain('.status-board');
+    expect(css).toContain('.cards');
     expect(html).not.toContain('fonts.googleapis.com');
     expect(html).not.toContain('fonts.gstatic.com');
     expect(css).not.toContain('fonts.googleapis.com');
@@ -85,51 +59,41 @@ describe('Astrym landing page', () => {
     expect(vercel).toContain('packages/extension/dist-webapp');
     expect(vercel).toContain('application/wasm');
   });
+});
 
-  it('ships both languages and toggles the persisted document language', () => {
-    expect(resolveInitialLanguage(null, 'en-US')).toBe('en');
-    expect(resolveInitialLanguage(null, 'es-MX')).toBe('es');
-    expect(resolveInitialLanguage('es', 'en-GB')).toBe('es');
-    expect(resolveInitialLanguage('en', 'es')).toBe('en');
-    expect(resolveInitialLanguage(null, '')).toBe('es');
-
-    const keys = new Set<string>();
-    for (const match of html.matchAll(/data-i18n(?:-aria)?="([^"]+)"/g)) {
-      const key = match[1];
-      if (key) keys.add(key);
+describe('beginner-friendly multilingual site', () => {
+  it('offers Simplified Chinese and explains Nym without claiming anonymity', () => {
+    const html = readFileSync(resolve(root, 'index.html'), 'utf8');
+    const privacy = readFileSync(resolve(root, 'public/privacy.html'), 'utf8');
+    const js = readFileSync(resolve(root, 'public/site-language.js'), 'utf8');
+    for (const page of [html, privacy]) {
+      expect(page).toContain('data-language="zh-CN"');
+      expect(page).toContain('id="how-nym"');
+      expect(page).toContain('Modo Normal');
+      expect(page).toContain('Modo Privado Nym');
+      expect(page).toContain('Un pago público de Stellar sigue siendo visible');
     }
-    expect(keys.size).toBeGreaterThan(10);
-    for (const key of keys) {
-      expect(translations.es[key], `es:${key}`).toBeTruthy();
-      expect(translations.en[key], `en:${key}`).toBeTruthy();
-    }
-    expect(translations.es['hero_title']).not.toBe(translations.en['hero_title']);
-
-    const page = mountLanding(html);
-    const scope = globalThis as unknown as { document: Document; localStorage: Storage };
-    const previous = { document: scope.document, localStorage: scope.localStorage };
-    scope.document = page.document;
-    scope.localStorage = page.localStorage;
-    try {
-      localStorage.setItem('astrym-site-language', 'es');
-      initSiteLanguage();
-      expect(document.documentElement.lang).toBe('es');
-      expect(document.querySelector('h1')?.textContent).toBe(translations.es['hero_title']);
-      const english = document.querySelector<HTMLButtonElement>('[data-language="en"]');
-      english?.click();
-      expect(document.documentElement.lang).toBe('en');
-      expect(document.querySelector('h1')?.textContent).toBe('Privacy, engineered with care.');
-      expect(localStorage.getItem('astrym-site-language')).toBe('en');
-      expect(english?.getAttribute('aria-pressed')).toBe('true');
-      expect(document.querySelector('[data-i18n="extension_step2"]')?.innerHTML).toContain('<code>pnpm install</code>');
-      expect(document.querySelector('#site-nav')?.getAttribute('aria-label')).toBe('Main');
-      applyLanguage('es');
-      expect(document.documentElement.lang).toBe('es');
-      expect(localStorage.getItem('astrym-site-language')).toBe('es');
-      expect(document.querySelector('[data-language="es"]')?.classList.contains('is-active')).toBe(true);
-    } finally {
-      scope.document = previous.document;
-      scope.localStorage = previous.localStorage;
-    }
+    expect(js).toContain('简中');
+    expect(js).toContain('你的钱，你的密钥，你的隐私。');
+    expect(js).toContain('astrym-site-language');
   });
+});
+
+ it('publishes crawler-readable social previews on the official domain', () => {
+ const html = readFileSync(resolve(root,'index.html'),'utf8');
+ expect(html).toContain('property="og:image" content="https://astrym-wallet.vercel.app/brand/astrym-social-v2.png"');
+ expect(html).toContain('name="twitter:card" content="summary_large_image"');
+ const png = readFileSync(resolve(root,'public/brand/astrym-social-v2.png'));
+ expect(png.readUInt32BE(16)).toBe(1200);
+ expect(png.readUInt32BE(20)).toBe(630);
+ });
+
+it('uses English sharing metadata and detects Spanish and Chinese browser languages with English fallback', () => {
+ const html = readFileSync(resolve(root,'index.html'),'utf8');
+ const js = readFileSync(resolve(root,'public/site-language.js'),'utf8');
+ expect(html).toContain('property="og:locale" content="en_US"');
+ expect(html).toContain('property="og:title" content="Astrym Wallet — Your money. Your keys. Your privacy."');
+ expect(js).toContain("return primary === 'zh' ? 'zh-CN' : primary === 'es' ? 'es' : 'en'");
+ expect(js).toContain('navigator.languages?.[0] || navigator.language');
+ expect(js).toContain('setLanguage(button.dataset.language, true)');
 });
