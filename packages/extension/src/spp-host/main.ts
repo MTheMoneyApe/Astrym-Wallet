@@ -89,7 +89,13 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
+function setBoot(message: string): void {
+  const node = document.getElementById('spp-boot');
+  if (node) node.textContent = message;
+}
+
 function render(snapshot: SppHostSnapshot, extras?: { resolvedFacadeHint?: string }): void {
+  if (!document.getElementById('spp-lab')) return;
   const phaseEl = el<HTMLElement>('spp-phase');
   const wasmPhaseEl = el<HTMLElement>('spp-wasm-phase');
   const sessionStateEl = el<HTMLElement>('spp-session-state');
@@ -247,33 +253,7 @@ function render(snapshot: SppHostSnapshot, extras?: { resolvedFacadeHint?: strin
   errorEl.hidden = !combinedError;
 }
 
-function main(): void {
-  const statusBoot = el<HTMLElement>('spp-boot');
-  const probeBtn = el<HTMLButtonElement>('spp-probe-btn');
-  const wasmBtn = el<HTMLButtonElement>('spp-wasm-btn');
-  const storageEvalBtn = el<HTMLButtonElement>('spp-storage-eval-btn');
-  const storageRunBtn = el<HTMLButtonElement>('spp-storage-run-btn');
-  const storageFreeBtn = el<HTMLButtonElement>('spp-storage-free-btn');
-  const gateProfile = el<HTMLInputElement>('spp-gate-lab-profile');
-  const gateOpfs = el<HTMLInputElement>('spp-gate-opfs-risk');
-  const gateDiff = el<HTMLInputElement>('spp-gate-phase-diff');
-
-  const controller = new SppHostController({
-    getURL: getExtensionURL,
-    onBoundSessionChange: publishBoundSessionToExtensionStorage,
-  });
-
-  let facadeHint = '';
-  try {
-    facadeHint = getExtensionURL(SPP_PACKAGE_PATHS.facadeJs);
-  } catch (err) {
-    facadeHint = err instanceof Error ? err.message : String(err);
-  }
-
-  statusBoot.textContent =
-    'Idle — Nothing runs on load. Open limit = one per page instance (reload resets). Auth gate false by default.';
-  render(controller.snapshot(), { resolvedFacadeHint: facadeHint });
-
+function hostHandle(controller: SppHostController): void {
   (window as unknown as { __SOLANYM_SPP_HOST__?: unknown }).__SOLANYM_SPP_HOST__ = {
     snapshot: () => controller.snapshot(),
     /**
@@ -303,6 +283,67 @@ function main(): void {
     wasmInitMayRunFromAutoPrepareIntent: true,
     storageLabPrepIsSeparate: true,
   };
+}
+
+function watchAutoPrepare(controller: SppHostController, facadeHint: string): void {
+  // Wallet-driven auto-prepare (no user navigation). The tab may be reused,
+  // so listen for newer service-worker-owned intents instead of requiring reload.
+  const processAutoPrepareIntent = (): void => {
+    void runSppHostAutoPrepareIfRequested(controller)
+      .then(() => {
+        render(controller.snapshot(), { resolvedFacadeHint: facadeHint });
+        setBoot('Setup finished. The storage lab stays separate.');
+      })
+      .catch((err: unknown) => {
+        setBoot(err instanceof Error ? err.message : 'Auto-prepare SPP falló');
+        render(controller.snapshot(), { resolvedFacadeHint: facadeHint });
+      });
+  };
+  if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      const newIntent = changes[SPP_AUTO_PREPARE_INTENT_KEY]?.newValue;
+      const newStatus = changes[SPP_PREPARE_STATUS_KEY]?.newValue as SppPrepareStatus | undefined;
+      if (newStatus?.message) paintHostUserStatus(newStatus.message);
+      if (newIntent || newStatus?.phase === 'opening_host') {
+        processAutoPrepareIntent();
+      }
+    });
+  }
+  processAutoPrepareIntent();
+  void prepareSppHostLocale();
+}
+
+function main(): void {
+  const controller = new SppHostController({
+    getURL: getExtensionURL,
+    onBoundSessionChange: publishBoundSessionToExtensionStorage,
+  });
+  let facadeHint = '';
+  try {
+    facadeHint = getExtensionURL(SPP_PACKAGE_PATHS.facadeJs);
+  } catch (err) {
+    facadeHint = err instanceof Error ? err.message : String(err);
+  }
+  hostHandle(controller);
+  if (!document.getElementById('spp-lab')) {
+    watchAutoPrepare(controller, facadeHint);
+    return;
+  }
+
+  const statusBoot = el<HTMLElement>('spp-boot');
+  const probeBtn = el<HTMLButtonElement>('spp-probe-btn');
+  const wasmBtn = el<HTMLButtonElement>('spp-wasm-btn');
+  const storageEvalBtn = el<HTMLButtonElement>('spp-storage-eval-btn');
+  const storageRunBtn = el<HTMLButtonElement>('spp-storage-run-btn');
+  const storageFreeBtn = el<HTMLButtonElement>('spp-storage-free-btn');
+  const gateProfile = el<HTMLInputElement>('spp-gate-lab-profile');
+  const gateOpfs = el<HTMLInputElement>('spp-gate-opfs-risk');
+  const gateDiff = el<HTMLInputElement>('spp-gate-phase-diff');
+
+  statusBoot.textContent =
+    'Idle — Nothing runs on load. Open limit = one per page instance (reload resets). Auth gate false by default.';
+  render(controller.snapshot(), { resolvedFacadeHint: facadeHint });
 
   probeBtn.addEventListener('click', () => {
     void (async () => {
@@ -515,33 +556,7 @@ function main(): void {
     })();
   });
 
-  // Wallet-driven auto-prepare (no user navigation). The tab may be reused,
-  // so listen for newer service-worker-owned intents instead of requiring reload.
-  const processAutoPrepareIntent = (): void => {
-    void runSppHostAutoPrepareIfRequested(controller)
-      .then(() => {
-        render(controller.snapshot(), { resolvedFacadeHint: facadeHint });
-        statusBoot.textContent = 'Setup finished. The storage lab stays separate.';
-      })
-      .catch((err: unknown) => {
-        statusBoot.textContent =
-          err instanceof Error ? err.message : 'Auto-prepare SPP falló';
-        render(controller.snapshot(), { resolvedFacadeHint: facadeHint });
-      });
-  };
-  if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== 'local') return;
-      const newIntent = changes[SPP_AUTO_PREPARE_INTENT_KEY]?.newValue;
-      const newStatus = changes[SPP_PREPARE_STATUS_KEY]?.newValue as SppPrepareStatus | undefined;
-      if (newStatus?.message) paintHostUserStatus(newStatus.message);
-      if (newIntent || newStatus?.phase === 'opening_host') {
-        processAutoPrepareIntent();
-      }
-    });
-  }
-  processAutoPrepareIntent();
-  void prepareSppHostLocale();
+  watchAutoPrepare(controller, facadeHint);
 }
 
 try {
