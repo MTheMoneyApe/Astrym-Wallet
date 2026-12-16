@@ -21,6 +21,15 @@ import {
 
 export const SPP_UNRESOLVED_SUBMISSIONS_KEY = 'astrym.spp.unresolvedSubmissions';
 
+/** One popup open or worker start must not fan out an unbounded getTransaction burst. */
+export const SPP_RECONCILE_RECORDS_PER_PASS = 8;
+export const SPP_RECONCILE_MIN_INTERVAL_MS = 5_000;
+export const SPP_RECONCILE_DIRECT_TIMEOUT_MS = 10_000;
+/** Popup payload cap. Separate from the RPC body cap. */
+export const SPP_RECONCILE_RESPONSE_MAX_BYTES = 4_096;
+/** getTransaction JSON cap. A real result fits; an unbounded body does not. */
+export const SPP_RECONCILE_RPC_MAX_BYTES = 65_536;
+
 type ChromeLocalArea = {
   get: (
     key: string,
@@ -196,10 +205,42 @@ export async function readAllowlistedGetTransactionStatus(
       body: forwarded,
     });
     if (!response.ok) return 'UNKNOWN';
-    return parseSorobanGetTransactionStatus(await response.text());
+    const text = await readBoundedResponseText(response, SPP_RECONCILE_RPC_MAX_BYTES);
+    if (text === null) return 'UNKNOWN';
+    return parseSorobanGetTransactionStatus(text);
   } catch {
     return 'UNKNOWN';
   }
+}
+
+async function readBoundedResponseText(response: Response, maxBytes: number): Promise<string | null> {
+  const body = response.body;
+  if (!body) return '';
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
 }
 
 export type SppSubmissionLockState = {
@@ -233,20 +274,105 @@ function lockStateFromReconcile(
   }
 }
 
+let reconcilePass: Promise<SppSubmissionLockState[]> | null = null;
+let reconcileFinishedAt = 0;
+let reconcileCached: SppSubmissionLockState[] = [];
+const reconcileAttemptAt = new Map<string, number>();
+
+export function resetSppSubmissionReconcileScheduleForTests(): void {
+  reconcilePass = null;
+  reconcileFinishedAt = 0;
+  reconcileCached = [];
+  reconcileAttemptAt.clear();
+}
+
+function submissionResponseBytes(states: readonly SppSubmissionLockState[]): number {
+  return new TextEncoder().encode(JSON.stringify({ submissions: states })).byteLength;
+}
+
+function fitsResponseCap(states: readonly SppSubmissionLockState[], next: SppSubmissionLockState): boolean {
+  return submissionResponseBytes([...states, next]) <= SPP_RECONCILE_RESPONSE_MAX_BYTES;
+}
+
 /**
- * Reconcile every durable unresolved fingerprint through the Soroban read
- * allowlist. getTransaction is the only RPC method this sends.
+ * Reconcile durable unresolved fingerprints through the Soroban read allowlist.
+ * getTransaction is the only RPC method this sends. One pass is in flight at a
+ * time, waits out the minimum interval, and stops at the record and byte caps.
+ * Direct mode aborts the lookup; Nym keeps the transport timeout and no signal.
  */
 export async function reconcileStoredUnresolvedSubmissions(input: {
   fetchRead: (url: string, init?: RequestInit) => Promise<Response>;
   rpcUrl?: string;
+  directMode?: boolean;
+  directTimeoutMs?: number;
+  now?: number;
 }): Promise<SppSubmissionLockState[]> {
-  const records = await listUnresolvedSubmissions();
+  const now = input.now ?? Date.now();
+  if (reconcilePass) return reconcilePass;
+  if (reconcileFinishedAt !== 0 && now - reconcileFinishedAt < SPP_RECONCILE_MIN_INTERVAL_MS) {
+    return reconcileCached;
+  }
+  const pass = runReconcilePass(input);
+  reconcilePass = pass;
+  try {
+    const states = await pass;
+    reconcileCached = states;
+    reconcileFinishedAt = input.now ?? Date.now();
+    return states;
+  } finally {
+    if (reconcilePass === pass) reconcilePass = null;
+  }
+}
+
+async function runReconcilePass(input: {
+  fetchRead: (url: string, init?: RequestInit) => Promise<Response>;
+  rpcUrl?: string;
+  directMode?: boolean;
+  directTimeoutMs?: number;
+  now?: number;
+}): Promise<SppSubmissionLockState[]> {
+  const now = input.now ?? Date.now();
+  const timeoutMs = input.directTimeoutMs ?? SPP_RECONCILE_DIRECT_TIMEOUT_MS;
+  const fetchRead = input.directMode
+    ? (url: string, init?: RequestInit) => input.fetchRead(url, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    : input.fetchRead;
+  const records = [...await listUnresolvedSubmissions()].sort((left, right) => {
+    const leftAttempt = reconcileAttemptAt.get(left.fingerprint) ?? 0;
+    const rightAttempt = reconcileAttemptAt.get(right.fingerprint) ?? 0;
+    if (leftAttempt !== rightAttempt) return leftAttempt - rightAttempt;
+    return left.at - right.at;
+  });
   const states: SppSubmissionLockState[] = [];
+  let fetched = 0;
   for (const record of records) {
+    const pendingState: SppSubmissionLockState = {
+      fingerprint: record.fingerprint,
+      locked: true,
+      pending: true,
+      confirmation: 'unknown',
+    };
+    const lastAttempt = reconcileAttemptAt.get(record.fingerprint) ?? 0;
+    const recentlyAttempted = lastAttempt !== 0 && now - lastAttempt < SPP_RECONCILE_MIN_INTERVAL_MS;
+    if (fetched >= SPP_RECONCILE_RECORDS_PER_PASS || recentlyAttempted) {
+      if (!fitsResponseCap(states, pendingState)) break;
+      states.push(pendingState);
+      continue;
+    }
+    const sizeProbe: SppSubmissionLockState = {
+      fingerprint: record.fingerprint,
+      locked: false,
+      pending: false,
+      confirmation: 'confirmed',
+    };
+    if (!fitsResponseCap(states, sizeProbe)) break;
+    fetched += 1;
+    reconcileAttemptAt.set(record.fingerprint, now);
     const result = await reconcileFingerprintThroughReadAllowlist({
       fingerprint: record.fingerprint,
-      fetchRead: input.fetchRead,
+      fetchRead,
       ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
     });
     states.push(lockStateFromReconcile(record.fingerprint, result));

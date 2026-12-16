@@ -305,7 +305,7 @@ describe('background RPC composition', () => {
           confirmation: 'unknown',
         }],
       });
-      expect(mocks.stellarFetch.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(mocks.stellarFetch).toHaveBeenCalledOnce();
     } finally {
       delete (globalThis as { chrome?: unknown }).chrome;
     }

@@ -22,6 +22,10 @@ import {
   installChromeUnresolvedSubmissionStore,
   reconcileFingerprintThroughReadAllowlist,
   reconcileStoredUnresolvedSubmissions,
+  resetSppSubmissionReconcileScheduleForTests,
+  SPP_RECONCILE_RECORDS_PER_PASS,
+  SPP_RECONCILE_RESPONSE_MAX_BYTES,
+  SPP_RECONCILE_RPC_MAX_BYTES,
 } from '../../../src/background/spp/sppSubmissionReconcile.js';
 
 type ChromeLocal = {
@@ -60,6 +64,7 @@ describe('SPP submission reconcile', () => {
   afterEach(() => {
     resetPrivatePaymentExecutionGuardForTests();
     resetUnresolvedSubmissionStoreForTests();
+    resetSppSubmissionReconcileScheduleForTests();
     delete (globalThis as { chrome?: unknown }).chrome;
   });
 
@@ -225,6 +230,7 @@ describe('SPP submission reconcile', () => {
     expect(urls).toEqual(['https://soroban-testnet.stellar.org']);
     expect(() => beginPrivatePaymentExecution('fp-batch-01')).toThrow(/reconcil/);
 
+    resetSppSubmissionReconcileScheduleForTests();
     const handler = createSppReconcileSubmissionsHandler({
       fetchRead: async (_url, init) => {
         expect(JSON.parse(String(init?.body ?? '')).method).toBe('getTransaction');
@@ -241,5 +247,120 @@ describe('SPP submission reconcile', () => {
     });
     const release = beginPrivatePaymentExecution('fp-batch-01');
     release.release();
+  });
+
+  it('dedupes a pass and does not getTransaction every fingerprint', async () => {
+    installChromeLocal();
+    const count = SPP_RECONCILE_RECORDS_PER_PASS + 1;
+    for (let index = 0; index < count; index += 1) {
+      await persistUnresolvedSubmission({
+        fingerprint: `fp-cap-${String(index).padStart(2, '0')}`,
+        hashes: [`hash-${index}`],
+        at: index,
+      });
+    }
+    resetPrivatePaymentExecutionGuardForTests();
+    let fetches = 0;
+    let releaseFetch: (() => void) | undefined;
+    const fetchGate = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+    const fetchRead = async (_url: string, init?: RequestInit) => {
+      fetches += 1;
+      if (fetches === 1) await fetchGate;
+      const body = String(init?.body ?? '');
+      expect(JSON.parse(body).method).toBe('getTransaction');
+      expect(body).not.toContain('sendTransaction');
+      expect(init?.signal).toBeUndefined();
+      return new Response(JSON.stringify({ result: { status: 'NOT_FOUND' } }), { status: 200 });
+    };
+    const first = reconcileStoredUnresolvedSubmissions({ fetchRead, now: 10_000 });
+    const second = reconcileStoredUnresolvedSubmissions({ fetchRead, now: 10_000 });
+    releaseFetch?.();
+    const [left, right] = await Promise.all([first, second]);
+    expect(left).toBe(right);
+    expect(fetches).toBe(SPP_RECONCILE_RECORDS_PER_PASS);
+    expect(left).toHaveLength(count);
+    expect(left[count - 1]).toEqual({
+      fingerprint: `fp-cap-${String(count - 1).padStart(2, '0')}`,
+      locked: true,
+      pending: true,
+      confirmation: 'unknown',
+    });
+    expect(() => beginPrivatePaymentExecution(left[count - 1]!.fingerprint)).toThrow(/reconcil/);
+
+    fetches = 0;
+    await reconcileStoredUnresolvedSubmissions({ fetchRead, now: 12_000 });
+    expect(fetches).toBe(0);
+  });
+
+  it('stops the popup payload at the byte cap before fetching the rest', async () => {
+    installChromeLocal();
+    const fingerprint = (index: number) => `${'f'.repeat(180)}${index}`;
+    for (let index = 0; index < 20; index += 1) {
+      await persistUnresolvedSubmission({
+        fingerprint: fingerprint(index),
+        hashes: [`hash-${index}`],
+        at: index,
+      });
+    }
+    resetPrivatePaymentExecutionGuardForTests();
+    let fetches = 0;
+    const states = await reconcileStoredUnresolvedSubmissions({
+      now: 30_000,
+      fetchRead: async () => {
+        fetches += 1;
+        return new Response(JSON.stringify({ result: { status: 'NOT_FOUND' } }), { status: 200 });
+      },
+    });
+    const encoded = new TextEncoder().encode(JSON.stringify({ submissions: states })).byteLength;
+    expect(encoded).toBeLessThanOrEqual(SPP_RECONCILE_RESPONSE_MAX_BYTES);
+    expect(fetches).toBeLessThan(20);
+    expect(fetches).toBeLessThanOrEqual(SPP_RECONCILE_RECORDS_PER_PASS);
+    expect(states.length).toBeLessThan(20);
+    expect(() => beginPrivatePaymentExecution(fingerprint(19))).toThrow(/reconcil/);
+  });
+
+  it('times out direct-mode getTransaction and ignores an oversized RPC body', async () => {
+    installChromeLocal();
+    await persistUnresolvedSubmission({
+      fingerprint: 'fp-direct-timeout',
+      hashes: ['hash-direct'],
+      at: 1,
+    });
+    resetPrivatePaymentExecutionGuardForTests();
+    const timedOut = await reconcileStoredUnresolvedSubmissions({
+      directMode: true,
+      directTimeoutMs: 20,
+      now: 40_000,
+      fetchRead: (_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason ?? new Error('aborted'));
+        });
+      }),
+    });
+    expect(timedOut).toEqual([{
+      fingerprint: 'fp-direct-timeout',
+      locked: true,
+      pending: true,
+      confirmation: 'unknown',
+    }]);
+
+    resetSppSubmissionReconcileScheduleForTests();
+    await persistUnresolvedSubmission({
+      fingerprint: 'fp-huge-body',
+      hashes: ['hash-huge'],
+      at: 2,
+    });
+    const huge = await reconcileStoredUnresolvedSubmissions({
+      now: 50_000,
+      fetchRead: async () => new Response('x'.repeat(SPP_RECONCILE_RPC_MAX_BYTES + 8), { status: 200 }),
+    });
+    expect(huge.find((row) => row.fingerprint === 'fp-huge-body')).toEqual({
+      fingerprint: 'fp-huge-body',
+      locked: true,
+      pending: true,
+      confirmation: 'unknown',
+    });
   });
 });

@@ -146,7 +146,10 @@ describe('MessageRouter internal sender allowlist', () => {
     expect(unlock).toHaveBeenCalledWith(unlockPayload, sppHost);
   });
 
-  it('lets popup.html reconcile submissions and keeps spp-host.html off that route', async () => {
+  it.each([
+    ['popup.html', popup],
+    ['webapp.html', webapp],
+  ] as const)('lets %s reconcile submissions and keeps spp-host.html off that route', async (_label, who) => {
     await expectRejected('SPP_RECONCILE_SUBMISSIONS', sppHost);
     const router = new MessageRouter();
     const submissions = [{
@@ -159,7 +162,7 @@ describe('MessageRouter internal sender allowlist', () => {
     router.registerHandler('SPP_RECONCILE_SUBMISSIONS', handler);
     const result = await router.routeMessage(
       { id: 'reconcile-1', type: 'SPP_RECONCILE_SUBMISSIONS', payload: {} },
-      popup as never,
+      who as never,
     );
     expect(result.error).toBeUndefined();
     expect(handler).toHaveBeenCalledOnce();

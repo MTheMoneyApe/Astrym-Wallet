@@ -125,7 +125,10 @@ function initBackgroundSynchronous() {
   // In mode=nym, getStellarFetch() remaps to the validated MixFetch-effective base
   // (see stellarHorizonNymConfig.ts).
   const stellarFetch = nymRuntime.getStellarFetch();
-  void reconcileStoredUnresolvedSubmissions({ fetchRead: stellarFetch }).catch(() => undefined);
+  void reconcileStoredUnresolvedSubmissions({
+    fetchRead: stellarFetch,
+    directMode: nymRuntime.mode === 'direct',
+  }).catch(() => undefined);
   const stellarReadClient = new StellarReadClient(
     STELLAR_TESTNET_HORIZON_URL,
     STELLAR_TESTNET_FRIENDBOT_URL,
