@@ -66,4 +66,51 @@ describe('SppAccountPanel register', () => {
     expect(sppDerivationV3RegisterFields(domain)).toEqual(handlerFields(domain));
     expect(sppKeyDerivationMessage(domain).length).toBeGreaterThan(0);
   });
+
+  // Keep the historical regression names tracked by T9. The redesigned
+  // panel blocks registration before IPC, even on repeated interaction.
+  it('holds the v3 review after two clicks when the real IPC error carries the broadcast code', async () => {
+    sendMessage.mockResolvedValue({
+      id: 'register-held', type: 'SPP_REGISTER_PUBLIC_KEYS',
+      error: { name: 'UNAUTHORIZED', message: 'SPP_BROADCAST_AWAITING_APPROVAL', code: 'BROADCAST_AWAITING_APPROVAL' },
+    });
+    await render();
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="spp-account-register"]')!;
+    for (let click = 0; click < 2; click++) {
+      await act(async () => { button.click(); });
+      expect(button.disabled).toBe(true);
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(host.querySelector('[data-testid="spp-register-review"]')).toBeNull();
+      expect(host.querySelector('[data-testid="spp-register-soon"]')?.textContent).toContain('nothing is submitted');
+    }
+    expect(host.querySelector('[data-testid="spp-account-error"]')).toBeNull();
+    expect(host.textContent).not.toContain('on-chain ok');
+    expect(host.querySelectorAll('input, textarea')).toHaveLength(1);
+    expect(host.querySelector('input')?.getAttribute('data-testid')).toBe('spp-lookup-address');
+  });
+
+  it('disables cancel while the register request is in flight', async () => {
+    // Registration can no longer start. Check the real pending account
+    // refresh path as well, so no registration controls appear while busy.
+    let finish!: (value: unknown) => void;
+    sendMessage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await render();
+    const refresh = host.querySelector<HTMLButtonElement>('[data-testid="spp-account-refresh"]')!;
+    await act(async () => { refresh.click(); });
+    expect(refresh.disabled).toBe(true);
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="spp-account-register"]')!;
+    expect(button.disabled).toBe(true);
+    expect(host.querySelector('[data-testid="spp-register-cancel"]')).toBeNull();
+    await act(async () => { button.click(); });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish({ id: 'refresh', type: 'SPP_ACCOUNT_SNAPSHOT', error: {
+        name: 'UNAUTHORIZED', message: 'SPP_BROADCAST_AWAITING_APPROVAL', code: 'BROADCAST_AWAITING_APPROVAL',
+      } });
+    });
+    expect(refresh.disabled).toBe(false);
+    expect(button.disabled).toBe(true);
+    expect(host.querySelector('[data-testid="spp-register-cancel"]')).toBeNull();
+    expect(host.textContent).not.toContain('on-chain ok');
+  });
 });
