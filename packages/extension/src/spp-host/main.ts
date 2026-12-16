@@ -35,6 +35,7 @@ import {
   SPP_PREPARE_STATUS_KEY,
   type SppPrepareStatus,
 } from '../shared/sppPrepareStatus.js';
+import { paintHostUserStatus, prepareSppHostLocale } from './sppHostLocale.js';
 
 // SW ↔ host private-payment bridge (no secrets on the channel).
 installSppHostBridgeListener();
@@ -520,8 +521,7 @@ function main(): void {
     void runSppHostAutoPrepareIfRequested(controller)
       .then(() => {
         render(controller.snapshot(), { resolvedFacadeHint: facadeHint });
-        statusBoot.textContent =
-          'Auto-prepare finalizó; revisa el estado de sesión y cualquier error. Storage Lab sigue bloqueado por separado.';
+        statusBoot.textContent = 'Setup finished. The storage lab stays separate.';
       })
       .catch((err: unknown) => {
         statusBoot.textContent =
@@ -534,12 +534,15 @@ function main(): void {
       if (areaName !== 'local') return;
       const newIntent = changes[SPP_AUTO_PREPARE_INTENT_KEY]?.newValue;
       const newStatus = changes[SPP_PREPARE_STATUS_KEY]?.newValue as SppPrepareStatus | undefined;
+      if (newStatus?.message) paintHostUserStatus(newStatus.message);
       if (newIntent || newStatus?.phase === 'opening_host') {
         processAutoPrepareIntent();
       }
     });
   }
-  processAutoPrepareIntent();
+  void prepareSppHostLocale().finally(() => {
+    processAutoPrepareIntent();
+  });
 }
 
 try {

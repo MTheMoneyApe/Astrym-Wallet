@@ -11,6 +11,7 @@ import {
   confirmStorageUnlock,
   openSppEncryptedStorage,
 } from '../../src/spp-host/sppStorageKeyProvider.js';
+import { applyLocale } from '../../src/popup/i18n/locale.js';
 
 const SEED = new Uint8Array(32).fill(23);
 const KEYPAIR = Keypair.fromRawEd25519Seed(Buffer.from(SEED));
@@ -398,8 +399,23 @@ describe('confirmStorageUnlock alarm path', () => {
     const body = installDialogDom();
     const { clear } = installAlarms(() => Promise.resolve());
     const pending = confirmStorageUnlock(UNLOCK_DIALOG);
-    body.findByText('Cancelar')?.click();
+    body.findByText('Cancel')?.click();
     await expect(pending).resolves.toBe(false);
     expect(clear).toHaveBeenCalledWith(SPP_STORAGE_UNLOCK_DIALOG_ALARM);
+  });
+
+  it('shows the storage dialog in Spanish when that locale is selected', async () => {
+    applyLocale('es');
+    try {
+      const body = installDialogDom();
+      installAlarms(() => Promise.resolve());
+      const pending = confirmStorageUnlock(UNLOCK_DIALOG);
+      expect(body.findByText('Cancelar')).toBeTruthy();
+      expect(body.findByText('Crear almacenamiento privado')).toBeTruthy();
+      body.findByText('Cancelar')?.click();
+      await expect(pending).resolves.toBe(false);
+    } finally {
+      applyLocale('en');
+    }
   });
 });
