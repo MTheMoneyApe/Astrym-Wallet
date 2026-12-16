@@ -10,7 +10,6 @@ export const messages: Record<string, MessageRow> = {
   'Check again for current values.': { en: 'Check again for current values.', es: 'Vuelve a consultar para actualizar los valores.', 'zh-CN': '请重新查询最新数据。' },
   'Reconnect your private account.': { en: 'Reconnect your private account.', es: 'Vuelve a conectar tu cuenta privada.', 'zh-CN': '请重新连接隐私账户。' },
   'Enter another Stellar address starting with G.': { en: 'Enter another Stellar address starting with G.', es: 'Introduce otra dirección de Stellar que empiece por G.', 'zh-CN': '请输入另一个以 G 开头的 Stellar 地址。' },
-  'Enter a positive XLM amount with up to 7 decimal places.': { en: 'Enter a positive XLM amount with up to 7 decimal places.', es: 'Introduce un importe positivo en XLM con hasta 7 decimales.', 'zh-CN': '请输入正数 XLM 金额，最多 7 位小数。' },
   'Your public keys are not registered on Testnet. Registration is currently unavailable.': { en: 'Your public keys are not registered on Testnet. Registration is currently unavailable.', es: 'Tu cuenta no tiene claves públicas registradas en Testnet. El registro aún no está disponible.', 'zh-CN': '你的账户尚未在测试网注册公钥。注册功能暂未开放。' },
   'Could not verify the account or pool fee. Try again.': { en: 'Could not verify the account or pool fee. Try again.', es: 'No se pudo verificar la cuenta o la comisión del pool. Vuelve a intentarlo.', 'zh-CN': '无法验证账户或资金池费用。请重试。' },
   'Amount exceeds the private spend limit.': { en: 'Amount exceeds the private spend limit.', es: 'El importe supera el máximo disponible para pagos privados.', 'zh-CN': '金额超过隐私账户可用额度。' },
