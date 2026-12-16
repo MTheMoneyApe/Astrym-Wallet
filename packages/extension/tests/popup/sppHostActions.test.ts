@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const sendIpcMessage = vi.hoisted(() => vi.fn(async () => ({ started: true as const })));
+const sendIpcMessage = vi.hoisted(() =>
+  vi.fn(async (_type: string, _payload: unknown) => ({ started: true as const })),
+);
 
 vi.mock('webextension-polyfill', () => ({
   default: { runtime: { sendMessage: vi.fn() } },
 }));
 
 vi.mock('../../src/popup/ipc.js', () => ({
-  sendIpcMessage: (...args: unknown[]) => sendIpcMessage(...args),
+  sendIpcMessage,
 }));
 
 vi.mock('../../src/spp-host/openSppHost.js', () => ({
