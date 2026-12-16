@@ -12,6 +12,7 @@ import {
   xlmToStroops,
   type SppPrivateOperation,
 } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
+import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../shared/sppPrivatePayments.js';
 import {
   explainSppStatus,
   sppSendSteps,
@@ -24,8 +25,7 @@ import { routePrivatePayment } from './privatePaymentRouter.js';
 
 const OPERATIONS: readonly SppPrivateOperation[] = ['deposit', 'transfer', 'withdraw'];
 
-/** Economics binding is a separate ticket. Keep this false until that ships. */
-export const SPP_PRIVATE_PAYMENTS_AVAILABLE = false;
+export { SPP_PRIVATE_PAYMENTS_AVAILABLE };
 
 function operationLabel(operation: SppPrivateOperation): string {
   switch (operation) {
