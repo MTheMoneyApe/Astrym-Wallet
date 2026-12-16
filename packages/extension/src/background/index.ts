@@ -57,6 +57,7 @@ import { installSppPrepareGenerationGuard } from './spp/sppAutoPrepare.js';
 import {
   installChromeUnresolvedSubmissionStore,
   reconcileStoredUnresolvedSubmissions,
+  recordSppReconcileFailure,
 } from './spp/sppSubmissionReconcile.js';
 import { isSppHostDocumentSender } from './trustedWalletOrigin.js';
 import {
@@ -128,7 +129,9 @@ function initBackgroundSynchronous() {
   void reconcileStoredUnresolvedSubmissions({
     fetchRead: stellarFetch,
     directMode: nymRuntime.mode === 'direct',
-  }).catch(() => undefined);
+  }).catch((error: unknown) => {
+    recordSppReconcileFailure(error);
+  });
   const stellarReadClient = new StellarReadClient(
     STELLAR_TESTNET_HORIZON_URL,
     STELLAR_TESTNET_FRIENDBOT_URL,

@@ -304,9 +304,42 @@ describe('background RPC composition', () => {
           pending: true,
           confirmation: 'unknown',
         }],
+        failure: null,
       });
       expect(mocks.stellarFetch).toHaveBeenCalledOnce();
     } finally {
+      delete (globalThis as { chrome?: unknown }).chrome;
+    }
+  });
+
+  it('records a startup reconcile failure and still boots the worker', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (globalThis as { chrome?: unknown }).chrome = {
+      storage: {
+        local: {
+          get() {
+            throw new Error('storage read failed');
+          },
+          set(_items: Record<string, unknown>, callback?: () => void) {
+            callback?.();
+            return Promise.resolve();
+          },
+        },
+      },
+    };
+    try {
+      await import('../../src/background/index.js');
+      const { sppReconcileFailure } = await import('../../src/background/spp/sppSubmissionReconcile.js');
+      await vi.waitFor(() => {
+        expect(sppReconcileFailure()).toEqual({
+          name: 'Error',
+          message: 'storage read failed',
+        });
+      });
+      expect(errorSpy).toHaveBeenCalledWith('SPP submission reconcile failed (Error)');
+      expect(mocks.addRuntimeListener).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
       delete (globalThis as { chrome?: unknown }).chrome;
     }
   });

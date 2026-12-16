@@ -1,6 +1,10 @@
 import type { ValidatedRequestPayload, ValidatedResponsePayload } from '../../shared/ipcTypes.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
-import { reconcileStoredUnresolvedSubmissions } from '../spp/sppSubmissionReconcile.js';
+import {
+  reconcileStoredUnresolvedSubmissions,
+  recordSppReconcileFailure,
+  sppReconcileFailure,
+} from '../spp/sppSubmissionReconcile.js';
 
 type FetchRead = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -18,7 +22,12 @@ export function createSppReconcileSubmissionsHandler(deps?: {
     const controller = deps?.fetchRead ? null : getNymRuntimeController();
     const fetchRead = deps?.fetchRead ?? controller!.getStellarFetch();
     const directMode = deps?.directMode ?? (controller !== null && controller.mode === 'direct');
-    const submissions = await reconcileStoredUnresolvedSubmissions({ fetchRead, directMode });
-    return { submissions };
+    try {
+      const submissions = await reconcileStoredUnresolvedSubmissions({ fetchRead, directMode });
+      return { submissions, failure: sppReconcileFailure() };
+    } catch (error) {
+      recordSppReconcileFailure(error);
+      return { submissions: [], failure: sppReconcileFailure() };
+    }
   };
 }

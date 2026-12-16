@@ -158,7 +158,7 @@ describe('MessageRouter internal sender allowlist', () => {
       pending: true,
       confirmation: 'unknown' as const,
     }];
-    const handler = vi.fn(async () => ({ submissions }));
+    const handler = vi.fn(async () => ({ submissions, failure: null }));
     router.registerHandler('SPP_RECONCILE_SUBMISSIONS', handler);
     const result = await router.routeMessage(
       { id: 'reconcile-1', type: 'SPP_RECONCILE_SUBMISSIONS', payload: {} },
@@ -166,7 +166,7 @@ describe('MessageRouter internal sender allowlist', () => {
     );
     expect(result.error).toBeUndefined();
     expect(handler).toHaveBeenCalledOnce();
-    expect(result.payload).toEqual({ submissions });
+    expect(result.payload).toEqual({ submissions, failure: null });
   });
 
   it('does not let a spp-host query string widen the allowlist', async () => {

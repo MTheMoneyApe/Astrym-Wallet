@@ -845,6 +845,10 @@ export const MessageSchemas = {
           confirmation: z.enum(['confirmed', 'failed', 'unknown']),
         }),
       ),
+      failure: z.object({
+        name: z.string().min(1).max(80),
+        message: z.string().max(180),
+      }).nullable(),
     }),
   },
   NYM_SET_STELLAR_HORIZON_ENDPOINT: {

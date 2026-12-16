@@ -13,6 +13,7 @@ import {
   persistUnresolvedSubmission,
   resetPrivatePaymentExecutionGuardForTests,
   resetUnresolvedSubmissionStoreForTests,
+  setUnresolvedSubmissionStore,
 } from '@solanym/wallet-core/src/stellar/spp/sppExecutionGuard.js';
 import { allowlistedSorobanReadBody } from '../../../src/background/spp/sppHostBridgeHandlers.js';
 import { createSppReconcileSubmissionsHandler } from '../../../src/background/handlers/sppReconcileSubmissionsHandler.js';
@@ -244,6 +245,7 @@ describe('SPP submission reconcile', () => {
         pending: false,
         confirmation: 'confirmed',
       }],
+      failure: null,
     });
     const release = beginPrivatePaymentExecution('fp-batch-01');
     release.release();
@@ -356,11 +358,43 @@ describe('SPP submission reconcile', () => {
       now: 50_000,
       fetchRead: async () => new Response('x'.repeat(SPP_RECONCILE_RPC_MAX_BYTES + 8), { status: 200 }),
     });
+    expect(() => beginPrivatePaymentExecution('fp-direct-timeout')).toThrow(/reconcil/);
     expect(huge.find((row) => row.fingerprint === 'fp-huge-body')).toEqual({
       fingerprint: 'fp-huge-body',
       locked: true,
       pending: true,
       confirmation: 'unknown',
     });
+  });
+
+  it('surfaces a read failure and keeps the in-memory lock', async () => {
+    installChromeLocal();
+    await persistUnresolvedSubmission({
+      fingerprint: 'fp-surface-01',
+      hashes: ['hash-1'],
+      at: 1,
+    });
+    setUnresolvedSubmissionStore({
+      async read() {
+        throw new Error('storage read failed');
+      },
+      async write() {
+        throw new Error('storage write failed');
+      },
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const handler = createSppReconcileSubmissionsHandler({
+        fetchRead: async () => new Response('{}', { status: 200 }),
+      });
+      await expect(handler({})).resolves.toEqual({
+        submissions: [],
+        failure: { name: 'Error', message: 'storage read failed' },
+      });
+      expect(errorSpy).toHaveBeenCalledWith('SPP submission reconcile failed (Error)');
+      expect(() => beginPrivatePaymentExecution('fp-surface-01')).toThrow(/reconcil/);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

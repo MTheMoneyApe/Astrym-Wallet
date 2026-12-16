@@ -31,6 +31,7 @@ async function start(): Promise<void> {
     await bootStandaloneWallet();
     await registerWebappServiceWorker();
   }
+  // popup/index mounts SppSubmissionReconcileOnOpen, so webapp.html uses the same read.
   await import('../popup/index.js');
 }
 

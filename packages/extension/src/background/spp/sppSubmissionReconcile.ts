@@ -279,11 +279,32 @@ let reconcileFinishedAt = 0;
 let reconcileCached: SppSubmissionLockState[] = [];
 const reconcileAttemptAt = new Map<string, number>();
 
+export type SppReconcileFailure = {
+  name: string;
+  message: string;
+};
+
+let reconcileFailure: SppReconcileFailure | null = null;
+
+export function sppReconcileFailure(): SppReconcileFailure | null {
+  return reconcileFailure;
+}
+
+/** Fail-closed: record the error and leave unresolved locks in place. */
+export function recordSppReconcileFailure(error: unknown): void {
+  const name = error instanceof Error && error.name ? error.name.slice(0, 80) : 'Error';
+  const raw = error instanceof Error && error.message ? error.message : 'Reconcile failed';
+  const message = raw.replace(/[A-Fa-f0-9]{16,}/g, '[redacted]').slice(0, 180);
+  reconcileFailure = { name, message };
+  console.error(`SPP submission reconcile failed (${name})`);
+}
+
 export function resetSppSubmissionReconcileScheduleForTests(): void {
   reconcilePass = null;
   reconcileFinishedAt = 0;
   reconcileCached = [];
   reconcileAttemptAt.clear();
+  reconcileFailure = null;
 }
 
 function submissionResponseBytes(states: readonly SppSubmissionLockState[]): number {
@@ -318,6 +339,7 @@ export async function reconcileStoredUnresolvedSubmissions(input: {
     const states = await pass;
     reconcileCached = states;
     reconcileFinishedAt = input.now ?? Date.now();
+    reconcileFailure = null;
     return states;
   } finally {
     if (reconcilePass === pass) reconcilePass = null;
