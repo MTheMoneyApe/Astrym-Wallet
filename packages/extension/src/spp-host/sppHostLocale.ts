@@ -17,7 +17,7 @@ import {
 } from '../popup/i18n/locale.js';
 
 export function sppHostLabEnabled(): boolean {
-  return import.meta.env.DEV === true || import.meta.env.VITE_SPP_HOST_DIAGNOSTICS === 'true';
+  return import.meta.env['DEV'] === true || import.meta.env['VITE_SPP_HOST_DIAGNOSTICS'] === 'true';
 }
 
 export function applyHostStaticCopy(): void {

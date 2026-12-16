@@ -102,7 +102,7 @@ const CODE_ALIASES: Record<string, keyof typeof CODE_KEYS> = {
 };
 
 function fromCodeName(name: keyof typeof CODE_KEYS): SppStatusExplanation {
-  return { key: CODE_KEYS[name] ?? CODE_KEYS.COULD_NOT_CONTINUE! };
+  return { key: CODE_KEYS[name] ?? CODE_KEYS['COULD_NOT_CONTINUE']! };
 }
 
 export function explainSppStatus(
@@ -147,7 +147,7 @@ export function sppStatusLooksCancelled(
   message: string | null | undefined,
   code?: string | null,
 ): boolean {
-  return explainSppStatus(message, code).key === CODE_KEYS.UNLOCK_CANCELLED;
+  return explainSppStatus(message, code).key === CODE_KEYS['UNLOCK_CANCELLED'];
 }
 
 export type SppStepState = 'upcoming' | 'current' | 'done';

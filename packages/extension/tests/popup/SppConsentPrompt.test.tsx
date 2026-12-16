@@ -23,15 +23,16 @@ describe('SppConsentPrompt', () => {
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
+    const promptProps: {
+      phase: string;
+      updatedAt: number | null;
+      onFocusHost?: () => void;
+      onRetry?: () => void;
+    } = { phase, updatedAt };
+    if (handlers?.onFocusHost) promptProps.onFocusHost = handlers.onFocusHost;
+    if (handlers?.onRetry) promptProps.onRetry = handlers.onRetry;
     await act(async () => {
-      root.render(
-        <SppConsentPrompt
-          phase={phase}
-          updatedAt={updatedAt}
-          onFocusHost={handlers?.onFocusHost}
-          onRetry={handlers?.onRetry}
-        />,
-      );
+      root.render(<SppConsentPrompt {...promptProps} />);
     });
   }
 
