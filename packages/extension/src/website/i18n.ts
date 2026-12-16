@@ -1,6 +1,6 @@
-type Language = 'es' | 'en';
+export type Language = 'es' | 'en' | 'zh';
 
-const HTML_KEYS = new Set(['extension_step2', 'extension_step3', 'extension_step4']);
+export const HTML_KEYS = new Set(['extension_step2', 'extension_step3', 'extension_step4']);
 
 export const translations: Record<Language, Record<string, string>> = {
   es: {
@@ -105,30 +105,97 @@ export const translations: Record<Language, Record<string, string>> = {
     install_body: 'Open your browser menu ⋮ → Add to Home Screen / Install app',
     install_close: 'Got it',
   },
+  zh: {
+    nav_menu: "菜单",
+    nav_label: "主导航",
+    nav_try: "体验 Astrym",
+    nav_status: "开发状态",
+    nav_wallet: "打开钱包",
+    hero_title: "用心打造隐私保护。",
+    hero_lede: "Astrym 是一款基于 Stellar 的实验性自托管钱包。探索可用的测试版本，并了解当前开发进展。",
+    hero_status: "正在积极开发",
+    hero_open: "打开 Astrym 网页钱包",
+    hero_try: "体验各版本 ↘",
+    hero_code: "查看源代码 ↗",
+    try_kicker: "01 · 体验 ASTRYM",
+    try_title: "选择你的体验方式",
+    try_lede: "我们提供三种体验方式。网页钱包与 PWA 使用实验性预览版本；浏览器扩展需要从代码仓库本地构建。",
+    web_title: "Astrym 网页钱包",
+    web_body: "在浏览器标签页中打开完整的钱包应用，无需安装浏览器扩展。",
+    web_cta: "体验网页钱包 ↗",
+    web_note: "实验性预览 · Stellar 测试网",
+    extension_title: "浏览器扩展",
+    extension_body: "为 Chrome 或 Chromium 准备 MV3 扩展。下载源代码、安装依赖并在本地构建。",
+    extension_step1: "下载或克隆代码仓库。",
+    extension_step2: "运行 <code>pnpm install</code>。",
+    extension_step3: "运行 <code>pnpm --filter @solanym/extension build</code>。",
+    extension_step4: "启用开发者模式，在 <code>chrome://extensions</code> 中加载 <code>packages/extension/dist</code>。",
+    extension_cta: "源代码与使用说明 ↗",
+    extension_note: "目前尚未在 Chrome 网上应用店公开发布。",
+    android_title: "Android · PWA",
+    android_body: "在 Android 版 Chrome 中打开网页钱包并将其添加到主屏幕。它通过 PWA 安装，并非原生 APK。",
+    android_step1: "在手机上打开网页钱包。",
+    android_step2: "打开 Chrome 的 ⋮ 菜单。",
+    android_step3: "选择“安装应用”或“添加到主屏幕”。",
+    android_cta: "打开 Android PWA ↗",
+    android_note: "实验性预览 · 需要兼容的浏览器。",
+    hero_install: "安装 PWA（Android / iOS）",
+    try_warning: "重要提示：请仅使用一次性的 Stellar 测试网钱包。切勿输入持有真实资金的助记词。这些版本属于实验性软件，尚未通过生产环境认证。",
+    status_kicker: "02 · 真实开发状态",
+    status_title: "研究、实现与验证",
+    stellar_title: "Stellar 优先",
+    stellar_body: "当前架构以 Stellar 为核心，在测试网上开展受控开发。",
+    privacy_title: "网络隐私",
+    privacy_body: "隐私传输集成正在单独验证，并不代表可保证匿名性或提供全面流量保护。",
+    payments_title: "隐私支付",
+    payments_body: "运行时、密码学构建产物和端到端流程仍需通过可复现验证，之后才能宣布可用。",
+    status_disclaimer: "Astrym 仍为实验性软件。本页面仅供参考，不索取密钥，也不支持发起交易。请勿使用真实资金。",
+    footer_note: "实验性软件 · 仅限 Stellar 测试网",
+    footer_wallet: "打开网页钱包",
+    install_title: "在 Android / iOS 上安装",
+    install_body: "打开浏览器菜单 ⋮ → 添加到主屏幕 / 安装应用",
+    install_close: "知道了",
+  },
 };
 
-export function resolveInitialLanguage(saved: string | null, navigatorLanguage: string): Language {
-  if (saved === 'es' || saved === 'en') return saved;
-  if (navigatorLanguage.toLowerCase().startsWith('en')) return 'en';
-  return 'es';
+export function resolveInitialLanguage(saved: string | null, navigatorLanguage: string, explicit?: Language): Language {
+  if (explicit) return explicit;
+  if (saved === 'es' || saved === 'en' || saved === 'zh') return saved;
+  const primary = navigatorLanguage.trim().toLowerCase().split(/[-_]/)[0];
+  return primary === 'es' || primary === 'zh' ? primary : 'en';
 }
 
-function pageMeta(language: Language): { title: string; description: string } {
+export function languageFromPath(pathname: string): Language | undefined {
+  const match = pathname.match(/\/(en|es|zh)\.html$/);
+  const language = match?.[1];
+  return language === 'en' || language === 'es' || language === 'zh' ? language : undefined;
+}
+
+export const SITE_ORIGIN = 'https://astrym-wallet.vercel.app';
+
+export function pageMeta(language: Language): { title: string; description: string; locale: string; imageAlt: string } {
   switch (language) {
     case 'es':
       return {
         title: 'Astrym — Stellar · Privacidad',
-        description: 'Astrym — wallet experimental de autocustodia Stellar con opciones de prueba para web, navegador y Android.',
+        description: 'Astrym es una wallet experimental de autocustodia en Stellar, centrada en la privacidad. Explora la webapp, la extensión y Android en Testnet.',
+        locale: 'es_ES',
+        imageAlt: 'Vista previa del sitio web de Astrym y su logotipo verde y dorado.',
+      };
+    case 'zh':
+      return {
+        title: 'Astrym — Stellar · 隐私',
+        description: 'Astrym 是一款注重隐私的 Stellar 实验性自托管钱包。欢迎在测试网上体验网页钱包、浏览器扩展和 Android 版本。',
+        locale: 'zh_CN',
+        imageAlt: 'Astrym 网站预览及其绿色和金色标志。',
       };
     case 'en':
       return {
         title: 'Astrym — Stellar · Privacy',
-        description: 'Astrym — an experimental self-custody Stellar wallet with test builds for web, browser, and Android.',
+        description: 'Astrym is an experimental, privacy-focused self-custody wallet on Stellar. Explore the webapp, browser extension and Android on Testnet.',
+        locale: 'en_US',
+        imageAlt: 'Preview of the Astrym website and its green and gold logo.',
       };
-    default: {
-      const unreachable: never = language;
-      return unreachable;
-    }
   }
 }
 
@@ -151,6 +218,24 @@ export function applyLanguage(language: Language): void {
   const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
   if (description) description.content = meta.description;
   document.title = meta.title;
+  const socialFields = {
+    'og:title': meta.title,
+    'og:description': meta.description,
+    'og:locale': meta.locale,
+    'og:image:alt': meta.imageAlt,
+    'twitter:title': meta.title,
+    'twitter:description': meta.description,
+    'twitter:image:alt': meta.imageAlt,
+  };
+  for (const [key, value] of Object.entries(socialFields)) {
+    const tag = document.querySelector<HTMLMetaElement>(`meta[property="${key}"], meta[name="${key}"]`);
+    if (tag) tag.content = value;
+  }
+  document.querySelectorAll<HTMLMetaElement>('meta[property="og:locale:alternate"]').forEach((tag, index) => {
+    const alternates = ['en_US', 'es_ES', 'zh_CN'].filter((locale) => locale !== meta.locale);
+    const alternate = alternates[index];
+    if (alternate) tag.content = alternate;
+  });
   document.querySelectorAll<HTMLButtonElement>('[data-language]').forEach((button) => {
     const active = button.dataset['language'] === language;
     button.classList.toggle('is-active', active);
@@ -174,14 +259,21 @@ function readSavedLanguage(): string | null {
 let wired = false;
 
 export function initSiteLanguage(): void {
-  const navigatorLanguage = typeof navigator === 'undefined' ? 'es' : navigator.language;
-  applyLanguage(resolveInitialLanguage(readSavedLanguage(), navigatorLanguage || 'es'));
+  const navigatorLanguage = typeof navigator === 'undefined' ? 'en' : navigator.language;
+  const pathname = typeof window === 'undefined' ? '' : window.location.pathname;
+  applyLanguage(resolveInitialLanguage(readSavedLanguage(), navigatorLanguage || 'en', languageFromPath(pathname)));
   if (wired) return;
   wired = true;
   document.querySelectorAll<HTMLButtonElement>('[data-language]').forEach((button) => {
     button.addEventListener('click', () => {
       const language = button.dataset['language'];
-      if (language === 'es' || language === 'en') applyLanguage(language);
+      if (language === 'es' || language === 'en' || language === 'zh') {
+        applyLanguage(language);
+        // Keep manually shared URLs language-specific on the public landing.
+        if (typeof window !== 'undefined' && window.location.origin === SITE_ORIGIN) {
+          window.history.replaceState(null, '', `/${language}.html${window.location.search}${window.location.hash}`);
+        }
+      }
     });
   });
   const toggle = document.querySelector<HTMLButtonElement>('[data-nav-toggle]');

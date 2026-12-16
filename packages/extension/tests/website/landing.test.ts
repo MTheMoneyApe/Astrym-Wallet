@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyLanguage, initSiteLanguage, resolveInitialLanguage, translations } from '../../src/website/i18n';
+import { applyLanguage, initSiteLanguage, resolveInitialLanguage, languageFromPath, pageMeta, translations } from '../../src/website/i18n';
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -80,18 +81,59 @@ describe('Astrym landing page', () => {
     }
   });
 
+  it('declares crawlable social previews and locale links', () => {
+    const page = mountLanding(html);
+    const head = page.document.head;
+    expect(head.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.content)
+      .toBe('https://astrym-wallet.vercel.app/brand/astrym-social-preview.jpg');
+    expect(head.querySelector<HTMLMetaElement>('meta[property="og:image:width"]')?.content).toBe('1200');
+    expect(head.querySelector<HTMLMetaElement>('meta[property="og:image:height"]')?.content).toBe('630');
+    expect(head.querySelector<HTMLMetaElement>('meta[name="twitter:card"]')?.content).toBe('summary_large_image');
+    expect(existsSync(resolve(root, 'public/brand/astrym-social-preview.jpg'))).toBe(true);
+    for (const language of ['en', 'es', 'zh']) {
+      expect(html).toContain(`https://astrym-wallet.vercel.app/${language}.html`);
+    }
+  });
+
+  it('renders localized social previews in the delivered HTML before any JavaScript runs', () => {
+    for (const [language, pathname] of [['en', '/'], ['en', '/en.html'], ['es', '/es.html'], ['zh', '/zh.html']] as const) {
+      const rendered = execFileSync(process.execPath, [
+        '--input-type=module', '-e',
+        "import { readFileSync } from 'node:fs'; import { renderLocalizedLanding } from './scripts/render-localized-landing.mjs'; process.stdout.write(renderLocalizedLanding(readFileSync('index.html', 'utf8'), process.argv[1], process.argv[2]));",
+        language, pathname,
+      ], { cwd: root, encoding: 'utf8' });
+      const { document } = mountLanding(rendered);
+      const meta = pageMeta(language);
+      expect(document.documentElement.lang).toBe(language);
+      expect(document.title).toBe(meta.title);
+      expect(document.querySelector<HTMLMetaElement>('meta[property="og:description"]')?.content).toBe(meta.description);
+      expect(document.querySelector<HTMLMetaElement>('meta[property="og:locale"]')?.content).toBe(meta.locale);
+      expect(document.querySelector<HTMLMetaElement>('meta[property="og:url"]')?.content).toBe('https://astrym-wallet.vercel.app' + pathname);
+      expect(document.querySelector<HTMLMetaElement>('meta[name="twitter:description"]')?.content).toBe(meta.description);
+      expect(document.querySelector('h1')?.textContent).toBe(translations[language]['hero_title']);
+      expect(document.querySelector('[data-language="' + language + '"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(document.querySelector('[data-i18n="extension_step2"] code')?.textContent).toBe('pnpm install');
+    }
+  });
+
   it('points Vercel at the webapp build', () => {
     expect(vercel).toContain('pnpm build:webapp');
     expect(vercel).toContain('packages/extension/dist-webapp');
     expect(vercel).toContain('application/wasm');
   });
 
-  it('ships both languages and toggles the persisted document language', () => {
+  it('ships three languages and toggles the persisted document language', () => {
     expect(resolveInitialLanguage(null, 'en-US')).toBe('en');
     expect(resolveInitialLanguage(null, 'es-MX')).toBe('es');
     expect(resolveInitialLanguage('es', 'en-GB')).toBe('es');
     expect(resolveInitialLanguage('en', 'es')).toBe('en');
-    expect(resolveInitialLanguage(null, '')).toBe('es');
+    expect(resolveInitialLanguage(null, '')).toBe('en');
+    expect(resolveInitialLanguage(null, 'fr-FR')).toBe('en');
+    expect(resolveInitialLanguage(null, 'ja-JP')).toBe('en');
+    expect(resolveInitialLanguage(null, 'zh-Hans-CN')).toBe('zh');
+    expect(resolveInitialLanguage(null, 'zh-TW')).toBe('zh');
+    expect(resolveInitialLanguage('en', 'en-US', languageFromPath('/zh.html'))).toBe('zh');
+    expect(languageFromPath('/webapp.html')).toBeUndefined();
 
     const keys = new Set<string>();
     for (const match of html.matchAll(/data-i18n(?:-aria)?="([^"]+)"/g)) {
@@ -102,6 +144,7 @@ describe('Astrym landing page', () => {
     for (const key of keys) {
       expect(translations.es[key], `es:${key}`).toBeTruthy();
       expect(translations.en[key], `en:${key}`).toBeTruthy();
+      expect(translations.zh[key], `zh:${key}`).toBeTruthy();
     }
     expect(translations.es['hero_title']).not.toBe(translations.en['hero_title']);
 
@@ -123,6 +166,13 @@ describe('Astrym landing page', () => {
       expect(english?.getAttribute('aria-pressed')).toBe('true');
       expect(document.querySelector('[data-i18n="extension_step2"]')?.innerHTML).toContain('<code>pnpm install</code>');
       expect(document.querySelector('#site-nav')?.getAttribute('aria-label')).toBe('Main');
+      const chinese = document.querySelector<HTMLButtonElement>('[data-language="zh"]');
+      chinese?.click();
+      expect(document.documentElement.lang).toBe('zh');
+      expect(document.title).toBe(pageMeta('zh').title);
+      expect(document.querySelector<HTMLMetaElement>('meta[property="og:description"]')?.content).toBe(pageMeta('zh').description);
+      expect(document.querySelector<HTMLMetaElement>('meta[name="twitter:title"]')?.content).toBe(pageMeta('zh').title);
+      expect(chinese?.getAttribute('aria-pressed')).toBe('true');
       applyLanguage('es');
       expect(document.documentElement.lang).toBe('es');
       expect(localStorage.getItem('astrym-site-language')).toBe('es');
