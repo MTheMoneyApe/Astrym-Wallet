@@ -8,9 +8,9 @@
  * beside them.
  */
 import { copyFileSync, cpSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { renderLocalizedLanding } from './render-localized-landing.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderLocalizedLanding } from './render-localized-landing.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = resolve(root, 'dist-webapp');
@@ -44,7 +44,7 @@ if (emitted.length > 0) {
   throw new Error('copy-canonical-landing: Vite output has no install-prompt asset to preserve');
 }
 
-for (const marker of ['STELLAR · PRIVACY · SELF-CUSTODY', 'href="./webapp.html"', 'data-language="en"', './website.css']) {
+for (const marker of ['Tu dinero. Tus claves. Tu privacidad.', 'Abrir Astrym Webapp', './website.css', '/site-language.js']) {
   if (!html.includes(marker)) {
     throw new Error(`copy-canonical-landing: landing lost ${marker}`);
   }
@@ -59,15 +59,13 @@ if (!css.includes('@font-face') || css.includes('fonts.googleapis.com') || css.i
   throw new Error('copy-canonical-landing: website.css must self-host fonts');
 }
 
-// Social crawlers usually do not execute JS. Emit real localized HTML at
-// build time, including complete Open Graph and Twitter metadata.
 writeFileSync(builtPath, renderLocalizedLanding(html, 'en', '/'));
 for (const language of ['en', 'es', 'zh']) {
-  writeFileSync(resolve(dist, `${language}.html`), renderLocalizedLanding(html, language, `/${language}.html`));
+  const filename = language + '.html';
+  writeFileSync(resolve(dist, filename), renderLocalizedLanding(html, language, '/' + filename));
 }
-const socialImage = 'brand/astrym-social-preview.jpg';
-if (!existsSync(resolve(dist, socialImage))) {
-  throw new Error(`copy-canonical-landing: missing shipped ${socialImage}`);
+if (!existsSync(resolve(dist, 'brand/astrym-social-v2.png'))) {
+  throw new Error('Missing social preview image');
 }
 copyFileSync(cssPath, resolve(dist, 'website.css'));
 
@@ -85,6 +83,15 @@ for (const rel of fontFiles) {
   if (!existsSync(resolve(fontsDest, rel))) {
     throw new Error(`copy-canonical-landing: missing shipped font ${rel}`);
   }
+}
+
+for (const page of ['wallet', 'privacy', 'payments', 'learn', 'security', 'download', 'docs', 'about', 'roadmap', 'faq']) {
+  if (!existsSync(resolve(dist, `${page}.html`))) {
+    throw new Error(`copy-canonical-landing: missing page ${page}`);
+  }
+}
+if (!existsSync(resolve(dist, 'site-language.js'))) {
+  throw new Error('copy-canonical-landing: missing language script');
 }
 
 const shippedManifest = resolve(dist, 'manifest.json');

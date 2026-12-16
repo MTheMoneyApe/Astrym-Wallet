@@ -8,6 +8,7 @@ import {
   type SppHostAccountQueryRequest,
   type SppHostAccountQueryResult,
 } from '../../shared/sppHostBridge.js';
+import { sppStatus } from '../../shared/sppStatusText.js';
 
 export type SppHostAccountProxyOptions = {
   nymMode: 'direct' | 'nym';
@@ -56,7 +57,7 @@ export async function querySppHostAccount(
       message:
         cause instanceof Error
           ? cause.message.slice(0, 500)
-          : 'No se pudo contactar spp-host para la consulta de cuenta.',
+          : sppStatus('PAGE_UNREACHABLE'),
     };
   }
 
@@ -68,7 +69,7 @@ export async function querySppHostAccount(
       id,
       ok: false,
       code: 'HOST_UNAVAILABLE',
-      message: 'spp-host no respondió un resultado de cuenta SPP válido.',
+      message: sppStatus('PAGE_UNREACHABLE'),
     };
   }
   return result;

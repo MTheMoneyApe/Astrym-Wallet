@@ -1270,8 +1270,115 @@ html.astrym-webapp .android-webapp-bar__logo {
   margin-bottom: 0;
 }
 
+.spp-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.spp-note,
+.spp-status,
+.spp-notice p {
+  margin: 0;
+}
+
+.spp-note {
+  font-size: 0.8rem;
+}
+
+.spp-status,
+.spp-fine {
+  font-size: 0.78rem;
+}
+
+.spp-notice {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-color);
+  font-size: 0.8rem;
+}
+
+.spp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.spp-stepper {
+  display: flex;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.spp-stepper li {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.72rem;
+  color: var(--text-sec);
+  border-top: 2px solid var(--border-dark);
+  padding-top: 6px;
+}
+
+.spp-stepper li[data-state="current"] {
+  color: var(--text-main);
+  border-top-color: var(--accent-color);
+  font-weight: 650;
+}
+
+.spp-stepper li[data-state="done"] {
+  border-top-color: var(--accent-color);
+}
+
+.spp-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
+  font-size: 0.75rem;
+  color: var(--text-sec);
+}
+
+.spp-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-dark);
+  border-top-color: var(--accent-color);
+  border-radius: 50%;
+  animation: spp-spin 0.8s linear infinite;
+  flex: 0 0 auto;
+}
+
+@keyframes spp-spin {
+  to { transform: rotate(360deg); }
+}
+
+.spp-field {
+  display: grid;
+  gap: 4px;
+}
+
+.spp-field .input-field,
+.spp-field select.input-field {
+  width: 100%;
+}
+
+.spp-summary {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  font-size: 0.78rem;
+}
+
 /* Prefer reduced motion */
 @media (prefers-reduced-motion: reduce) {
+  .spp-spinner {
+    animation: none;
+  }
+
   html.astrym-webapp * {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;

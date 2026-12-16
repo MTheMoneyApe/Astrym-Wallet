@@ -20,6 +20,7 @@ import type { ValidatedRequestPayload, ValidatedResponsePayload } from '../../sh
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
 import { getSppHostLifecycle } from '../spp/sppPrivatePoolRegistry.js';
 import { querySppHostAccount } from '../spp/sppHostAccountProxy.js';
+import { sppStatus } from '../../shared/sppStatusText.js';
 import { isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
 import { resolveActiveStellarAddress } from '../spp/sppBoundAccount.js';
 import { confirmationFromAllowlistedGetTransaction } from '../spp/sppSubmissionReconcile.js';
@@ -27,17 +28,18 @@ import { confirmationFromAllowlistedGetTransaction } from '../spp/sppSubmissionR
 function requireNymAndWritePool(): { nymMode: 'direct' | 'nym'; nymConnected: boolean } {
   const snap = getNymRuntimeController().getSnapshot();
   if (snap.mode !== 'nym' || !snap.connected) {
-    throw Object.assign(new Error('Nym debe estar conectado para consultas SPP de cuenta.'), {
+    throw Object.assign(new Error(sppStatus('NYM_REQUIRED')), {
       name: 'NYM_REQUIRED',
+      code: 'NYM_REQUIRED',
     });
   }
   const host = getSppHostLifecycle();
   if (host.state !== 'write_pool_ready') {
     throw Object.assign(
       new Error(
-        `write_pool_ready requerido (estado host=${host.state}). Completa la preparación SPP primero.`,
+        sppStatus('NOT_READY'),
       ),
-      { name: 'SESSION_NOT_READY' },
+      { name: 'SESSION_NOT_READY', code: 'SESSION_NOT_READY' },
     );
   }
   return { nymMode: snap.mode, nymConnected: snap.connected };
@@ -103,7 +105,7 @@ function isSppDerivationV3Register(
     && payload.ownerSignatureHex.toLowerCase() === fields.ownerSignatureHex;
 }
 
-const HELD_REGISTRATION_NOTE = 'Registro retenido: aún no hay firma Registration v1';
+const HELD_REGISTRATION_NOTE = 'Registration held: there is no Registration v1 signature yet';
 
 function heldAtSign(): never {
   throw Object.assign(new Error(HELD_REGISTRATION_NOTE), {
@@ -149,8 +151,9 @@ export function createSppAccountSnapshotHandler() {
     const result = await querySppHostAccount({ ...nym, action: 'snapshot' });
     if (!result.ok) mapHostFailure(result);
     if (!result.snapshot) {
-      throw Object.assign(new Error('Host no devolvió snapshot de cuenta SPP.'), {
+      throw Object.assign(new Error(sppStatus('BALANCE_UNAVAILABLE')), {
         name: 'HOST_UNAVAILABLE',
+        code: 'HOST_UNAVAILABLE',
       });
     }
     return {
@@ -172,8 +175,9 @@ export function createSppRecipientLookupHandler() {
     });
     if (!result.ok) mapHostFailure(result);
     if (!result.lookup) {
-      throw Object.assign(new Error('Host no devolvió lookup de destinatario.'), {
+      throw Object.assign(new Error(sppStatus('LOOKUP_FAILED')), {
         name: 'HOST_UNAVAILABLE',
+        code: 'HOST_UNAVAILABLE',
       });
     }
     return {

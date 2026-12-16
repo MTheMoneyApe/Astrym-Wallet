@@ -16,6 +16,7 @@ import {
   type SppAutoPrepareIntent,
   type SppPrepareStatus,
 } from '../shared/sppPrepareStatus.js';
+import { sppStatus } from '../shared/sppStatusText.js';
 import type { SppHostController } from './hostController.js';
 import { getSppHostWritePoolStatus } from './sppHostWritePool.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
@@ -35,6 +36,18 @@ import {
   probeSppProvingKeys,
   type SppCircuitLock,
 } from '@solanym/wallet-core/src/stellar/spp/sppProvingKeys.js';
+
+function prepareFailureMessage(cause: unknown): string {
+  const code = typeof cause === 'object' && cause !== null && 'code' in cause
+    ? (cause as { code?: unknown }).code
+    : undefined;
+  const raw = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
+  if (code === 'unlock-cancelled' || /storage unlock cancelled/i.test(raw)) {
+    return sppStatus('UNLOCK_CANCELLED');
+  }
+  if (raw.startsWith('SPPMSG:')) return raw;
+  return sppStatus('SETUP_FAILED');
+}
 
 class SppPrepareSupersededError extends Error {
   constructor() {
@@ -144,7 +157,7 @@ async function runSppHostAutoPrepareForIntent(
     storedStatus = {
       ...createIdleSppPrepareStatus(),
       phase: 'opening_host',
-      message: 'Recuperando preparación SPP vigente…',
+      message: sppStatus('RECOVERING'),
       poolContract: intent.poolContract ?? null,
       generation: intent.generation,
       updatedAt: Date.now(),
@@ -193,7 +206,7 @@ async function runSppHostAutoPrepareForIntent(
     await publish({
       ...base(),
       phase: 'failed',
-      message: 'Auto-prepare abortado: Nym ya no está conectado.',
+      message: sppStatus('NYM_LOST'),
       updatedAt: Date.now(),
     });
     return;
@@ -203,7 +216,7 @@ async function runSppHostAutoPrepareForIntent(
     await publish({
       ...base(),
       phase: 'probing_assets',
-      message: 'Comprobando SDK SPP empaquetado…',
+      message: sppStatus('CHECKING_FILES'),
       updatedAt: Date.now(),
     });
     let snap = await controller.probe();
@@ -211,7 +224,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(),
         phase: 'failed',
-        message: snap.errorMessage ?? 'Probe SPP falló',
+        message: sppStatus('START_FAILED'),
         updatedAt: Date.now(),
       });
       return;
@@ -222,7 +235,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(),
         phase: 'failed',
-        message: snap.wasmErrorMessage ?? 'WASM SPP no inicializó',
+        message: sppStatus('START_FAILED'),
         updatedAt: Date.now(),
       });
       return;
@@ -233,7 +246,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(),
         phase: 'failed',
-        message: 'circuitsBaseUrl ausente tras el probe',
+        message: sppStatus('FILES_MISSING'),
         updatedAt: Date.now(),
       });
       return;
@@ -242,14 +255,11 @@ async function runSppHostAutoPrepareForIntent(
     let circuitLock: SppCircuitLock;
     try {
       circuitLock = await loadCircuitLockFromBaseUrl(circuitsBaseUrl);
-    } catch (cause) {
+    } catch {
       await publish({
         ...base(),
         phase: 'failed',
-        message:
-          cause instanceof Error
-            ? `circuitLock: ${cause.message}`
-            : 'No se pudo cargar circuits.json empaquetado',
+        message: sppStatus('FILES_MISSING'),
         updatedAt: Date.now(),
       });
       return;
@@ -260,7 +270,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(),
         phase: 'missing_proving_keys',
-        message: `${proving.message} Ej.: ${proving.missing.slice(0, 3).join(', ')}`,
+        message: sppStatus('FILES_MISSING'),
         updatedAt: Date.now(),
       });
       return;
@@ -269,7 +279,7 @@ async function runSppHostAutoPrepareForIntent(
     await publish({
       ...base(),
       phase: 'assets_ready',
-      message: `Assets + ${proving.circuitIds.length} circuitos con proving keys verificados.`,
+      message: sppStatus('FILES_READY'),
       updatedAt: Date.now(),
     });
 
@@ -284,14 +294,11 @@ async function runSppHostAutoPrepareForIntent(
     } else {
       try {
         contractConfig = parseSppContractConfig(rawConfig);
-      } catch (cause) {
+      } catch {
         await publish({
           ...base(),
           phase: 'missing_configuration',
-          message:
-            cause instanceof Error
-              ? cause.message
-              : 'ContractConfig inválido — corrige deployments.json',
+          message: sppStatus('SETUP_INCOMPLETE'),
           updatedAt: Date.now(),
         });
         return;
@@ -315,8 +322,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(null, ownershipForPreferred),
         phase: 'awaiting_pool_config',
-        message:
-          'ContractConfig sin pool habilitado (C…). Añade pools[].enabled=true o elige un C… válido.',
+        message: sppStatus('POOL_MISSING'),
         updatedAt: Date.now(),
       });
       return;
@@ -341,7 +347,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(poolContract, ownership),
         phase: 'failed',
-        message: 'Desbloquea una cuenta Stellar activa en Astrym antes de inicializar el almacenamiento SPP.',
+        message: sppStatus('UNLOCK_WALLET'),
         updatedAt: Date.now(),
       });
       return;
@@ -350,7 +356,7 @@ async function runSppHostAutoPrepareForIntent(
     await publish({
       ...base(poolContract, ownership),
       phase: 'initializing_session',
-      message: `Construyendo sesión SPP (${ownership.deploymentLabel})…`,
+      message: sppStatus('PREPARING'),
       updatedAt: Date.now(),
     });
 
@@ -382,7 +388,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(poolContract, ownership),
         phase: 'failed',
-        message: snap.sessionConstructError ?? 'La sesión SPP no quedó ready',
+        message: prepareFailureMessage(snap.sessionConstructError ?? ''),
         updatedAt: Date.now(),
       });
       return;
@@ -391,14 +397,14 @@ async function runSppHostAutoPrepareForIntent(
     await publish({
       ...base(poolContract, ownership),
       phase: 'read_only',
-      message: 'Sesión solo lectura lista. Preparando PrivatePool de escritura…',
+      message: sppStatus('PREPARING_BALANCE'),
       updatedAt: Date.now(),
     });
 
     await publish({
       ...base(poolContract, ownership),
       phase: 'initializing_write_pool',
-      message: 'Creando PrivatePool con firmante remoto vía Nym…',
+      message: sppStatus('PREPARING_BALANCE'),
       updatedAt: Date.now(),
     });
     await controller.initializeWritePoolForNym({
@@ -414,7 +420,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(poolContract, ownership),
         phase: 'failed',
-        message: 'Write pool no quedó registrado tras initializeWritePoolForNym (fail-closed).',
+        message: sppStatus('SETUP_FAILED'),
         updatedAt: Date.now(),
       });
       return;
@@ -423,8 +429,7 @@ async function runSppHostAutoPrepareForIntent(
     await publish({
       ...base(poolContract, ownership),
       phase: 'ready',
-      message:
-        `SESSION write_pool_ready (${ownership.deploymentLabel}). Deposit/transfer/withdraw en el mismo pool vía Nym (sin fallback clearnet).`,
+      message: sppStatus('READY'),
       updatedAt: Date.now(),
     });
   } catch (cause) {
@@ -432,7 +437,7 @@ async function runSppHostAutoPrepareForIntent(
       await publish({
         ...base(),
         phase: 'failed',
-        message: cause instanceof Error ? cause.message : 'Auto-prepare SPP falló',
+        message: prepareFailureMessage(cause),
         updatedAt: Date.now(),
       }).catch((publishCause: unknown) => {
         if (!(publishCause instanceof SppPrepareSupersededError)) throw publishCause;

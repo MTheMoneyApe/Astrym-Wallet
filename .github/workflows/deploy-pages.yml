@@ -1,4 +1,4 @@
-name: Deploy Astrym website
+name: Astrym website build
 
 on:
   push:
@@ -9,12 +9,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: astrym-pages-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -85,19 +79,3 @@ jobs:
 
       - name: Build webapp
         run: pnpm build:webapp
-
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
-        with:
-          path: packages/extension/dist-webapp
-
-  deploy:
-    needs: build
-    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

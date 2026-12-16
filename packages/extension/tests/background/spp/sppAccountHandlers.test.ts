@@ -170,7 +170,7 @@ describe('sppAccountHandlers IPC', () => {
       ).rejects.toMatchObject({
         name: 'UNAUTHORIZED',
         code: 'BROADCAST_AWAITING_APPROVAL',
-        message: 'Registro retenido: aún no hay firma Registration v1',
+        message: 'Registration held: there is no Registration v1 signature yet',
       });
       expect(bind).toHaveBeenCalledTimes(1);
       expect(queryMock).not.toHaveBeenCalled();
@@ -201,7 +201,7 @@ describe('sppAccountHandlers IPC', () => {
       ).rejects.toMatchObject({
         name: 'UNAUTHORIZED',
         code: 'BROADCAST_AWAITING_APPROVAL',
-        message: 'Registro retenido: aún no hay firma Registration v1',
+        message: 'Registration held: there is no Registration v1 signature yet',
       });
       expect(bind).not.toHaveBeenCalled();
       expect(sppSignApprovalCount()).toBe(0);

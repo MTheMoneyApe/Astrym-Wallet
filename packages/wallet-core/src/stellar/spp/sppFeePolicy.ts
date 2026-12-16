@@ -65,6 +65,30 @@ export function maxFeeStroopsForOperation(operation: SppFeeOperation): string {
   return String(SPP_PROPOSED_MAX_FEE_STROOPS[operation]);
 }
 
+/**
+ * Pool application fee in token stroops (`get_fee` on the pool).
+ * Every payment `transact` pays it: `public_amount = ext_amount - fee`.
+ * This is not the 2026-11-10 tx.fee cap of 1.5 XLM (15_000_000 stroops).
+ * The figure is the Nethermind Testnet fee the wallet will accept. A quote
+ * that encodes a different fee fails closed. Sign-time does not read `get_fee`.
+ */
+export const SPP_POOL_APPLICATION_FEE_STROOPS = 1_000_000;
+
+export function poolApplicationFeeStroops(operation: SppFeeOperation): string {
+  switch (operation) {
+    case 'register_public_keys':
+      return '0';
+    case 'deposit':
+    case 'transfer':
+    case 'withdraw':
+      return String(SPP_POOL_APPLICATION_FEE_STROOPS);
+    default: {
+      const unexpected: never = operation;
+      throw new Error(`Unknown SPP operation ${String(unexpected)}`);
+    }
+  }
+}
+
 export function maxFeeXlmForOperation(operation: SppFeeOperation): string {
   return (SPP_PROPOSED_MAX_FEE_STROOPS[operation] / 10_000_000).toFixed(7);
 }
