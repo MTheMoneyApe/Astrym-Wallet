@@ -232,6 +232,146 @@ describe('unresolved SPP submission lock', () => {
     expect(() => beginPrivatePaymentExecution(fingerprint)).toThrow(/reconcil/);
   });
 
+  it('keeps a fresh lock when reconcile writes while persist is in flight', async () => {
+    const saved: UnresolvedSubmissionRecord[] = [];
+    let releaseEmptyWrite: (() => void) | null = null;
+    let emptyWriteEntered: (() => void) | null = null;
+    const emptyWriteGate = new Promise<void>((resolve) => {
+      emptyWriteEntered = resolve;
+    });
+    const emptyWriteRelease = new Promise<void>((resolve) => {
+      releaseEmptyWrite = resolve;
+    });
+    let pausedEmptyWrite = false;
+    setUnresolvedSubmissionStore({
+      async read() {
+        return saved.map((record) => ({ ...record, hashes: [...record.hashes] }));
+      },
+      async write(records) {
+        if (records.length === 0 && !pausedEmptyWrite) {
+          pausedEmptyWrite = true;
+          emptyWriteEntered?.();
+          await emptyWriteRelease;
+        }
+        saved.splice(
+          0,
+          saved.length,
+          ...records.map((record) => ({ ...record, hashes: [...record.hashes] })),
+        );
+      },
+    });
+    const oldFingerprint = 'fp-old-lock-01';
+    const freshFingerprint = 'fp-fresh-lock';
+    await persistUnresolvedSubmission({
+      fingerprint: oldFingerprint,
+      hashes: ['old-hash'],
+      at: 1,
+    });
+    const reconcilePromise = reconcileUnresolvedSubmission({
+      fingerprint: oldFingerprint,
+      readTransaction: async () => 'SUCCESS',
+    });
+    await emptyWriteGate;
+    const persistPromise = persistUnresolvedSubmission({
+      fingerprint: freshFingerprint,
+      hashes: ['fresh-hash'],
+      at: 2,
+    });
+    releaseEmptyWrite?.();
+    await expect(reconcilePromise).resolves.toEqual({ locked: false, confirmation: 'confirmed' });
+    await persistPromise;
+    expect(saved.map((record) => record.fingerprint)).toEqual([freshFingerprint]);
+    expect(() => beginPrivatePaymentExecution(freshFingerprint)).toThrow(/reconcil/);
+    const released = beginPrivatePaymentExecution(oldFingerprint);
+    released.release();
+  });
+
+  it('does not delete a lock whose hashes changed during getTransaction', async () => {
+    const saved: UnresolvedSubmissionRecord[] = [];
+    setUnresolvedSubmissionStore(memoryStore(saved));
+    const fingerprint = 'fp-hash-changed';
+    await persistUnresolvedSubmission({
+      fingerprint,
+      hashes: ['old-hash'],
+      at: 1,
+    });
+    const result = await reconcileUnresolvedSubmission({
+      fingerprint,
+      readTransaction: async () => {
+        await persistUnresolvedSubmission({
+          fingerprint,
+          hashes: ['new-hash'],
+          at: 2,
+        });
+        return 'SUCCESS';
+      },
+    });
+    expect(result).toEqual({ locked: true });
+    expect(saved).toEqual([
+      expect.objectContaining({ fingerprint, hashes: ['new-hash'] }),
+    ]);
+    expect(() => beginPrivatePaymentExecution(fingerprint)).toThrow(/reconcil/);
+  });
+
+  it('blocks executeSppPrivatePayment after a failed persist without skipping hydrate', async () => {
+    setUnresolvedSubmissionStore({
+      async read() {
+        return [];
+      },
+      async write() {
+        throw new Error('storage write failed');
+      },
+    });
+    const poolContract = StrKey.encodeContract(Keypair.random().rawPublicKey());
+    const amountStroops = '10';
+    const fingerprint = privatePaymentFingerprint({
+      operation: 'deposit',
+      poolContract,
+      amountStroops,
+      recipient: null,
+    });
+    await expect(persistUnresolvedSubmission({
+      fingerprint,
+      hashes: ['ambiguous-hash'],
+      at: 1,
+    })).rejects.toThrow(/storage write failed/);
+    const deposit = vi.fn(async () => ({ txHash: 'again' }));
+    sppProbeEconomicsBypass.enabled = true;
+    try {
+      await expect(executeSppPrivatePayment({
+        gate: { mode: 'nym', connected: true, selected: true },
+        request: { operation: 'deposit', poolContract, amountStroops },
+        rpcUrl: RPC,
+        nymFetch: async () => new Response('{"result":"ok"}', { status: 200 }),
+        pool: poolWith(deposit),
+        preferInjectedTransport: true,
+        authorizationFingerprint: fingerprint,
+        confirmTransaction: async () => 'SUCCESS',
+      })).rejects.toMatchObject({ code: 'SUBMISSION_UNKNOWN' });
+    } finally {
+      sppProbeEconomicsBypass.enabled = false;
+    }
+    expect(deposit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the 15s duplicate window after a successful reconcile', async () => {
+    const saved: UnresolvedSubmissionRecord[] = [];
+    setUnresolvedSubmissionStore(memoryStore(saved));
+    const fingerprint = 'fp-recent-window';
+    const execution = beginPrivatePaymentExecution(fingerprint);
+    execution.release({ completed: true });
+    await persistUnresolvedSubmission({
+      fingerprint,
+      hashes: ['hash-1'],
+      at: 4,
+    });
+    await expect(reconcileUnresolvedSubmission({
+      fingerprint,
+      readTransaction: async () => 'SUCCESS',
+    })).resolves.toEqual({ locked: false, confirmation: 'confirmed' });
+    expect(() => beginPrivatePaymentExecution(fingerprint)).toThrow(/duplicado/);
+  });
+
   it('rejects a repeat after a confirmed payment as DUPLICATE_EXECUTION', async () => {
     const poolContract = StrKey.encodeContract(Keypair.random().rawPublicKey());
     const amountStroops = '10';

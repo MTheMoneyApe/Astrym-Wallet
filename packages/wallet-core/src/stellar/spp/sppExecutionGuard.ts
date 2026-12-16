@@ -74,6 +74,31 @@ function cloneUnresolved(record: UnresolvedSubmissionRecord): UnresolvedSubmissi
 
 const memoryBacking: UnresolvedSubmissionRecord[] = [];
 
+let guardTail: Promise<void> = Promise.resolve();
+
+/** Serializes persist, hydrate, and reconcile store updates. Network reads stay outside. */
+async function withGuardLock<T>(task: () => Promise<T>): Promise<T> {
+  const previous = guardTail;
+  let release: () => void = () => undefined;
+  guardTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await task();
+  } finally {
+    release();
+  }
+}
+
+function sameHashes(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
 const defaultUnresolvedStore: UnresolvedSubmissionStore = {
   async read() {
     return memoryBacking.map((record) => ({ ...record, hashes: [...record.hashes] }));
@@ -163,31 +188,45 @@ function isTerminalStatus(status: ReconcileTxStatus): boolean {
   }
 }
 
-/** Load durable unresolved submissions into this process (service-worker start). */
-export async function hydrateUnresolvedSubmissions(state: GuardState = globalGuard): Promise<void> {
-  state.unresolved.clear();
+/**
+ * Merge durable unresolved submissions into this process.
+ * Never clears memory: a lock that exists only in memory (failed write) stays.
+ * Existing memory rows are kept when the store still has an older copy.
+ */
+async function hydrateUnresolvedSubmissionsUnlocked(state: GuardState): Promise<void> {
   for (const record of await unresolvedStore.read()) {
     const copy = cloneUnresolved(record);
     if (!copy) continue;
+    if (state.unresolved.has(copy.fingerprint)) continue;
     state.unresolved.set(copy.fingerprint, { hashes: copy.hashes, at: copy.at });
   }
 }
 
+/** Load durable unresolved submissions into this process (service-worker start). */
+export async function hydrateUnresolvedSubmissions(state: GuardState = globalGuard): Promise<void> {
+  await withGuardLock(() => hydrateUnresolvedSubmissionsUnlocked(state));
+}
+
 export async function listUnresolvedSubmissions(): Promise<UnresolvedSubmissionRecord[]> {
-  const records: UnresolvedSubmissionRecord[] = [];
-  for (const record of await unresolvedStore.read()) {
-    const copy = cloneUnresolved(record);
-    if (copy) records.push(copy);
-  }
-  return records;
+  return withGuardLock(async () => {
+    const records: UnresolvedSubmissionRecord[] = [];
+    for (const record of await unresolvedStore.read()) {
+      const copy = cloneUnresolved(record);
+      if (copy) records.push(copy);
+    }
+    return records;
+  });
 }
 
 export async function hasUnresolvedSubmission(fingerprint: string): Promise<boolean> {
-  for (const record of await unresolvedStore.read()) {
-    const copy = cloneUnresolved(record);
-    if (copy?.fingerprint === fingerprint) return true;
-  }
-  return false;
+  return withGuardLock(async () => {
+    if (globalGuard.unresolved.has(fingerprint)) return true;
+    for (const record of await unresolvedStore.read()) {
+      const copy = cloneUnresolved(record);
+      if (copy?.fingerprint === fingerprint) return true;
+    }
+    return false;
+  });
 }
 
 /** Remember an ambiguous submit. Empty hash lists are not locks. */
@@ -197,15 +236,17 @@ export async function persistUnresolvedSubmission(
 ): Promise<void> {
   const copy = cloneUnresolved(record);
   if (!copy) return;
-  const current: UnresolvedSubmissionRecord[] = [];
-  for (const item of await unresolvedStore.read()) {
-    const kept = cloneUnresolved(item);
-    if (kept && kept.fingerprint !== copy.fingerprint) current.push(kept);
-  }
-  current.push(copy);
-  // Memory lock first: a failed durable write must not drop the in-process lock.
-  state.unresolved.set(copy.fingerprint, { hashes: copy.hashes, at: copy.at });
-  await unresolvedStore.write(current);
+  await withGuardLock(async () => {
+    const current: UnresolvedSubmissionRecord[] = [];
+    for (const item of await unresolvedStore.read()) {
+      const kept = cloneUnresolved(item);
+      if (kept && kept.fingerprint !== copy.fingerprint) current.push(kept);
+    }
+    current.push(copy);
+    // Memory lock first: a failed durable write must not drop the in-process lock.
+    state.unresolved.set(copy.fingerprint, { hashes: copy.hashes, at: copy.at });
+    await unresolvedStore.write(current);
+  });
 }
 
 /**
@@ -219,8 +260,12 @@ export async function reconcileUnresolvedSubmission(input: {
   state?: GuardState;
 }): Promise<SubmissionReconcileResult> {
   const state = input.state ?? globalGuard;
-  await hydrateUnresolvedSubmissions(state);
-  const pending = state.unresolved.get(input.fingerprint);
+  const pending = await withGuardLock(async () => {
+    await hydrateUnresolvedSubmissionsUnlocked(state);
+    const found = state.unresolved.get(input.fingerprint);
+    if (!found) return null;
+    return { hashes: [...found.hashes] };
+  });
   if (!pending) return { locked: false, confirmation: 'unknown' };
   let failed = false;
   for (const hash of pending.hashes) {
@@ -228,16 +273,23 @@ export async function reconcileUnresolvedSubmission(input: {
     if (!isTerminalStatus(status)) return { locked: true };
     if (status === 'FAILED') failed = true;
   }
-  state.unresolved.delete(input.fingerprint);
-  state.recent.delete(input.fingerprint);
-  const remaining: UnresolvedSubmissionRecord[] = [];
-  for (const item of await unresolvedStore.read()) {
-    const copy = cloneUnresolved(item);
-    if (copy && copy.fingerprint !== input.fingerprint) remaining.push(copy);
-  }
-  await unresolvedStore.write(remaining);
-  if (failed) return { locked: false, confirmation: 'failed' };
-  return { locked: false, confirmation: 'confirmed' };
+  return withGuardLock(async () => {
+    const current = state.unresolved.get(input.fingerprint);
+    const stored: UnresolvedSubmissionRecord[] = [];
+    for (const item of await unresolvedStore.read()) {
+      const copy = cloneUnresolved(item);
+      if (copy) stored.push(copy);
+    }
+    const storedRow = stored.find((item) => item.fingerprint === input.fingerprint);
+    const memorySame = current !== undefined && sameHashes(current.hashes, pending.hashes);
+    const storeSame = storedRow === undefined || sameHashes(storedRow.hashes, pending.hashes);
+    if (!memorySame || !storeSame) return { locked: true };
+    const remaining = stored.filter((item) => item.fingerprint !== input.fingerprint);
+    await unresolvedStore.write(remaining);
+    state.unresolved.delete(input.fingerprint);
+    if (failed) return { locked: false, confirmation: 'failed' };
+    return { locked: false, confirmation: 'confirmed' };
+  });
 }
 
 /** Test helper — clears process-local guard state. */
@@ -245,6 +297,7 @@ export function resetPrivatePaymentExecutionGuardForTests(state: GuardState = gl
   state.inFlight.clear();
   state.recent.clear();
   state.unresolved.clear();
+  guardTail = Promise.resolve();
   if (state === globalGuard && unresolvedStore === defaultUnresolvedStore) {
     memoryBacking.splice(0, memoryBacking.length);
   }
