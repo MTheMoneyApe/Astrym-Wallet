@@ -13,7 +13,8 @@ import {
   nativeToScVal,
   xdr,
 } from '@stellar/stellar-sdk';
-import { sppFieldPublicAmount } from '../../../src/stellar/spp/sppEconomicsBinding.js';
+import { sppFieldPublicAmount, type SppNoteOpening } from '../../../src/stellar/spp/sppEconomicsBinding.js';
+import { sppNoteCommitment } from '../../../src/stellar/spp/sppNoteCommitment.js';
 import { SPP_POOL_APPLICATION_FEE_STROOPS } from '../../../src/stellar/spp/sppFeePolicy.js';
 import {
   assertSppPoolPaymentEconomicsBound,
@@ -76,6 +77,51 @@ function extOf(amount: bigint, recipient: string, outputByte = 4): xdr.ScVal {
   ]);
 }
 
+function leKey(byte: number): string {
+  const bytes = Buffer.alloc(32);
+  bytes[0] = byte;
+  return bytes.toString('hex');
+}
+
+const OWN_NOTE = leKey(2);
+const RECIPIENT_NOTE = leKey(5);
+const BLIND_RECIPIENT = leKey(3);
+const BLIND_CHANGE = leKey(4);
+const CHANGE = 7n;
+
+function opening(notePublicKeyHex: string, amount: bigint, blindingHex: string): SppNoteOpening {
+  return { notePublicKeyHex, amountStroops: amount.toString(), blindingHex };
+}
+
+function noteRoles(method: Method, amount: bigint): {
+  output0: SppNoteOpening;
+  output1: SppNoteOpening;
+  commitment0: bigint;
+  commitment1: bigint;
+  ownNoteKeyHex: string;
+  recipientNoteKeyHex: string;
+  expectedChangeStroops: string;
+} {
+  const recipientKey = method === 'transfer' ? RECIPIENT_NOTE : OWN_NOTE;
+  const recipientAmount = method === 'withdraw' ? 0n : amount;
+  const output0 = opening(recipientKey, recipientAmount, BLIND_RECIPIENT);
+  const output1 = opening(OWN_NOTE, CHANGE, BLIND_CHANGE);
+  const commit = (note: SppNoteOpening) => sppNoteCommitment(
+    BigInt(note.amountStroops),
+    Buffer.from(note.notePublicKeyHex, 'hex'),
+    Buffer.from(note.blindingHex, 'hex'),
+  );
+  return {
+    output0,
+    output1,
+    commitment0: commit(output0),
+    commitment1: commit(output1),
+    ownNoteKeyHex: OWN_NOTE,
+    recipientNoteKeyHex: recipientKey,
+    expectedChangeStroops: CHANGE.toString(),
+  };
+}
+
 function proofOf(extAmount: bigint, commitment0 = 11n, commitment1 = 12n): xdr.ScVal {
   return scMap([
     ['asp_membership_root', u256(5n)],
@@ -130,16 +176,22 @@ function built(method: Method, overrides: {
   extAmount?: bigint;
   extRecipient?: string;
   commitment0?: bigint;
+  commitment1?: bigint;
   fee?: string;
   extraOp?: boolean;
   authMismatch?: boolean;
 } = {}): { tx: string; auth: string; shape: ReturnType<typeof methodShape> } {
   const shape = methodShape(method, overrides.amount ?? 25n);
+  const notes = noteRoles(method, overrides.amount ?? 25n);
   const extAmount = overrides.extAmount ?? shape.extAmount;
   const extRecipient = overrides.extRecipient ?? shape.extRecipient;
   const sender = Address.fromString(ACCOUNT).toScVal();
   const ext = extOf(extAmount, extRecipient);
-  const invokeProof = proofOf(extAmount, overrides.commitment0 ?? 11n, 12n);
+  const invokeProof = proofOf(
+    extAmount,
+    overrides.commitment0 ?? notes.commitment0,
+    overrides.commitment1 ?? notes.commitment1,
+  );
   const authProof = overrides.authMismatch
     ? proofOf(extAmount, (overrides.commitment0 ?? 11n) + 1n, 12n)
     : invokeProof;
@@ -251,12 +303,20 @@ function quoteFor(method: Method, overrides: Parameters<typeof built>[1] = {}): 
   shape: ReturnType<typeof methodShape>;
 } {
   const packet = built(method, overrides);
-  const economics = readSppPaymentEconomicsQuote(
-    packet.tx,
-    ACCOUNT,
-    method,
-    method === 'deposit' ? TOKEN : null,
-  );
+  const notes = noteRoles(method, overrides.amount ?? 25n);
+  const economics = {
+    ...readSppPaymentEconomicsQuote(
+      packet.tx,
+      ACCOUNT,
+      method,
+      method === 'deposit' ? TOKEN : null,
+    ),
+    ownNoteKeyHex: notes.ownNoteKeyHex,
+    recipientNoteKeyHex: notes.recipientNoteKeyHex,
+    expectedChangeStroops: notes.expectedChangeStroops,
+    output0: notes.output0,
+    output1: notes.output1,
+  };
   return { ...packet, economics };
 }
 
@@ -279,6 +339,53 @@ describe('SPP payment economics binding', () => {
   afterEach(() => {
     setSppPaymentIdentityChecksForTests(false);
     resetSppBroadcastGateForTests();
+  });
+
+  it('matches the pinned Poseidon2 leaf commitment', () => {
+    const key = (byte: number) => {
+      const bytes = new Uint8Array(32);
+      bytes[0] = byte;
+      return bytes;
+    };
+    const got = sppNoteCommitment(1n, key(2), key(3));
+    let hex = '';
+    let value = got;
+    for (let index = 0; index < 32; index += 1) {
+      hex += Number(value & 255n).toString(16).padStart(2, '0');
+      value >>= 8n;
+    }
+    expect(hex).toBe('c5276960d78e83fd6a0b9be2e3217cb12924dd9f9833be216529f7a7f123e72b');
+  });
+
+  it('rejects redirected, wrong-amount, foreign-change, and missing transfer openings', () => {
+    const commit = (note: SppNoteOpening) => sppNoteCommitment(
+      BigInt(note.amountStroops),
+      Buffer.from(note.notePublicKeyHex, 'hex'),
+      Buffer.from(note.blindingHex, 'hex'),
+    );
+    const base = noteRoles('transfer', 25n);
+    const mintOpened = (output0: SppNoteOpening | null, output1: SppNoteOpening | null) => {
+      const packet = built('transfer', {
+        commitment0: output0 ? commit(output0) : 1n,
+        commitment1: output1 ? commit(output1) : 1n,
+      });
+      const economics = {
+        ...readSppPaymentEconomicsQuote(packet.tx, ACCOUNT, 'transfer', null),
+        ownNoteKeyHex: OWN_NOTE,
+        recipientNoteKeyHex: RECIPIENT_NOTE,
+        expectedChangeStroops: CHANGE.toString(),
+        output0,
+        output1,
+      };
+      mintSppSignApproval(approval('transfer', economics, methodShape('transfer')));
+    };
+    const redirected = { ...base.output0, notePublicKeyHex: leKey(9) };
+    const wrongAmount = { ...base.output0, amountStroops: '26' };
+    const foreignChange = { ...base.output1, notePublicKeyHex: leKey(8) };
+    expect(() => mintOpened(redirected, base.output1)).toThrow(/registry note key|commitment/);
+    expect(() => mintOpened(wrongAmount, base.output1)).toThrow(/approved amount|commitment/);
+    expect(() => mintOpened(base.output0, foreignChange)).toThrow(/wallet note key|commitment/);
+    expect(() => mintOpened(base.output0, null)).toThrow(/missing note opening/);
   });
 
   it('rejects an unbound payment and ignores register', () => {
@@ -326,6 +433,7 @@ describe('SPP payment economics binding', () => {
 
   it('accepts a GVK proof map and rejects an unknown proof key', () => {
     const shape = methodShape('deposit');
+    const notes = noteRoles('deposit', 25n);
     const sender = Address.fromString(ACCOUNT).toScVal();
     const ext = extOf(shape.extAmount, shape.extRecipient);
     const ciphertext = (n: bigint) => scMap([
@@ -340,8 +448,8 @@ describe('SPP payment economics binding', () => {
       ['ext_data_hash', xdr.ScVal.scvBytes(Buffer.alloc(32, 9))],
       ['input_gvk_ciphertexts', xdr.ScVal.scvVec([ciphertext(20n), ciphertext(30n)])],
       ['input_nullifiers', xdr.ScVal.scvVec([u256(3n), u256(4n)])],
-      ['output_commitment0', u256(11n)],
-      ['output_commitment1', u256(12n)],
+      ['output_commitment0', u256(notes.commitment0)],
+      ['output_commitment1', u256(notes.commitment1)],
       ['output_gvk_ciphertexts', xdr.ScVal.scvVec([ciphertext(40n), ciphertext(50n)])],
       ['proof', groth16()],
       ['public_amount', u256(sppFieldPublicAmount(shape.extAmount - FEE))],
@@ -379,7 +487,14 @@ describe('SPP payment economics binding', () => {
         rootInvocation: invocation,
       })],
     })).setTimeout(30).build().toXDR();
-    const economics = readSppPaymentEconomicsQuote(tx, ACCOUNT, 'deposit', TOKEN);
+    const economics = {
+      ...readSppPaymentEconomicsQuote(tx, ACCOUNT, 'deposit', TOKEN),
+      ownNoteKeyHex: notes.ownNoteKeyHex,
+      recipientNoteKeyHex: notes.recipientNoteKeyHex,
+      expectedChangeStroops: notes.expectedChangeStroops,
+      output0: notes.output0,
+      output1: notes.output1,
+    };
     mintSppSignApproval(approval('deposit', economics, shape));
     expect(() => sign('transaction', tx)).not.toThrow();
 

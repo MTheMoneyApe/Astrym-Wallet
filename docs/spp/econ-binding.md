@@ -56,6 +56,10 @@ Pool fee and the 1.5 XLM decision are different numbers, both bound:
 
 `ext_data_hash` is bound as the decoded 32 bytes. The contract's hash also covers the pool and token with a contract-specific function. This gate does not recompute that hash and does not verify the Groth16 proof.
 
+## Output openings
+
+Before a payment approval is minted, the host supplies an opening for each output: note public key, amount, and blinding, all little-endian field bytes. The gate recomputes Poseidon2(amount, note key, blinding) with leaf domain 1 and requires it to equal that output's commitment. One output must be the recipient note. For a transfer that is the registry note key and the approved amount. The other output must be the wallet's own note key and the expected change. Deposit credits the wallet note key. Withdraw keeps a change note under the wallet key and a zero note under the same key. A missing opening, a redirected key, a wrong amount, or a change note under a foreign key fails closed. Each encrypted output must be present; its SHA-256 is in the digest next to the opening, so the ciphertext cannot be swapped without a new approval. The X-Wing private key is not available here, so the ciphertext is not decrypted.
+
 ## Decoding
 
 `transact` args are `[proof, ext_data, sender]`.

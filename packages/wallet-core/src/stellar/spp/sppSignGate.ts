@@ -54,6 +54,7 @@ import {
 import {
   SppEconomicsError,
   assertLogicalAmount,
+  assertSppOutputOpenings,
   decodeTransactEconomics,
   sppFieldPublicAmount,
   sppPaymentIntentDigest,
@@ -668,10 +669,11 @@ export function assertSppPoolPaymentEconomicsBound(
           evidence.intent.tokenContractId,
         );
         assertEconomicsAgrees(evidence.intent, read);
+        assertFrozenOpenings(evidence.intent, economics, read);
         if (!economicsBindingEqual(read, economics)) {
           throw new SppEconomicsError('signed transaction does not match the approved economics');
         }
-        if (economicsDigest(evidence.intent, read) !== digest) {
+        if (economicsDigest(evidence.intent, economics) !== digest) {
           throw new SppEconomicsError('intent digest does not match the signed transaction');
         }
         return;
@@ -686,10 +688,11 @@ export function assertSppPoolPaymentEconomicsBound(
           evidence.transactArgs,
         );
         assertEconomicsAgrees(evidence.intent, presented);
+        assertFrozenOpenings(evidence.intent, economics, presented);
         if (!economicsBindingEqual(presented, economics)) {
           throw new SppEconomicsError('auth entry does not match the approved economics');
         }
-        if (economicsDigest(evidence.intent, presented) !== digest) {
+        if (economicsDigest(evidence.intent, economics) !== digest) {
           throw new SppEconomicsError('intent digest does not match the auth entry');
         }
         return;
@@ -849,7 +852,49 @@ function economicsBindingEqual(left: SppPoolEconomicsBinding, right: SppPoolEcon
     && left.proofScValXdr === right.proofScValXdr
     && left.extDataScValXdr === right.extDataScValXdr
     && left.authTreeXdr === right.authTreeXdr
-    && left.quoteTransactionXdr === right.quoteTransactionXdr;
+    && left.quoteTransactionXdr === right.quoteTransactionXdr
+    && left.encryptedOutput0Sha256 === right.encryptedOutput0Sha256
+    && left.encryptedOutput1Sha256 === right.encryptedOutput1Sha256;
+}
+
+function assertFrozenOpenings(
+  intent: SppSignIntent,
+  frozen: SppPoolEconomicsBinding,
+  quoted: SppPoolEconomicsBinding,
+): void {
+  if (
+    intent.operation === 'register_public_keys'
+    || intent.amountStroops === null
+  ) {
+    throw new SppEconomicsError('payment approval is missing its amount');
+  }
+  assertSppOutputOpenings({
+    operation: intent.operation,
+    approvedAmount: BigInt(intent.amountStroops),
+    ownNoteKeyHex: frozen.ownNoteKeyHex,
+    recipientNoteKeyHex: frozen.recipientNoteKeyHex,
+    expectedChangeStroops: BigInt(frozen.expectedChangeStroops),
+    output0: frozen.output0,
+    output1: frozen.output1,
+    commitment0Hex: quoted.outputCommitment0Hex,
+    commitment1Hex: quoted.outputCommitment1Hex,
+    encryptedOutput0Sha256: quoted.encryptedOutput0Sha256,
+    encryptedOutput1Sha256: quoted.encryptedOutput1Sha256,
+  });
+}
+
+function withOpenings(
+  quoted: SppPoolEconomicsBinding,
+  supplied: SppPoolEconomicsBinding,
+): SppPoolEconomicsBinding {
+  return {
+    ...quoted,
+    ownNoteKeyHex: supplied.ownNoteKeyHex,
+    recipientNoteKeyHex: supplied.recipientNoteKeyHex,
+    expectedChangeStroops: supplied.expectedChangeStroops,
+    output0: supplied.output0,
+    output1: supplied.output1,
+  };
 }
 
 function bindingFromDecoded(
@@ -880,6 +925,13 @@ function bindingFromDecoded(
     extDataScValXdr: decoded.extDataScValXdr,
     authTreeXdr,
     quoteTransactionXdr,
+    ownNoteKeyHex: '',
+    recipientNoteKeyHex: '',
+    expectedChangeStroops: '0',
+    output0: null,
+    output1: null,
+    encryptedOutput0Sha256: decoded.encryptedOutput0Sha256,
+    encryptedOutput1Sha256: decoded.encryptedOutput1Sha256,
   };
 }
 
@@ -2208,19 +2260,21 @@ function freezeIntent(intent: SppSignIntent): SppSignIntent {
       throw new SppSignerError('Register intent must not carry pool economics', 'INVALID_REQUEST');
     }
   } else if (intent.economics) {
-    economics = readSppPaymentEconomicsQuote(
+    const quoted = readSppPaymentEconomicsQuote(
       intent.economics.quoteTransactionXdr,
       intent.account,
       intent.operation,
       intent.tokenContractId,
     );
-    assertEconomicsAgrees(intent, economics);
-    if (!economicsBindingEqual(intent.economics, economics)) {
+    assertEconomicsAgrees(intent, quoted);
+    assertFrozenOpenings(intent, intent.economics, quoted);
+    if (!economicsBindingEqual(intent.economics, quoted)) {
       throw new SppSignerError(
         'SPP_POOL_ECONOMICS_NOT_VERIFIED: economics do not match the quote',
         'INVALID_REQUEST',
       );
     }
+    economics = withOpenings(quoted, intent.economics);
     economicsDigestHex = economicsDigest(intent, economics);
     if (
       intent.economicsDigestHex

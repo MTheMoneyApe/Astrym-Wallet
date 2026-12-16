@@ -6,6 +6,7 @@
 
 import { scValToNative, StrKey, xdr } from '@stellar/stellar-sdk';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { sppNoteCommitment } from './sppNoteCommitment.js';
 
 export const SPP_ECON_DIGEST_DOMAIN = 'astrym-spp-econ-bind-v1';
 
@@ -61,6 +62,13 @@ export class SppEconomicsError extends Error {
 
 export type SppPaymentOperation = 'deposit' | 'transfer' | 'withdraw';
 
+/** Host opening of one output note. Little-endian 32-byte fields, decimal amount. */
+export type SppNoteOpening = {
+  notePublicKeyHex: string;
+  amountStroops: string;
+  blindingHex: string;
+};
+
 /** Fields copied onto the frozen approval. The digest covers these plus the intent. */
 export type SppPoolEconomicsBinding = {
   extAmountStroops: string;
@@ -75,6 +83,15 @@ export type SppPoolEconomicsBinding = {
   extDataScValXdr: string;
   authTreeXdr: string;
   quoteTransactionXdr: string;
+  /** Wallet note public key. The change output must open under this key. */
+  ownNoteKeyHex: string;
+  /** Registry note key of the private recipient. Transfer must use this key. */
+  recipientNoteKeyHex: string;
+  expectedChangeStroops: string;
+  output0: SppNoteOpening | null;
+  output1: SppNoteOpening | null;
+  encryptedOutput0Sha256: string;
+  encryptedOutput1Sha256: string;
 };
 
 export type DecodedTransactEconomics = {
@@ -87,6 +104,8 @@ export type DecodedTransactEconomics = {
   extDataHashHex: string;
   proofScValXdr: string;
   extDataScValXdr: string;
+  encryptedOutput0Sha256: string;
+  encryptedOutput1Sha256: string;
 };
 
 type ProofKind = 'classic' | 'gvk';
@@ -256,8 +275,11 @@ export function decodeTransactEconomics(
   boundAccount: string,
 ): DecodedTransactEconomics {
   const ext = readMap(extData, 'ExtData', EXT_DATA_KEYS);
-  requireBytes(ext.get('encrypted_output0')!, 'encrypted_output0');
-  requireBytes(ext.get('encrypted_output1')!, 'encrypted_output1');
+  const encrypted0 = requireBytes(ext.get('encrypted_output0')!, 'encrypted_output0');
+  const encrypted1 = requireBytes(ext.get('encrypted_output1')!, 'encrypted_output1');
+  if (encrypted0.byteLength === 0 || encrypted1.byteLength === 0) {
+    fail('encrypted output is missing');
+  }
   const extAmount = requireI256(ext.get('ext_amount')!, 'ext_amount');
   const recipient = requireAddress(ext.get('recipient')!, 'recipient');
   const senderAddress = requireAddress(sender, 'sender');
@@ -302,7 +324,105 @@ export function decodeTransactEconomics(
     extDataHashHex: toHex(extDataHash),
     proofScValXdr: proof.toXDR('base64'),
     extDataScValXdr: extData.toXDR('base64'),
+    encryptedOutput0Sha256: toHex(sha256(encrypted0)),
+    encryptedOutput1Sha256: toHex(sha256(encrypted1)),
   };
+}
+
+function parseNoteScalar(hex: string, label: string): Uint8Array {
+  if (!/^[0-9a-fA-F]{64}$/.test(hex)) fail(`${label} must be 32 bytes of hex`);
+  const bytes = new Uint8Array(32);
+  for (let index = 0; index < 32; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function openingMatches(opening: SppNoteOpening, noteKeyHex: string, amount: bigint): boolean {
+  return opening.notePublicKeyHex.toLowerCase() === noteKeyHex.toLowerCase()
+    && /^[0-9]+$/.test(opening.amountStroops)
+    && BigInt(opening.amountStroops) === amount;
+}
+
+function openedCommitmentHex(opening: SppNoteOpening): string {
+  if (!/^[0-9]+$/.test(opening.amountStroops)) fail('note opening amount is not an integer');
+  const commitment = sppNoteCommitment(
+    BigInt(opening.amountStroops),
+    parseNoteScalar(opening.notePublicKeyHex, 'note public key'),
+    parseNoteScalar(opening.blindingHex, 'blinding'),
+  );
+  const hex = commitment.toString(16).padStart(64, '0');
+  if (hex.length !== 64) fail('opened commitment does not fit in 32 bytes');
+  return hex;
+}
+
+/**
+ * Recompute both output commitments and bind them to the approved keys.
+ * Transfer: one output is the registry note key plus the approved amount,
+ * and its ciphertext is the matching encrypted output. The other output is
+ * the wallet note key plus the expected change. A missing opening fails closed.
+ */
+export function assertSppOutputOpenings(input: {
+  operation: SppPaymentOperation;
+  approvedAmount: bigint;
+  ownNoteKeyHex: string;
+  recipientNoteKeyHex: string;
+  expectedChangeStroops: bigint;
+  output0: SppNoteOpening | null;
+  output1: SppNoteOpening | null;
+  commitment0Hex: string;
+  commitment1Hex: string;
+  encryptedOutput0Sha256: string;
+  encryptedOutput1Sha256: string;
+}): void {
+  if (!input.output0 || !input.output1) fail('missing note opening');
+  if (!/^[0-9a-f]{64}$/.test(input.encryptedOutput0Sha256) || !/^[0-9a-f]{64}$/.test(input.encryptedOutput1Sha256)) {
+    fail('encrypted output is not bound');
+  }
+  const opened0 = openedCommitmentHex(input.output0);
+  const opened1 = openedCommitmentHex(input.output1);
+  if (opened0 !== input.commitment0Hex || opened1 !== input.commitment1Hex) {
+    fail('output commitment does not match the note opening');
+  }
+  let recipientKey = input.recipientNoteKeyHex;
+  let recipientAmount = input.approvedAmount;
+  switch (input.operation) {
+    case 'deposit':
+      if (input.recipientNoteKeyHex.toLowerCase() !== input.ownNoteKeyHex.toLowerCase()) {
+        fail('deposit note must use the wallet note key');
+      }
+      recipientKey = input.ownNoteKeyHex;
+      recipientAmount = input.approvedAmount;
+      break;
+    case 'transfer':
+      if (!/^[0-9a-fA-F]{64}$/.test(input.recipientNoteKeyHex)) {
+        fail('transfer recipient note key is missing');
+      }
+      recipientKey = input.recipientNoteKeyHex;
+      recipientAmount = input.approvedAmount;
+      break;
+    case 'withdraw':
+      recipientKey = input.ownNoteKeyHex;
+      recipientAmount = 0n;
+      break;
+    default: {
+      const unexpected: never = input.operation;
+      fail(`unknown payment operation ${String(unexpected)}`);
+    }
+  }
+  const openings = [input.output0, input.output1];
+  const recipientIndexes = [0, 1].filter((index) => openingMatches(
+    openings[index]!,
+    recipientKey,
+    recipientAmount,
+  ));
+  if (recipientIndexes.length !== 1) {
+    fail('recipient output does not match the registry note key and approved amount');
+  }
+  const change = openings[1 - recipientIndexes[0]!]!;
+  if (!openingMatches(change, input.ownNoteKeyHex, input.expectedChangeStroops)) {
+    fail('change output does not match the wallet note key and expected change');
+  }
 }
 
 export function assertLogicalAmount(
@@ -335,6 +455,15 @@ export function assertLogicalAmount(
   }
 }
 
+function openingDigest(opening: SppNoteOpening | null): string {
+  if (!opening) return 'missing';
+  return [
+    opening.notePublicKeyHex.toLowerCase(),
+    opening.amountStroops,
+    opening.blindingHex.toLowerCase(),
+  ].join(':');
+}
+
 export function sppPaymentIntentDigest(input: {
   operation: SppPaymentOperation;
   account: string;
@@ -365,6 +494,13 @@ export function sppPaymentIntentDigest(input: {
     binding.extRecipient,
     binding.outputCommitment0Hex,
     binding.outputCommitment1Hex,
+    binding.encryptedOutput0Sha256,
+    binding.encryptedOutput1Sha256,
+    binding.ownNoteKeyHex.toLowerCase(),
+    binding.recipientNoteKeyHex.toLowerCase(),
+    binding.expectedChangeStroops,
+    openingDigest(binding.output0),
+    openingDigest(binding.output1),
     binding.extDataHashHex,
     binding.proofScValXdr,
     binding.extDataScValXdr,
