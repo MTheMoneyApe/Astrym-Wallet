@@ -126,6 +126,8 @@ export async function initializeSppHostWritePool(
     try {
       await input.client.sync();
     } catch {
+      throw new Error('SPP registry sync failed. Check Nym and retry preparation.');
+    } catch {
       // Sync failures are non-fatal for pool bind; lookup UX will surface them.
     }
     const sdkPool = (await account.pool({

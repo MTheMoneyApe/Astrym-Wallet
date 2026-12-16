@@ -50,6 +50,47 @@ describe('SppPrivateSend', () => {
     });
   }
 
+  const senderAddress = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+  const synced = {
+    synced: true, rpcRoutedViaNym: true,
+    snapshot: {
+      userAddress: senderAddress, poolContract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+      registered: true, privateBalanceStroops: '20000000', poolFeeStroops: '10000', maxSpendStroops: '19990000',
+    },
+  };
+  const lookup = {
+    address: RECIPIENT, found: true, registryFullySynced: true,
+    noteKeyPresent: true, encryptionKeyPresent: true, rpcRoutedViaNym: true,
+  };
+  async function check() {
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid="spp-check"]')!.click(); });
+  }
+
+  it('checks private funds and recipient without authorizing or submitting', async () => {
+    sendIpcMessage.mockResolvedValueOnce(synced).mockResolvedValueOnce(lookup);
+    await render({ senderAddress });
+    await check();
+    expect(host.textContent).toContain('Pool fee per step · 0.001 XLM');
+    expect(host.textContent).toContain('Recipient keys found');
+    expect(sendIpcMessage.mock.calls).toEqual([['SPP_ACCOUNT_SYNC', {}], ['SPP_RECIPIENT_LOOKUP', { address: RECIPIENT }]]);
+  });
+
+  it('stops before lookup for a spend above the SDK maximum', async () => {
+    sendIpcMessage.mockResolvedValueOnce(synced);
+    await render({ senderAddress, amount: '2' });
+    await check();
+    expect(host.textContent).toContain('exceeds');
+    expect(sendIpcMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not trust an incomplete registry', async () => {
+    sendIpcMessage.mockResolvedValueOnce(synced).mockResolvedValueOnce({ ...lookup, registryFullySynced: null });
+    await render({ senderAddress });
+    await check();
+    expect(host.textContent).toContain('Registry check incomplete');
+    expect(host.textContent).not.toContain('Recipient keys found');
+  });
+
   it('disables private send with a coming-soon notice instead of a blocked economics error', async () => {
     await render();
     const button = host.querySelector('[data-testid="spp-private-submit"]') as HTMLButtonElement;
