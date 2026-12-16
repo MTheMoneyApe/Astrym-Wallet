@@ -138,6 +138,16 @@ describe('SPP submission reconcile', () => {
     );
   });
 
+  it('returns unknown and does not call getTransaction when the fingerprint has no record', async () => {
+    installChromeLocal();
+    const fetchRead = vi.fn(async () => new Response('{}', { status: 200 }));
+    await expect(reconcileFingerprintThroughReadAllowlist({
+      fingerprint: 'fp-absent-01',
+      fetchRead,
+    })).resolves.toEqual({ locked: false, confirmation: 'unknown' });
+    expect(fetchRead).not.toHaveBeenCalled();
+  });
+
   it('keeps a single submitted hash locked until allowlisted getTransaction resolves it', async () => {
     installChromeLocal();
     const fingerprint = 'fp-single-hash';

@@ -51,7 +51,7 @@ export type ReconcileTxStatus = 'SUCCESS' | 'FAILED' | 'NOT_FOUND';
 /** Durable lock outcome after allowlisted getTransaction. */
 export type SubmissionReconcileResult =
   | { locked: true }
-  | { locked: false; confirmation: 'confirmed' | 'failed' };
+  | { locked: false; confirmation: 'confirmed' | 'failed' | 'unknown' };
 
 type PendingSubmission = {
   hashes: readonly string[];
@@ -194,8 +194,9 @@ export async function persistUnresolvedSubmission(
     if (kept && kept.fingerprint !== copy.fingerprint) current.push(kept);
   }
   current.push(copy);
-  await unresolvedStore.write(current);
+  // Memory lock first: a failed durable write must not drop the in-process lock.
   state.unresolved.set(copy.fingerprint, { hashes: copy.hashes, at: copy.at });
+  await unresolvedStore.write(current);
 }
 
 /**
@@ -211,7 +212,7 @@ export async function reconcileUnresolvedSubmission(input: {
   const state = input.state ?? globalGuard;
   await hydrateUnresolvedSubmissions(state);
   const pending = state.unresolved.get(input.fingerprint);
-  if (!pending) return { locked: false, confirmation: 'confirmed' };
+  if (!pending) return { locked: false, confirmation: 'unknown' };
   let failed = false;
   for (const hash of pending.hashes) {
     const status = await input.readTransaction(hash);

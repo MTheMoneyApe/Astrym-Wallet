@@ -203,6 +203,35 @@ describe('unresolved SPP submission lock', () => {
     expect(await hasUnresolvedSubmission(fingerprint)).toBe(false);
   });
 
+  it('returns unknown and does not call getTransaction when no record exists', async () => {
+    const readTransaction = vi.fn(async () => 'SUCCESS' as const);
+    await expect(reconcileUnresolvedSubmission({
+      fingerprint: 'fp-missing-record',
+      readTransaction,
+    })).resolves.toEqual({ locked: false, confirmation: 'unknown' });
+    expect(readTransaction).not.toHaveBeenCalled();
+  });
+
+  it('keeps the in-memory lock when the durable write fails', async () => {
+    const saved: UnresolvedSubmissionRecord[] = [];
+    setUnresolvedSubmissionStore({
+      async read() {
+        return saved.map((record) => ({ ...record, hashes: [...record.hashes] }));
+      },
+      async write() {
+        throw new Error('storage write failed');
+      },
+    });
+    const fingerprint = 'fp-write-fail';
+    await expect(persistUnresolvedSubmission({
+      fingerprint,
+      hashes: ['hash-1'],
+      at: 1,
+    })).rejects.toThrow(/storage write failed/);
+    expect(saved).toEqual([]);
+    expect(() => beginPrivatePaymentExecution(fingerprint)).toThrow(/reconcil/);
+  });
+
   it('rejects a repeat after a confirmed payment as DUPLICATE_EXECUTION', async () => {
     const poolContract = StrKey.encodeContract(Keypair.random().rawPublicKey());
     const amountStroops = '10';
