@@ -227,13 +227,13 @@ export function SppAccountPanel({
       data-testid="spp-account-panel"
       data-spp-account-ready={writeReady ? 'yes' : 'no'}
     >
-      <h4 style={{ margin: 0, fontSize: '0.9rem' }}>{t('SPP private account')}</h4>
+      <h4 style={{ margin: 0, fontSize: '0.9rem' }}>{t('Private balance')}</h4>
       <p className="text-secondary" style={{ margin: 0, fontSize: '0.75rem' }}>
         {t('Private balance, notes, and recipient discovery use real IPC to the host (Nym). Success is never invented.')}
       </p>
       {gateClosed ? (
         <p className="text-secondary" style={{ margin: 0, fontSize: '0.75rem' }} data-testid="spp-account-gate">
-          {t('Requires Nym connected and prepare.phase = ready (write_pool_ready).')}
+          {t('Connect Nym and finish setup to see your private balance.')}
         </p>
       ) : null}
       {derivationAwaiting ? (

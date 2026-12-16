@@ -17,7 +17,7 @@ import {
   type SppDeploymentOwnership,
 } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import {
-  type SppPreparePhase,
+  describeSppPreparePhase,
   type SppPrepareStatus,
 } from '../shared/sppPrepareStatus.js';
 import { explainSppStatus } from '../shared/sppStatusText.js';
@@ -30,48 +30,15 @@ import { focusSppHost, retrySppPrepare } from './sppHostActions.js';
 function sppAvailabilityTitle(availability: SppIntegrationAvailability): string {
   switch (availability) {
     case 'unavailable':
-      return 'SPP unavailable';
+      return 'Private send is unavailable';
     case 'not_initialized':
-      return 'SPP is installed, but not initialized';
+      return 'Private send is installed, but not set up yet';
     case 'ready':
-      return 'SPP ready (read only)';
+      return 'Private send is ready to view';
     case 'error':
-      return 'SPP integration error';
+      return 'Private send needs attention';
     default: {
       const unexpected: never = availability;
-      return unexpected;
-    }
-  }
-}
-
-function sppPhaseTitle(phase: SppPreparePhase): string {
-  switch (phase) {
-    case 'idle':
-      return 'Waiting';
-    case 'opening_host':
-      return 'Opening SPP host…';
-    case 'probing_assets':
-      return 'Checking SDK / assets…';
-    case 'assets_ready':
-      return 'Assets ready';
-    case 'missing_configuration':
-      return 'Missing deployments.json (ContractConfig)';
-    case 'missing_proving_keys':
-      return 'Packaged proving keys are missing';
-    case 'awaiting_pool_config':
-      return 'Missing pool contract (C…)';
-    case 'initializing_session':
-      return 'Initializing SPP session…';
-    case 'read_only':
-      return 'Read-only session ready';
-    case 'initializing_write_pool':
-      return 'Preparing PrivatePool…';
-    case 'ready':
-      return 'Ready for private payments (write)';
-    case 'failed':
-      return 'Preparation failed';
-    default: {
-      const unexpected: never = phase;
       return unexpected;
     }
   }
@@ -132,9 +99,9 @@ export function SppStatusPanel({
   useI18n();
   const writeReady = prepareStatus?.phase === 'ready';
   const title = probing
-    ? t('Checking SPP assets…')
+    ? t('Checking private send files…')
     : writeReady
-      ? t('SPP ready (write_pool_ready verified)')
+      ? t('Private send is ready')
       : t(sppAvailabilityTitle(snapshot.availability));
   const showPaymentsOff = !snapshot.capabilities.private_payments;
   const showRoOff = !snapshot.capabilities.read_only_session;
@@ -201,7 +168,7 @@ export function SppStatusPanel({
       data-spp-generation={sessionGeneration}
       data-spp-ownership={ownership.ownership}
     >
-      <h3 style={{ marginTop: 0, fontSize: '0.95rem' }}>{t('Stellar Private Payments')}</h3>
+      <h3 style={{ marginTop: 0, fontSize: '0.95rem' }}>{t('Private send')}</h3>
       {nymReady ? (
         <SppConsentPrompt
           phase={prepareStatus?.phase ?? 'idle'}
@@ -242,6 +209,8 @@ export function SppStatusPanel({
           {t(explainSppStatus(snapshot.error.message, snapshot.error.code).key)}
         </p>
       ) : null}
+      <details className="spp-fine">
+        <summary>{t('Details')}</summary>
       <ul style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.78rem', color: 'var(--muted, #888)' }}>
         <li data-spp-cap="facade">{snapshot.facadePackaged ? t('Facade packaged') : t('Facade not packaged')}</li>
         <li data-spp-cap="session" data-spp-session-state={snapshot.sessionState ?? 'none'}>
@@ -252,25 +221,26 @@ export function SppStatusPanel({
           {t('Read-only session: {value}', { value: showRoOff ? t('not active') : t('active') })}
         </li>
         <li data-spp-cap="private_payments">
-          {t('Private payments: {value}', { value: showPaymentsOff ? t('unavailable') : t('available') })}
+          {t('Private send: {value}', { value: showPaymentsOff ? t('unavailable') : t('available') })}
         </li>
         <li data-testid="spp-prepare-phase" data-spp-prepare={prepareStatus?.phase ?? 'idle'}>
-          {t('Preparation: {value}', { value: t(sppPhaseTitle(prepareStatus?.phase ?? 'idle')) })}
+          {t('Setup: {value}', { value: t(describeSppPreparePhase(prepareStatus?.phase ?? 'idle')) })}
           {prepareStatus?.message
             ? ` — ${t(explainSppStatus(prepareStatus.message).key, explainSppStatus(prepareStatus.message).vars)}`
             : ''}
         </li>
         <li data-testid="spp-write-ready" data-spp-write-ready={prepareStatus?.phase === 'ready' ? 'yes' : 'no'}>
-          {t('write_pool_ready: {value}', { value: prepareStatus?.phase === 'ready' ? t('yes (verified)') : t('No') })}
+          {t('Private balance ready: {value}', { value: prepareStatus?.phase === 'ready' ? t('Yes') : t('No') })}
         </li>
       </ul>
+      </details>
       <p
         style={{ margin: '10px 0 0', fontSize: '0.72rem', color: 'var(--muted, #888)' }}
         data-spp-nym-gate={nymReady ? 'open' : 'closed'}
       >
         {nymReady
-          ? t('Nym is connected. SPP prepares in the background (internal host). Soroban RPC does not fall back to clearnet.')
-          : t('Horizon works without Nym. Private SPP payments require Nym to be connected.')}
+          ? t('Nym is connected. Private send is getting ready on its own page.')
+          : t('Private send needs Nym to be connected.')}
       </p>
       <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: '0.85rem' }}>
         <input
@@ -280,10 +250,12 @@ export function SppStatusPanel({
           disabled={!nymReady || !onToggleSpp}
           onChange={(event) => onToggleSpp?.(event.target.checked)}
         />
-        {t('Use private payments with Nym')}
+        {t('Use private send')}
       </label>
       {nymReady ? (
         <>
+          <details className="spp-fine">
+            <summary>{t('Details')}</summary>
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -367,6 +339,7 @@ export function SppStatusPanel({
           {configError ? (
             <p className="error-text" role="alert" style={{ fontSize: '0.75rem' }}>{configError}</p>
           ) : null}
+          </details>
           <SppAccountPanel
             preparePhase={prepareStatus?.phase ?? 'idle'}
             prepareGeneration={prepareStatus?.generation ?? 0}

@@ -307,7 +307,7 @@ export function SppPrivateSend({
         </div>
       ) : null}
       <label className="spp-field">
-        {t('SPP operation')}
+        {t('Operation')}
         <select
           className="input-field"
           value={operation}

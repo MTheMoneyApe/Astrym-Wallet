@@ -45,8 +45,9 @@ describe('SppStatusPanel', () => {
     );
     expect(markup).toContain('data-testid="spp-status-panel"');
     expect(markup).toContain('data-spp-availability="not_initialized"');
-    expect(markup).toContain('SPP is installed, but not initialized');
-    expect(markup).toContain('Private payments: unavailable');
+    expect(markup).toContain('Private send is installed, but not set up yet');
+    expect(markup).toContain('Private send: unavailable');
+    expect(markup).not.toContain('write_pool_ready');
     expect(markup).toContain('data-testid="spp-prepare-phase"');
     expect(markup).toContain('data-spp-session="none"');
     expect(markup).not.toContain('Preparar sesión SPP');
@@ -60,7 +61,7 @@ describe('SppStatusPanel', () => {
       React.createElement(SppStatusPanel, { snapshot: snap({}), probing: true }),
     );
     expect(markup).toContain('data-spp-availability="probing"');
-    expect(markup).toContain('Checking SPP assets');
+    expect(markup).toContain('Checking private send files');
   });
 
   it('shows unavailable and error copy when provided', () => {
@@ -73,7 +74,7 @@ describe('SppStatusPanel', () => {
         }),
       }),
     );
-    expect(unavailable).toContain('SPP unavailable');
+    expect(unavailable).toContain('Private send is unavailable');
     expect(unavailable).toContain('data-spp-error="FACADE_UNAVAILABLE"');
 
     const errored = renderToStaticMarkup(
@@ -84,7 +85,7 @@ describe('SppStatusPanel', () => {
         }),
       }),
     );
-    expect(errored).toContain('SPP integration error');
+    expect(errored).toContain('Private send needs attention');
     expect(errored).toContain('session failed');
   });
 
@@ -102,9 +103,9 @@ describe('SppStatusPanel', () => {
         }),
       }),
     );
-    expect(markup).toContain('SPP ready (read only)');
+    expect(markup).toContain('Private send is ready to view');
     expect(markup).toContain('Read-only session: active');
-    expect(markup).toContain('Private payments: unavailable');
+    expect(markup).toContain('Private send: unavailable');
   });
 
   it('keeps the private-payments option closed until Nym is connected', () => {
@@ -118,7 +119,7 @@ describe('SppStatusPanel', () => {
       }),
     );
     expect(closed).toContain('data-spp-nym-gate="closed"');
-    expect(closed).toContain('require Nym to be connected');
+    expect(closed).toContain('needs Nym to be connected');
     expect(closed).toContain('disabled');
 
     const open = renderToStaticMarkup(
@@ -143,7 +144,8 @@ describe('SppStatusPanel', () => {
     expect(open).toContain('checked');
     expect(open).toContain('data-testid="spp-pool-contract"');
     expect(open).not.toContain('Preparar sesión SPP');
-    expect(open).toContain('Private payments: available');
+    expect(open).toContain('Private send: available');
+    expect(open).toContain('Use private send');
   });
 
   it('labels uninitialized session as constructed not initialized', () => {
@@ -159,6 +161,6 @@ describe('SppStatusPanel', () => {
     expect(markup).toContain('data-spp-session-state="uninitialized"');
     expect(markup).toContain('built, not initialized');
     expect(markup).toContain('data-spp-generation="3"');
-    expect(markup).toContain('Private payments: unavailable');
+    expect(markup).toContain('Private send: unavailable');
   });
 });

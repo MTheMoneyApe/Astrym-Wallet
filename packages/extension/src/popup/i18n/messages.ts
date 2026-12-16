@@ -1712,6 +1712,16 @@ export const messages: Record<string, MessageRow> = {
     es: 'El envío privado está listo',
     'zh-CN': '隐私发送已就绪',
   },
+  'Nym is connected. Private send is getting ready on its own page.': {
+    en: 'Nym is connected. Private send is getting ready on its own page.',
+    es: 'Nym está conectado. El envío privado se prepara en su propia página.',
+    'zh-CN': 'Nym 已连接。隐私发送正在自己的页面上准备。',
+  },
+  'Private send needs Nym to be connected.': {
+    en: 'Private send needs Nym to be connected.',
+    es: 'El envío privado necesita que Nym esté conectado.',
+    'zh-CN': '隐私发送需要先连接 Nym。',
+  },
   'Private send needs attention': {
     en: 'Private send needs attention',
     es: 'El envío privado necesita atención',

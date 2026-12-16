@@ -607,7 +607,7 @@ export function Send({
                 data-testid="send-mode-private"
                 onClick={() => onPaymentModeChange?.('private')}
               >
-                {t('Private (SPP)')}
+                {t('Private send')}
               </button>
             </div>
           ) : null}
