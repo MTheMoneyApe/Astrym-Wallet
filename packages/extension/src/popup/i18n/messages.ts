@@ -1480,6 +1480,323 @@ export const messages: Record<string, MessageRow> = {
     es: 'La ejecución de NYM_LIVE_SMOKE falló',
     'zh-CN': 'NYM_LIVE_SMOKE 执行失败',
   },
+  'Private payments are not available yet.': {
+    en: 'Private payments are not available yet.',
+    es: 'Los pagos privados todavía no están disponibles.',
+    'zh-CN': '隐私支付暂未开放。',
+  },
+  'Coming soon': { en: 'Coming soon', es: 'Próximamente', 'zh-CN': '即将推出' },
+  'Preparing': { en: 'Preparing', es: 'Preparando', 'zh-CN': '准备中' },
+  'Generating proof': { en: 'Generating proof', es: 'Generando la prueba', 'zh-CN': '正在生成证明' },
+  'Ready': { en: 'Ready', es: 'Listo', 'zh-CN': '就绪' },
+  'Generating proof…': { en: 'Generating proof…', es: 'Generando la prueba…', 'zh-CN': '正在生成证明…' },
+  'Review private send': { en: 'Review private send', es: 'Revisar envío privado', 'zh-CN': '查看隐私发送' },
+  'Send privately': { en: 'Send privately', es: 'Enviar en privado', 'zh-CN': '隐私发送' },
+  'Review this private send': {
+    en: 'Review this private send',
+    es: 'Revisa este envío privado',
+    'zh-CN': '请核对这笔隐私发送',
+  },
+  'Network fee cap: {value}': {
+    en: 'Network fee cap: {value}',
+    es: 'Tope de comisión de red: {value}',
+    'zh-CN': '网络手续费上限：{value}',
+  },
+  Details: { en: 'Details', es: 'Detalles', 'zh-CN': '详情' },
+  'Submitted. Reference: {value}': {
+    en: 'Submitted. Reference: {value}',
+    es: 'Enviado. Referencia: {value}',
+    'zh-CN': '已提交。参考号：{value}',
+  },
+  'Retry preparation': { en: 'Retry preparation', es: 'Reintentar la preparación', 'zh-CN': '重试准备' },
+  '{seconds}s': { en: '{seconds}s', es: '{seconds} s', 'zh-CN': '{seconds} 秒' },
+  'Connect Nym to prepare private send.': {
+    en: 'Connect Nym to prepare private send.',
+    es: 'Conecta Nym para preparar el envío privado.',
+    'zh-CN': '连接 Nym 以准备隐私发送。',
+  },
+  'Opening the private send page…': {
+    en: 'Opening the private send page…',
+    es: 'Abriendo la página de envío privado…',
+    'zh-CN': '正在打开隐私发送页面…',
+  },
+  'Getting private send ready…': {
+    en: 'Getting private send ready…',
+    es: 'Preparando el envío privado…',
+    'zh-CN': '正在准备隐私发送…',
+  },
+  'Nym disconnected. Private send is paused until you connect again.': {
+    en: 'Nym disconnected. Private send is paused until you connect again.',
+    es: 'Nym se desconectó. El envío privado queda en pausa hasta que vuelvas a conectar.',
+    'zh-CN': 'Nym 已断开。重新连接前，隐私发送会暂停。',
+  },
+  'Checking private send files…': {
+    en: 'Checking private send files…',
+    es: 'Comprobando los archivos del envío privado…',
+    'zh-CN': '正在检查隐私发送文件…',
+  },
+  'Private send could not start. Try again.': {
+    en: 'Private send could not start. Try again.',
+    es: 'El envío privado no pudo empezar. Inténtalo de nuevo.',
+    'zh-CN': '隐私发送无法开始。请重试。',
+  },
+  'Private send files are missing.': {
+    en: 'Private send files are missing.',
+    es: 'Faltan archivos del envío privado.',
+    'zh-CN': '缺少隐私发送文件。',
+  },
+  'Private send files are ready.': {
+    en: 'Private send files are ready.',
+    es: 'Los archivos del envío privado están listos.',
+    'zh-CN': '隐私发送文件已就绪。',
+  },
+  'Private send setup is incomplete.': {
+    en: 'Private send setup is incomplete.',
+    es: 'La configuración del envío privado está incompleta.',
+    'zh-CN': '隐私发送设置不完整。',
+  },
+  'A pool address is missing from the setup.': {
+    en: 'A pool address is missing from the setup.',
+    es: 'Falta una dirección del fondo en la configuración.',
+    'zh-CN': '设置中缺少资金池地址。',
+  },
+  'Unlock your wallet before private send can continue.': {
+    en: 'Unlock your wallet before private send can continue.',
+    es: 'Desbloquea la wallet para que el envío privado pueda continuar.',
+    'zh-CN': '请先解锁钱包，隐私发送才能继续。',
+  },
+  'Preparing private send…': {
+    en: 'Preparing private send…',
+    es: 'Preparando el envío privado…',
+    'zh-CN': '正在准备隐私发送…',
+  },
+  'Preparing your private balance…': {
+    en: 'Preparing your private balance…',
+    es: 'Preparando tu saldo privado…',
+    'zh-CN': '正在准备你的隐私余额…',
+  },
+  'Private send setup did not finish. Try again.': {
+    en: 'Private send setup did not finish. Try again.',
+    es: 'La preparación del envío privado no terminó. Inténtalo de nuevo.',
+    'zh-CN': '隐私发送准备未完成。请重试。',
+  },
+  'Private send is ready.': {
+    en: 'Private send is ready.',
+    es: 'El envío privado está listo.',
+    'zh-CN': '隐私发送已就绪。',
+  },
+  'The private send page could not be opened. Try again.': {
+    en: 'The private send page could not be opened. Try again.',
+    es: 'No se pudo abrir la página de envío privado. Inténtalo de nuevo.',
+    'zh-CN': '无法打开隐私发送页面。请重试。',
+  },
+  'Connect Nym to use private send.': {
+    en: 'Connect Nym to use private send.',
+    es: 'Conecta Nym para usar el envío privado.',
+    'zh-CN': '连接 Nym 才能使用隐私发送。',
+  },
+  'Finish private send setup before continuing.': {
+    en: 'Finish private send setup before continuing.',
+    es: 'Termina la preparación del envío privado antes de continuar.',
+    'zh-CN': '请先完成隐私发送准备。',
+  },
+  'Your private balance could not be read. Try again.': {
+    en: 'Your private balance could not be read. Try again.',
+    es: 'No se pudo leer tu saldo privado. Inténtalo de nuevo.',
+    'zh-CN': '无法读取隐私余额。请重试。',
+  },
+  'That recipient could not be looked up. Try again.': {
+    en: 'That recipient could not be looked up. Try again.',
+    es: 'No se pudo buscar a ese destinatario. Inténtalo de nuevo.',
+    'zh-CN': '无法查询该收款方。请重试。',
+  },
+  'The private send page is not open. Try again.': {
+    en: 'The private send page is not open. Try again.',
+    es: 'La página de envío privado no está abierta. Inténtalo de nuevo.',
+    'zh-CN': '隐私发送页面未打开。请重试。',
+  },
+  'Storage approval was cancelled. You can try again.': {
+    en: 'Storage approval was cancelled. You can try again.',
+    es: 'Cancelaste la aprobación del almacenamiento. Puedes intentarlo de nuevo.',
+    'zh-CN': '已取消存储批准。你可以重试。',
+  },
+  'Check the private send page before trying again.': {
+    en: 'Check the private send page before trying again.',
+    es: 'Revisa la página de envío privado antes de volver a intentarlo.',
+    'zh-CN': '重试前请先查看隐私发送页面。',
+  },
+  'There is not enough private balance for this send.': {
+    en: 'There is not enough private balance for this send.',
+    es: 'No hay saldo privado suficiente para este envío.',
+    'zh-CN': '隐私余额不足以完成本次发送。',
+  },
+  'Private send could not continue. Try again.': {
+    en: 'Private send could not continue. Try again.',
+    es: 'El envío privado no pudo continuar. Inténtalo de nuevo.',
+    'zh-CN': '隐私发送无法继续。请重试。',
+  },
+  'Private send moves funds without a public Horizon payment. A failure stays private.': {
+    en: 'Private send moves funds without a public Horizon payment. A failure stays private.',
+    es: 'El envío privado mueve fondos sin un pago público de Horizon. Si falla, sigue siendo privado.',
+    'zh-CN': '隐私发送不会变成公开的 Horizon 付款。失败也保持隐私。',
+  },
+  'Approve private storage on the private send page. Time left: {seconds}s.': {
+    en: 'Approve private storage on the private send page. Time left: {seconds}s.',
+    es: 'Aprueba el almacenamiento privado en la página de envío privado. Tiempo restante: {seconds} s.',
+    'zh-CN': '请在隐私发送页面批准私人存储。剩余 {seconds} 秒。',
+  },
+  'Approve private storage on the private send page. You have about 2 minutes.': {
+    en: 'Approve private storage on the private send page. You have about 2 minutes.',
+    es: 'Aprueba el almacenamiento privado en la página de envío privado. Tienes unos 2 minutos.',
+    'zh-CN': '请在隐私发送页面批准私人存储。大约有 2 分钟。',
+  },
+  'Approve key derivation in this window. Time left: {seconds}s.': {
+    en: 'Approve key derivation in this window. Time left: {seconds}s.',
+    es: 'Aprueba la derivación de claves en esta ventana. Tiempo restante: {seconds} s.',
+    'zh-CN': '请在此窗口批准密钥派生。剩余 {seconds} 秒。',
+  },
+  'Approve key derivation in this window. You have about 2 minutes.': {
+    en: 'Approve key derivation in this window. You have about 2 minutes.',
+    es: 'Aprueba la derivación de claves en esta ventana. Tienes unos 2 minutos.',
+    'zh-CN': '请在此窗口批准密钥派生。大约有 2 分钟。',
+  },
+  'That approval expired. Try the setup again.': {
+    en: 'That approval expired. Try the setup again.',
+    es: 'Esa aprobación caducó. Vuelve a preparar el envío.',
+    'zh-CN': '该批准已过期。请重新准备。',
+  },
+  'Show the private send page': {
+    en: 'Show the private send page',
+    es: 'Mostrar la página de envío privado',
+    'zh-CN': '显示隐私发送页面',
+  },
+  'Private send': { en: 'Private send', es: 'Envío privado', 'zh-CN': '隐私发送' },
+  'Private balance': { en: 'Private balance', es: 'Saldo privado', 'zh-CN': '隐私余额' },
+  'Use private send': {
+    en: 'Use private send',
+    es: 'Usar envío privado',
+    'zh-CN': '使用隐私发送',
+  },
+  'Registration coming soon': {
+    en: 'Registration coming soon',
+    es: 'El registro estará disponible pronto',
+    'zh-CN': '注册即将推出',
+  },
+  'Registration lets other people pay this account privately. It is not available yet, so nothing is submitted.': {
+    en: 'Registration lets other people pay this account privately. It is not available yet, so nothing is submitted.',
+    es: 'El registro permite que otras personas paguen a esta cuenta en privado. Todavía no está disponible, así que no se envía nada.',
+    'zh-CN': '注册后，其他人才能向此账户进行隐私付款。该功能尚未开放，因此不会提交任何内容。',
+  },
+  'Connect Nym and finish setup to see your private balance.': {
+    en: 'Connect Nym and finish setup to see your private balance.',
+    es: 'Conecta Nym y termina la preparación para ver tu saldo privado.',
+    'zh-CN': '连接 Nym 并完成准备后即可查看隐私余额。',
+  },
+  'Private balance ready: {value}': {
+    en: 'Private balance ready: {value}',
+    es: 'Saldo privado listo: {value}',
+    'zh-CN': '隐私余额就绪：{value}',
+  },
+  'Private send is installed, but not set up yet': {
+    en: 'Private send is installed, but not set up yet',
+    es: 'El envío privado está instalado, pero todavía no está preparado',
+    'zh-CN': '已安装隐私发送，但尚未完成设置',
+  },
+  'Private send is ready to view': {
+    en: 'Private send is ready to view',
+    es: 'El envío privado está listo para consultar',
+    'zh-CN': '隐私发送可以查看',
+  },
+  'Private send is ready': {
+    en: 'Private send is ready',
+    es: 'El envío privado está listo',
+    'zh-CN': '隐私发送已就绪',
+  },
+  'Private send needs attention': {
+    en: 'Private send needs attention',
+    es: 'El envío privado necesita atención',
+    'zh-CN': '隐私发送需要处理',
+  },
+  'Private send is unavailable': {
+    en: 'Private send is unavailable',
+    es: 'El envío privado no está disponible',
+    'zh-CN': '隐私发送不可用',
+  },
+  'Private send: {value}': {
+    en: 'Private send: {value}',
+    es: 'Envío privado: {value}',
+    'zh-CN': '隐私发送：{value}',
+  },
+  'Setup: {value}': {
+    en: 'Setup: {value}',
+    es: 'Preparación: {value}',
+    'zh-CN': '准备：{value}',
+  },
+  'Create private storage': {
+    en: 'Create private storage',
+    es: 'Crear almacenamiento privado',
+    'zh-CN': '创建私人存储',
+  },
+  'Unlock private storage': {
+    en: 'Unlock private storage',
+    es: 'Desbloquear almacenamiento privado',
+    'zh-CN': '解锁私人存储',
+  },
+  'Stellar account: {account}': {
+    en: 'Stellar account: {account}',
+    es: 'Cuenta Stellar: {account}',
+    'zh-CN': 'Stellar 账户：{account}',
+  },
+  'Origin: {origin}': {
+    en: 'Origin: {origin}',
+    es: 'Origen: {origin}',
+    'zh-CN': '来源：{origin}',
+  },
+  'Database: {database}': {
+    en: 'Database: {database}',
+    es: 'Base de datos: {database}',
+    'zh-CN': '数据库：{database}',
+  },
+  'A new encrypted key will be created for this database.': {
+    en: 'A new encrypted key will be created for this database.',
+    es: 'Se creará una clave cifrada nueva para esta base de datos.',
+    'zh-CN': '将为此数据库创建一把新的加密密钥。',
+  },
+  'The existing encrypted key for this account will be recovered.': {
+    en: 'The existing encrypted key for this account will be recovered.',
+    es: 'Se recuperará la clave cifrada que ya existe para esta cuenta.',
+    'zh-CN': '将恢复此账户已有的加密密钥。',
+  },
+  'This signature only wraps or recovers the local key. It does not create payment keys, approve a payment, or send a transaction.': {
+    en: 'This signature only wraps or recovers the local key. It does not create payment keys, approve a payment, or send a transaction.',
+    es: 'Esta firma solo envuelve o recupera la clave local. No crea claves de pago, no aprueba un pago y no envía una transacción.',
+    'zh-CN': '此签名只用于封装或恢复本地密钥。它不会创建付款密钥、批准付款或发送交易。',
+  },
+  'Approve storage unlock': {
+    en: 'Approve storage unlock',
+    es: 'Aprobar el desbloqueo',
+    'zh-CN': '批准解锁存储',
+  },
+  'This page prepares a private send. If Astrym asks, approve storage here. Nothing is sent yet.': {
+    en: 'This page prepares a private send. If Astrym asks, approve storage here. Nothing is sent yet.',
+    es: 'Esta página prepara un envío privado. Si Astrym lo pide, aprueba el almacenamiento aquí. Todavía no se envía nada.',
+    'zh-CN': '此页面用于准备隐私发送。如果 Astrym 询问，请在这里批准存储。目前不会发送任何内容。',
+  },
+  'Waiting to prepare private send.': {
+    en: 'Waiting to prepare private send.',
+    es: 'Esperando para preparar el envío privado.',
+    'zh-CN': '正在等待准备隐私发送。',
+  },
+  'Back to the wallet': {
+    en: 'Back to the wallet',
+    es: 'Volver a la wallet',
+    'zh-CN': '返回钱包',
+  },
+  'Some private send files are missing.': {
+    en: 'Some private send files are missing.',
+    es: 'Faltan algunos archivos del envío privado.',
+    'zh-CN': '缺少部分隐私发送文件。',
+  },
 };
 
 export function translate(
