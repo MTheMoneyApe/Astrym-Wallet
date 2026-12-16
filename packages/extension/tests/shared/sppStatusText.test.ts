@@ -24,9 +24,15 @@ describe('explainSppStatus', () => {
     expect(sppStatusLooksCancelled('SPP storage unlock cancelled by the user.', 'unlock-cancelled')).toBe(true);
   });
 
-  it('keeps an already friendly English message', () => {
+  it('keeps catalog copy and hides unmatched host text', () => {
     expect(explainSppStatus('Enter an amount and, if needed, a recipient.').key).toBe(
       'Enter an amount and, if needed, a recipient.',
+    );
+    const raw = explainSppStatus('sdk panic: note commitment mismatch');
+    expect(raw.key).toBe('Private send could not continue. Try again.');
+    expect(raw.key).not.toContain('sdk panic');
+    expect(explainSppStatus('SPPMSG:NOT_A_REAL_CODE').key).toBe(
+      'Private send could not continue. Try again.',
     );
   });
 });

@@ -1809,6 +1809,10 @@ export const messages: Record<string, MessageRow> = {
   },
 };
 
+export function hasUiMessage(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(messages, key);
+}
+
 export function translate(
   locale: WalletLocale,
   key: string,

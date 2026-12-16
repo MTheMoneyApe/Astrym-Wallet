@@ -86,7 +86,8 @@ describe('SppStatusPanel', () => {
       }),
     );
     expect(errored).toContain('Private send needs attention');
-    expect(errored).toContain('session failed');
+    expect(errored).toContain('Private send could not continue. Try again.');
+    expect(errored).not.toContain('session failed');
   });
 
   it('does not advertise private payments even when read-only is active', () => {

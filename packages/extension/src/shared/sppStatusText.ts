@@ -1,8 +1,10 @@
 /**
  * Stable SPP status codes for the host and background.
  * The popup translates `SPPMSG:` codes and known legacy strings.
- * English UI never renders raw Spanish copy.
+ * English UI never renders raw Spanish copy or unmatched host text.
  */
+
+import { hasUiMessage } from '../popup/i18n/messages.js';
 
 export function sppStatus(code: string, detail?: string): string {
   if (!detail) return `SPPMSG:${code}`;
@@ -140,7 +142,7 @@ export function explainSppStatus(
   const alias = code ? CODE_ALIASES[code] : undefined;
   if (alias) return fromCodeName(alias);
 
-  if (trimmed && !/[áéíóúñ¿¡]/.test(trimmed)) return { key: trimmed };
+  if (trimmed && hasUiMessage(trimmed)) return { key: trimmed };
   return fromCodeName('COULD_NOT_CONTINUE');
 }
 
