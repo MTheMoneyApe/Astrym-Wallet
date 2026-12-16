@@ -106,6 +106,16 @@ function coerceNymUiSnapshot(snap: {
   return out;
 }
 
+function kdfDomainFromStoredConfig(json: string): string {
+  try {
+    const trimmed = json.trim();
+    if (!trimmed) return getNethermindPublicTestnetContractConfig().kdf_domain;
+    return parseSppContractConfig(JSON.parse(trimmed) as unknown).kdf_domain;
+  } catch {
+    return getNethermindPublicTestnetContractConfig().kdf_domain;
+  }
+}
+
 function isLockTimeoutMinutes(value: number): value is LockTimeoutMinutes {
   return LOCK_TIMEOUT_OPTIONS_MINUTES.some((option) => option === value);
 }
@@ -2217,6 +2227,10 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
           }}
           privatePaymentsEnabled={sppSelected && nymReadyForSpp}
           privatePreparePhase={sppPrepareStatus?.phase ?? 'idle'}
+          privatePrepareMessage={sppPrepareStatus?.message ?? null}
+          privatePrepareUpdatedAt={sppPrepareStatus?.updatedAt ?? null}
+          privatePrepareGeneration={sppPrepareStatus?.generation ?? 0}
+          privateKdfDomain={kdfDomainFromStoredConfig(sppContractConfigJson)}
           privatePoolContract={sppPoolContract}
           paymentMode={sendKind}
           onPaymentModeChange={(nextMode) => {

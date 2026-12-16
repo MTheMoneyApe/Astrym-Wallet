@@ -23,6 +23,8 @@ import {
 import { t } from './i18n/locale.js';
 import { useI18n } from './i18n/useI18n.js';
 import { SppAccountPanel } from './SppAccountPanel.js';
+import { SppConsentPrompt } from './SppConsentPrompt.js';
+import { focusSppHost, retrySppPrepare } from './sppHostActions.js';
 
 function sppAvailabilityTitle(availability: SppIntegrationAvailability): string {
   switch (availability) {
@@ -199,6 +201,14 @@ export function SppStatusPanel({
       data-spp-ownership={ownership.ownership}
     >
       <h3 style={{ marginTop: 0, fontSize: '0.95rem' }}>{t('Stellar Private Payments')}</h3>
+      {nymReady ? (
+        <SppConsentPrompt
+          phase={prepareStatus?.phase ?? 'idle'}
+          updatedAt={prepareStatus?.updatedAt ?? null}
+          onFocusHost={focusSppHost}
+          onRetry={retrySppPrepare}
+        />
+      ) : null}
       <p
         style={{ margin: '0 0 8px', fontSize: '0.85rem' }}
         data-spp-availability={probing ? 'probing' : writeReady ? 'ready' : snapshot.availability}
