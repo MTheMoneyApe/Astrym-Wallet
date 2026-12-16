@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  initializeSppHostWritePool,
   SppPoolExecuteError,
   mapSdkPoolExecuteResult,
 } from '../../src/spp-host/sppHostWritePoolFactory.js';
@@ -31,4 +32,15 @@ describe('mapSdkPoolExecuteResult', () => {
       hashes: ['first', 'second'],
     })).toEqual({ txHash: null, txHashes: ['first', 'second'] });
   });
+});
+
+it('stops before binding a write pool when the initial sync fails', async () => {
+  const input = {
+    signer: {},
+    client: {
+      account: async () => ({ derivePrivacyKeys: async () => undefined }),
+      sync: async () => { throw new Error('private upstream details'); },
+    },
+  } as unknown as Parameters<typeof initializeSppHostWritePool>[0];
+  await expect(initializeSppHostWritePool(input)).rejects.toThrow('SPP registry sync failed. Check Nym and retry preparation.');
 });

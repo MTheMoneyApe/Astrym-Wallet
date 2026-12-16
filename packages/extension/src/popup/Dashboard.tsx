@@ -2275,7 +2275,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
               [sent, ...prev.filter((item) => item.txHash !== tx.txHash)].slice(0, 5),
             );
           }}
-          privatePaymentsEnabled={sppSelected && nymReadyForSpp}
+          privatePaymentsEnabled={nymReadyForSpp}
           privatePreparePhase={sppPrepareStatus?.phase ?? 'idle'}
           privatePrepareMessage={sppPrepareStatus?.message ?? null}
           privatePrepareUpdatedAt={sppPrepareStatus?.updatedAt ?? null}
@@ -2284,8 +2284,10 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
           privatePoolContract={sppPoolContract}
           paymentMode={sendKind}
           onPaymentModeChange={(nextMode) => {
+            if (!nymReadyForSpp) return;
+            if (nextMode === 'private') setSppSelected(true);
             setSendKind(nextMode);
-            rememberSppSelection({ sppSelected: true, sendKind: nextMode });
+            rememberSppSelection({ sppSelected: sppSelected || nextMode === 'private', sendKind: nextMode });
             if (nextMode === 'private' && nymReadyForSpp && !isSppWriteReady(sppPrepareStatus)) {
               void ensureSppAutoPrepareIfNeeded({
                 nymConnected: true,

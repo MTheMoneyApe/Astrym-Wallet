@@ -620,15 +620,13 @@ export function Send({
                 onRetry={retrySppPrepare}
               />
               <SppPrivateSend
+                key={JSON.stringify([accountAddress, privatePrepareGeneration, privatePoolContract])}
+                senderAddress={accountAddress}
                 poolContract={privatePoolContract}
                 preparePhase={privatePreparePhase}
                 prepareMessage={privatePrepareMessage}
                 prepareUpdatedAt={privatePrepareUpdatedAt}
                 nymConnected={privatePaymentsEnabled}
-                destination={destination}
-                amount={amountSol}
-                onDestinationChange={(value) => { setDestination(value); setError(null); }}
-                onAmountChange={(value) => { setAmountSol(value); setError(null); }}
                 onRetryPrepare={retrySppPrepare}
               />
               <SppAccountPanel
@@ -636,7 +634,6 @@ export function Send({
                 prepareGeneration={privatePrepareGeneration}
                 nymConnected={privatePaymentsEnabled}
                 {...(privateKdfDomain ? { kdfDomain: privateKdfDomain } : {})}
-                defaultLookupAddress={destination}
               />
             </>
           ) : null}

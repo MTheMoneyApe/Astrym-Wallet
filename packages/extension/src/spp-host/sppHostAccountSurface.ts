@@ -20,6 +20,8 @@ type SdkAccount = {
   privacyKeys(): Promise<{ noteKey?: string; encryptionKey?: string } | unknown>;
   userNotes(limit: number): Promise<Array<{ id: string; amount: string; spent: boolean }>>;
   pool(opts: { poolContract: string }): Promise<{
+    fee(): Promise<bigint>;
+    maxSpend(): Promise<bigint>;
     balance(): Promise<bigint>;
     notes(): Promise<unknown[]>;
   }>;
@@ -30,6 +32,8 @@ export type SppHostAccountSnapshot = {
   poolContract: string;
   registered: boolean | null;
   privateBalanceStroops: string | null;
+  poolFeeStroops: string | null;
+  maxSpendStroops: string | null;
   noteCount: number | null;
 };
 
@@ -126,6 +130,8 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
   return withSppHostNymFetchProxy(rpcUrl, async () => {
     let registered: boolean | null = null;
     let privateBalanceStroops: string | null = null;
+    let poolFeeStroops: string | null = null;
+    let maxSpendStroops: string | null = null;
     let noteCount: number | null = null;
     try {
       registered = await account.isRegistered();
@@ -136,6 +142,13 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
       const pool = await account.pool({ poolContract });
       const bal = await pool.balance();
       privateBalanceStroops = bal.toString();
+      // Fee per step and spendable amount are estimates, never signing evidence.
+      try {
+        poolFeeStroops = (await pool.fee()).toString();
+        maxSpendStroops = (await pool.maxSpend()).toString();
+      } catch {
+        // Keep the balance available when pricing is unavailable.
+      }
       const notes = await pool.notes();
       noteCount = Array.isArray(notes) ? notes.length : null;
     } catch {
@@ -147,6 +160,8 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
       poolContract,
       registered,
       privateBalanceStroops,
+      poolFeeStroops,
+      maxSpendStroops,
       noteCount,
     };
   });
