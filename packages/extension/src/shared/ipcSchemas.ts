@@ -747,6 +747,12 @@ export const MessageSchemas = {
       approvalToken: z.string().uuid(),
     }),
   },
+  SPP_RETRY_PREPARE: {
+    request: z.object({}),
+    response: z.object({
+      started: z.literal(true),
+    }),
+  },
   SPP_PRIVATE_PAYMENT: {
     request: z.object({
       enabled: z.literal(true),
