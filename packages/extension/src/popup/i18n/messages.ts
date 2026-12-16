@@ -7,6 +7,20 @@ export type MessageRow = Record<WalletLocale, string>;
  * still returns (Spanish status copy). Every row has en, es, and zh-CN.
  */
 export const messages: Record<string, MessageRow> = {
+  'Check again for current values.': { en: 'Check again for current values.', es: 'Vuelve a consultar para actualizar los valores.', 'zh-CN': '请重新查询最新数据。' },
+  'Reconnect your private account.': { en: 'Reconnect your private account.', es: 'Vuelve a conectar tu cuenta privada.', 'zh-CN': '请重新连接隐私账户。' },
+  'Enter another Stellar address starting with G.': { en: 'Enter another Stellar address starting with G.', es: 'Introduce otra dirección de Stellar que empiece por G.', 'zh-CN': '请输入另一个以 G 开头的 Stellar 地址。' },
+  'Your public keys are not registered on Testnet. Registration is currently unavailable.': { en: 'Your public keys are not registered on Testnet. Registration is currently unavailable.', es: 'Tu cuenta no tiene claves públicas registradas en Testnet. El registro aún no está disponible.', 'zh-CN': '你的账户尚未在测试网注册公钥。注册功能暂未开放。' },
+  'Could not verify the account or pool fee. Try again.': { en: 'Could not verify the account or pool fee. Try again.', es: 'No se pudo verificar la cuenta o la comisión del pool. Vuelve a intentarlo.', 'zh-CN': '无法验证账户或资金池费用。请重试。' },
+  'Amount exceeds the private spend limit.': { en: 'Amount exceeds the private spend limit.', es: 'El importe supera el máximo disponible para pagos privados.', 'zh-CN': '金额超过隐私账户可用额度。' },
+  'Registry check incomplete. Retry with Nym connected.': { en: 'Registry check incomplete. Retry with Nym connected.', es: 'No se pudo comprobar el registro. Vuelve a intentarlo con Nym conectado.', 'zh-CN': '注册表核验未完成。请连接 Nym 后重试。' },
+  'Recipient needs both public keys registered for private payments.': { en: 'Recipient needs both public keys registered for private payments.', es: 'El destinatario necesita registrar ambas claves públicas para recibir pagos privados.', 'zh-CN': '收款人需注册两个公钥才能接收隐私付款。' },
+  'Recipient keys found. Nothing was signed or sent.': { en: 'Recipient keys found. Nothing was signed or sent.', es: 'Se encontraron las claves del destinatario. No se firmó ni envió nada.', 'zh-CN': '已找到收款人公钥。未签名或发送任何交易。' },
+  'Checking via Nym…': { en: 'Checking via Nym…', es: 'Comprobando por Nym…', 'zh-CN': '正在通过 Nym 核验…' },
+  'Check private transfer on Testnet': { en: 'Check private transfer on Testnet', es: 'Comprobar transferencia privada en Testnet', 'zh-CN': '在测试网核验隐私转账' },
+  'Private balance · {value} XLM': { en: 'Private balance · {value} XLM', es: 'Saldo privado · {value} XLM', 'zh-CN': '隐私余额 · {value} XLM' },
+  'Pool fee per step · {value} XLM': { en: 'Pool fee per step · {value} XLM', es: 'Comisión del pool por paso · {value} XLM', 'zh-CN': '每步资金池费用 · {value} XLM' },
+  'Maximum spend · {value} XLM': { en: 'Maximum spend · {value} XLM', es: 'Máximo disponible · {value} XLM', 'zh-CN': '最高可用金额 · {value} XLM' },
   Language: { en: 'Language', es: 'Idioma', 'zh-CN': '语言' },
   'Loading Astrym...': { en: 'Loading Astrym...', es: 'Cargando Astrym...', 'zh-CN': '正在加载 Astrym...' },
   'Could not record wallet activity.': {

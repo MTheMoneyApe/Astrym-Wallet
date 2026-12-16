@@ -36,6 +36,8 @@ describe('executeSppHostAccountQuery', () => {
       poolContract: 'C'.padEnd(56, 'A'),
       registered: false,
       privateBalanceStroops: '0',
+      poolFeeStroops: '10000',
+      maxSpendStroops: '0',
       noteCount: 0,
     });
     const result = await executeSppHostAccountQuery({
@@ -51,6 +53,8 @@ describe('executeSppHostAccountQuery', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.action).toBe('snapshot');
+      expect(result.snapshot?.poolFeeStroops).toBe('10000');
+      expect(result.snapshot?.maxSpendStroops).toBe('0');
       expect(result.snapshot?.noteCount).toBe(0);
       expect(result.rpcRoutedViaNym).toBe(true);
     }

@@ -21,6 +21,7 @@ import {
 import { sendIpcMessage } from './ipc.js';
 import { t } from './i18n/locale.js';
 import { useI18n } from './i18n/useI18n.js';
+import { SppTransferCheck } from './SppTransferCheck.js';
 import { routePrivatePayment } from './privatePaymentRouter.js';
 
 const OPERATIONS: readonly SppPrivateOperation[] = ['deposit', 'transfer', 'withdraw'];
@@ -50,6 +51,7 @@ function errorCodeOf(cause: unknown): string | null {
 }
 
 export type SppPrivateSendProps = {
+  senderAddress?: string;
   poolContract: string;
   preparePhase: string;
   prepareMessage?: string | null;
@@ -67,6 +69,7 @@ export type SppPrivateSendProps = {
 };
 
 export function SppPrivateSend({
+  senderAddress,
   poolContract,
   preparePhase,
   prepareMessage = null,
@@ -96,6 +99,7 @@ export function SppPrivateSend({
   const [proveStartedAt, setProveStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
+  const checking = !paymentsAvailable && nymConnected && preparePhase === 'ready' && !!senderAddress;
   const amountValue = onAmountChange ? amount : localAmount;
   const recipientValue = onDestinationChange ? destination : localRecipient;
   const steps = sppSendSteps({ preparePhase, proving: busy });
@@ -333,7 +337,7 @@ export function SppPrivateSend({
         <input
           className="input-field"
           value={amountValue}
-          disabled={!paymentsAvailable || busy}
+          disabled={(!paymentsAvailable && !checking) || busy}
           onChange={(event) => {
             const next = event.target.value;
             if (onAmountChange) onAmountChange(next);
@@ -348,7 +352,7 @@ export function SppPrivateSend({
           <input
             className="input-field address-wrap"
             value={recipientValue}
-            disabled={!paymentsAvailable || busy}
+            disabled={(!paymentsAvailable && !checking) || busy}
             onChange={(event) => {
               const next = event.target.value;
               if (onDestinationChange) onDestinationChange(next);
@@ -357,6 +361,15 @@ export function SppPrivateSend({
             }}
           />
         </label>
+      ) : null}
+      {checking && senderAddress ? (
+        <SppTransferCheck
+          key={JSON.stringify([senderAddress, poolContract, amountValue, recipientValue])}
+          sender={senderAddress}
+          pool={poolContract}
+          amount={amountValue}
+          recipient={recipientValue.trim()}
+        />
       ) : null}
       {error ? (
         <p className="error-text" role="alert" data-testid="spp-private-error">
@@ -379,7 +392,7 @@ export function SppPrivateSend({
           {t('Retry preparation')}
         </button>
       ) : null}
-      <button
+      {!checking && <button
         type="button"
         className="btn-primary"
         data-testid="spp-private-submit"
@@ -401,7 +414,7 @@ export function SppPrivateSend({
             : !authorized
               ? t('Review private send')
               : t('Send privately')}
-      </button>
+      </button>}
     </section>
   );
 }

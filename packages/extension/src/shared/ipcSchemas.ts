@@ -787,6 +787,8 @@ export const MessageSchemas = {
       poolContract: z.string().min(56).max(56),
       registered: z.boolean().nullable(),
       privateBalanceStroops: z.string().nullable(),
+      poolFeeStroops: z.string().regex(/^\d+$/).nullable().optional(),
+      maxSpendStroops: z.string().regex(/^\d+$/).nullable().optional(),
       noteCount: z.number().int().nullable(),
       rpcRoutedViaNym: z.literal(true),
     }),
@@ -834,6 +836,8 @@ export const MessageSchemas = {
           poolContract: z.string().min(56).max(56),
           registered: z.boolean().nullable(),
           privateBalanceStroops: z.string().nullable(),
+          poolFeeStroops: z.string().regex(/^\d+$/).nullable().optional(),
+          maxSpendStroops: z.string().regex(/^\d+$/).nullable().optional(),
           noteCount: z.number().int().nullable(),
         })
         .nullable(),
