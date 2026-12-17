@@ -49,7 +49,7 @@ export function isSppServiceWorkerSender(
 
 function publishLifecycleToBackground(event: SppHostLifecycleEvent): void {
   try {
-    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    if (typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function') {
       void sendSppInternal('host', event).catch(() => undefined);
     }
   } catch {
