@@ -26,6 +26,11 @@ export const messages: Record<string, MessageRow> = {
     es: 'Las claves registradas difieren de las de esta wallet. Comprueba la cuenta y la frase de recuperación antes de recibir fondos.',
     'zh-CN': '已注册的密钥与此钱包不一致。收款前请核对账户和助记词。',
   },
+  'Open https://astrym-wallet.vercel.app/webapp.html in a secure top-level tab.': { en: 'Open https://astrym-wallet.vercel.app/webapp.html in a secure top-level tab.', es: 'Abre https://astrym-wallet.vercel.app/webapp.html en una pestaña independiente y segura.', 'zh-CN': '请在安全的独立标签页中打开 https://astrym-wallet.vercel.app/webapp.html。' },
+  'Reopen the wallet and reconnect Nym. The private session is unavailable.': { en: 'Reopen the wallet and reconnect Nym. The private session is unavailable.', es: 'Vuelve a abrir la wallet y conecta Nym. La sesión privada no está disponible.', 'zh-CN': '隐私会话不可用。请重新打开钱包并连接 Nym。' },
+  'This browser lacks Web Locks. Keep your wallet data and use a supported browser.': { en: 'This browser lacks Web Locks. Keep your wallet data and use a supported browser.', es: 'Este navegador no admite Web Locks. Conserva los datos de tu wallet y usa un navegador compatible.', 'zh-CN': '此浏览器不支持 Web Locks。请保留钱包数据并使用兼容的浏览器。' },
+  'Switch to the account that created this encrypted storage.': { en: 'Switch to the account that created this encrypted storage.', es: 'Cambia a la cuenta que creó este almacenamiento cifrado.', 'zh-CN': '请切换至创建此加密存储的账户。' },
+  'Registry sync failed. Check Nym and try again.': { en: 'Registry sync failed. Check Nym and try again.', es: 'Falló la sincronización del registro. Comprueba Nym y vuelve a intentarlo.', 'zh-CN': '注册表同步失败。请检查 Nym 后重试。' },
   Language: { en: 'Language', es: 'Idioma', 'zh-CN': '语言' },
   'Loading Astrym...': { en: 'Loading Astrym...', es: 'Cargando Astrym...', 'zh-CN': '正在加载 Astrym...' },
   'Could not record wallet activity.': {

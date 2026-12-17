@@ -104,3 +104,15 @@ describe('SPP storage unlock gate', () => {
     })).toThrow(/32 bytes/);
   });
 });
+
+it('isolates production HTTPS storage challenges from packaged origins and previews', () => {
+  const origin = 'https://astrym-wallet.vercel.app';
+  expect(sppStorageUnlockOriginFromUrl(origin + '/webapp.html')).toBe(origin);
+  const challenge = createSppStorageUnlockMessage({ origin, account: ACCOUNT, salt: SALT });
+  expect(challenge).not.toBe(createSppStorageUnlockMessage({ origin: ORIGIN, account: ACCOUNT, salt: SALT }));
+  for (const bad of [origin + '.example', origin + ':8443', origin + '/popup.html',
+    'https://preview.vercel.app/webapp.html', 'http://astrym-wallet.vercel.app/webapp.html',
+    'https://user@astrym-wallet.vercel.app/webapp.html']) {
+    expect(() => sppStorageUnlockOriginFromUrl(bad)).toThrow(/origin/);
+  }
+});

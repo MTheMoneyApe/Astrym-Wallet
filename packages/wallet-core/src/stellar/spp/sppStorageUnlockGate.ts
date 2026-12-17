@@ -35,12 +35,18 @@ function decodeBase64(value: string): Uint8Array {
   return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
 }
 
-function parseExtensionOrigin(value: string): string {
+export const SPP_WEB_ORIGIN = 'https://astrym-wallet.vercel.app';
+
+function parseStorageOrigin(value: string): string {
   let parsed: URL;
   try {
     parsed = new URL(value);
   } catch {
     throw new Error('Storage unlock origin is invalid');
+  }
+  if (parsed.protocol === 'https:' && parsed.origin === SPP_WEB_ORIGIN &&
+      !parsed.username && !parsed.password && (value === SPP_WEB_ORIGIN || parsed.pathname === '/webapp.html')) {
+    return SPP_WEB_ORIGIN;
   }
   // URL.origin serializes non-HTTP schemes such as chrome-extension: as
   // "null" in standard URL implementations. Bind using the validated scheme
@@ -58,16 +64,16 @@ function parseExtensionOrigin(value: string): string {
 }
 
 function assertOrigin(origin: string): string {
-  const canonical = parseExtensionOrigin(origin);
+  const canonical = parseStorageOrigin(origin);
   if (canonical !== origin) {
     throw new Error('Storage unlock origin must be canonical');
   }
   return canonical;
 }
 
-/** Canonical extension origin from a full extension document URL. */
+/** Canonical origin of the packaged extension or the production wallet document. */
 export function sppStorageUnlockOriginFromUrl(url: string): string {
-  return parseExtensionOrigin(url);
+  return parseStorageOrigin(url);
 }
 
 /**

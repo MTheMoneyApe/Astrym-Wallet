@@ -18,6 +18,11 @@ export type SppStatusExplanation = {
 };
 
 const CODE_KEYS: Record<string, string> = {
+  WEB_ORIGIN: 'Open https://astrym-wallet.vercel.app/webapp.html in a secure top-level tab.',
+  BRIDGE_UNAVAILABLE: 'Reopen the wallet and reconnect Nym. The private session is unavailable.',
+  LOCKS_REQUIRED: 'This browser lacks Web Locks. Keep your wallet data and use a supported browser.',
+  STORAGE_OWNER: 'Switch to the account that created this encrypted storage.',
+  REGISTRY_SYNC_FAILED: 'Registry sync failed. Check Nym and try again.',
   WAITING: 'Connect Nym to prepare private send.',
   OPENING_HOST: 'Opening the private send page…',
   RECOVERING: 'Getting private send ready…',

@@ -1,3 +1,4 @@
+import { sendSppInternal } from '../../shared/sppEmbeddedTransport.js';
 /**
  * SW → spp-host account query proxy (no WASM objects in the service worker).
  */
@@ -20,7 +21,7 @@ async function defaultSend(message: SppHostAccountQueryRequest): Promise<unknown
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
     throw new Error('chrome.runtime.sendMessage unavailable');
   }
-  return chrome.runtime.sendMessage(message);
+  return sendSppInternal('worker', message);
 }
 
 export async function querySppHostAccount(
