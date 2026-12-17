@@ -19,3 +19,5 @@ The remote signer checks response id, kind and address.
 
 These are offline checks. Registration, payment approval and RPC submission remain
 separate. No Testnet transaction hash is claimed by this milestone.
+
+Implementation commit `e20f6b6dfc4ce13f64082ebf99a9c9df3425234b`. The positive-path vault test checks Ed25519 independently for each signing format. It uses an offline proof-shaped XDR fixture, separate approvals for different authorization identities, and does not attest to on-chain registration.
