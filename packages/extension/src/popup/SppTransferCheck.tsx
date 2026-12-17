@@ -52,6 +52,7 @@ export function SppTransferCheck({ sender, pool, amount, recipient }: Props) {
       if (!synced || !rpcRoutedViaNym || !snapshot || snapshot.userAddress !== sender || snapshot.poolContract !== pool) {
         return setMessage('Reconnect your private account.');
       }
+      if (snapshot.registrationMismatch) return setMessage('The registered keys differ from this wallet. Check the account and recovery phrase before receiving funds.');
       if (snapshot.registered === false) return setMessage('Your public keys are not registered on Testnet. Registration is currently unavailable.');
       const { privateBalanceStroops: balance, poolFeeStroops: fee, maxSpendStroops: max } = snapshot;
       if (snapshot.registered !== true || !balance || !/^\d+$/.test(balance) || !fee || !max || BigInt(max) > BigInt(balance)) {

@@ -218,6 +218,7 @@ export const SppHostAccountQuerySuccessSchema = z.object({
       userAddress: z.string().min(56).max(56),
       poolContract: z.string().min(56).max(56),
       registered: z.boolean().nullable(),
+      registrationMismatch: z.boolean().optional(),
       privateBalanceStroops: z.string().nullable(),
       poolFeeStroops: z.string().regex(/^\d+$/).nullable().optional(),
       maxSpendStroops: z.string().regex(/^\d+$/).nullable().optional(),

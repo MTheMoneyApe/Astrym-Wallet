@@ -24,6 +24,7 @@ type Snapshot = {
   userAddress: string;
   poolContract: string;
   registered: boolean | null;
+  registrationMismatch?: boolean | undefined;
   privateBalanceStroops: string | null;
   noteCount: number | null;
 };
@@ -103,10 +104,13 @@ export function SppAccountPanel({
   useEffect(() => {
     setConfirmDerivation(false);
     setDerivationNote(null);
+    setSnapshot(null);
+    setLookup(null);
   }, [preparePhase, prepareGeneration, kdfDomain, nymConnected]);
 
   const refresh = () => {
     setError(null);
+    setSnapshot(null);
     setBusy('snapshot');
     void sendIpcMessage('SPP_ACCOUNT_SNAPSHOT', {})
       .then((result) => {
@@ -120,6 +124,7 @@ export function SppAccountPanel({
 
   const sync = () => {
     setError(null);
+    setSnapshot(null);
     setBusy('sync');
     void sendIpcMessage('SPP_ACCOUNT_SYNC', {})
       .then((result) => {
@@ -283,6 +288,7 @@ export function SppAccountPanel({
         >
           <span className="address-wrap">{t('Account: {value}', { value: snapshot.userAddress })}</span>
           <span className="address-wrap">{t('Pool: {value}', { value: snapshot.poolContract })}</span>
+          {snapshot.registrationMismatch && <span role="alert">{t('The registered keys differ from this wallet. Check the account and recovery phrase before receiving funds.')}</span>}
           <span data-testid="spp-account-registered">
             {t('Registered: {value}', {
               value: snapshot.registered === null ? t('unknown') : snapshot.registered ? t('Yes') : t('No'),
