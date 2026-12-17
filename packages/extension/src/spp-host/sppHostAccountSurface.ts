@@ -15,9 +15,8 @@ import { withSppHostNymFetchProxy } from './sppHostNymFetchProxy.js';
 
 type SdkAccount = {
   derivePrivacyKeys(): Promise<unknown>;
-  isRegistered(): Promise<boolean>;
   registerPublicKeys(): Promise<string>;
-  privacyKeys(): Promise<{ noteKey?: string; encryptionKey?: string } | unknown>;
+  privacyKeys(): Promise<{ notePublicKey: string; encryptionPublicKey: string }>;
   userNotes(limit: number): Promise<Array<{ id: string; amount: string; spent: boolean }>>;
   pool(opts: { poolContract: string }): Promise<{
     fee(): Promise<bigint>;
@@ -31,6 +30,7 @@ export type SppHostAccountSnapshot = {
   userAddress: string;
   poolContract: string;
   registered: boolean | null;
+  registrationMismatch?: boolean;
   privateBalanceStroops: string | null;
   poolFeeStroops: string | null;
   maxSpendStroops: string | null;
@@ -125,16 +125,49 @@ export async function syncSppHostAccountIndexer(): Promise<void> {
   });
 }
 
+function keyHex(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^(?:0x)?[0-9a-f]{64}$/i.test(value)) return null;
+  const key = value.replace(/^0x/i, '').toLowerCase();
+  return /^0+$/.test(key) ? null : key;
+}
+
+type RegistryEntry = { address: string; noteKey: string; encryptionKey: string };
+
+export function checkSppRegistration(
+  address: string,
+  lookup: { registryFullySynced: boolean; entry?: RegistryEntry | null | undefined },
+  keys: { notePublicKey: string; encryptionPublicKey: string },
+): 'verified' | 'missing' | 'mismatch' | 'unknown' {
+  if (lookup.registryFullySynced !== true) return 'unknown';
+  const entry = lookup.entry;
+  if (!entry) return 'missing';
+  if (entry.address !== address) return 'unknown';
+  const note = keyHex(keys.notePublicKey);
+  const enc = keyHex(keys.encryptionPublicKey);
+  const remoteNote = keyHex(entry.noteKey);
+  const remoteEnc = keyHex(entry.encryptionKey);
+  if (!note || !enc || !remoteNote || !remoteEnc) return 'unknown';
+  return note === remoteNote && enc === remoteEnc ? 'verified' : 'mismatch';
+}
+
 export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapshot> {
-  const { account, userAddress, poolContract, rpcUrl } = await requireBound();
+  const { client, account, userAddress, poolContract, rpcUrl, networkPassphrase } = await requireBound();
+  if (networkPassphrase !== Networks.TESTNET) throw new Error('SPP requires Testnet');
   return withSppHostNymFetchProxy(rpcUrl, async () => {
     let registered: boolean | null = null;
+    let registrationMismatch = false;
     let privateBalanceStroops: string | null = null;
     let poolFeeStroops: string | null = null;
     let maxSpendStroops: string | null = null;
     let noteCount: number | null = null;
     try {
-      registered = await account.isRegistered();
+      // isRegistered() checks presence only. Match both local keys against the
+      // fully indexed entry before displaying a positive registration status.
+      const keys = await account.privacyKeys();
+      const lookup = await client.recipientLookup(userAddress);
+      const state = checkSppRegistration(userAddress, lookup, keys);
+      registered = state === 'verified' ? true : state === 'missing' ? false : null;
+      registrationMismatch = state === 'mismatch';
     } catch {
       registered = null;
     }
@@ -155,10 +188,15 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
       privateBalanceStroops = null;
       noteCount = null;
     }
+    if (client !== boundClient || account !== boundAccount || userAddress !== boundUserAddress ||
+        poolContract !== boundPoolContract || rpcUrl !== boundRpcUrl) {
+      throw new Error('SPP account changed during registry check');
+    }
     return {
       userAddress,
       poolContract,
       registered,
+      registrationMismatch,
       privateBalanceStroops,
       poolFeeStroops,
       maxSpendStroops,
@@ -176,13 +214,13 @@ export async function lookupSppRecipient(address: string): Promise<SppRecipientL
     const entry = lookup?.entry;
     return {
       address: trimmed,
-      found: Boolean(entry),
+      found: Boolean(entry && entry.address === trimmed),
       registryFullySynced:
         typeof lookup?.registryFullySynced === 'boolean' ? lookup.registryFullySynced : null,
       networkTipLedger:
         typeof lookup?.networkTipLedger === 'number' ? lookup.networkTipLedger : null,
-      noteKeyPresent: Boolean(entry && (entry as { noteKey?: string }).noteKey),
-      encryptionKeyPresent: Boolean(entry && (entry as { encryptionKey?: string }).encryptionKey),
+      noteKeyPresent: Boolean(entry && entry.address === trimmed && keyHex(entry.noteKey)),
+      encryptionKeyPresent: Boolean(entry && entry.address === trimmed && keyHex(entry.encryptionKey)),
     };
   });
 }

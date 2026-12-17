@@ -21,6 +21,11 @@ export const messages: Record<string, MessageRow> = {
   'Private balance · {value} XLM': { en: 'Private balance · {value} XLM', es: 'Saldo privado · {value} XLM', 'zh-CN': '隐私余额 · {value} XLM' },
   'Pool fee per step · {value} XLM': { en: 'Pool fee per step · {value} XLM', es: 'Comisión del pool por paso · {value} XLM', 'zh-CN': '每步资金池费用 · {value} XLM' },
   'Maximum spend · {value} XLM': { en: 'Maximum spend · {value} XLM', es: 'Máximo disponible · {value} XLM', 'zh-CN': '最高可用金额 · {value} XLM' },
+  'The registered keys differ from this wallet. Check the account and recovery phrase before receiving funds.': {
+    en: 'The registered keys differ from this wallet. Check the account and recovery phrase before receiving funds.',
+    es: 'Las claves registradas difieren de las de esta wallet. Comprueba la cuenta y la frase de recuperación antes de recibir fondos.',
+    'zh-CN': '已注册的密钥与此钱包不一致。收款前请核对账户和助记词。',
+  },
   Language: { en: 'Language', es: 'Idioma', 'zh-CN': '语言' },
   'Loading Astrym...': { en: 'Loading Astrym...', es: 'Cargando Astrym...', 'zh-CN': '正在加载 Astrym...' },
   'Could not record wallet activity.': {

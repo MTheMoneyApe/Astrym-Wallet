@@ -100,3 +100,25 @@ describe('executeSppHostAccountQuery', () => {
     if (!blocked.ok) expect(blocked.code).toBe('UNAUTHORIZED');
   });
 });
+
+describe('SPP registry ownership', () => {
+  const address = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+  const keys = { notePublicKey: 'ab'.repeat(32), encryptionPublicKey: 'cd'.repeat(32) };
+  const entry = { address, noteKey: '0x' + keys.notePublicKey.toUpperCase(), encryptionKey: keys.encryptionPublicKey };
+  const lookup = { registryFullySynced: true, entry };
+  it('requires the account and both local public keys', () => {
+    expect(surface.checkSppRegistration(address, lookup, keys)).toBe('verified');
+    for (const field of ['noteKey', 'encryptionKey']) {
+      const wrong = { ...entry, [field]: 'ef'.repeat(32) };
+      expect(surface.checkSppRegistration(address, { ...lookup, entry: wrong }, keys)).toBe('mismatch');
+    }
+    expect(surface.checkSppRegistration('other', lookup, keys)).toBe('unknown');
+  });
+  it('distinguishes unsynced or invalid keys from a missing registration', () => {
+    expect(surface.checkSppRegistration(address, { ...lookup, registryFullySynced: false }, keys)).toBe('unknown');
+    expect(surface.checkSppRegistration(address, { registryFullySynced: true }, keys)).toBe('missing');
+    for (const notePublicKey of ['', '00'.repeat(32), 'zz'.repeat(32)]) {
+      expect(surface.checkSppRegistration(address, lookup, { ...keys, notePublicKey })).toBe('unknown');
+    }
+  });
+});
