@@ -534,7 +534,13 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
       const envelope = TransactionBuilder.fromXDR(typeof result === 'string' ? result : result.signedTxXdr, Networks.TESTNET);
       expect(envelope.hash()).toEqual(tx.hash());
       expect(envelope.signatures).toHaveLength(1);
-      expect(ed25519.verify(envelope.signatures[0]!.signature, tx.hash(), pub)).toBe(true);
+      // In an Envelope V1 the signature vector is last. Decode the sole
+      // DecoratedSignature independently of the SDK's opaque Signature wrapper.
+      const bytes = Buffer.from(envelope.toXDR(), 'base64');
+      expect(bytes.readUInt32BE(bytes.length - 76)).toBe(1);
+      expect(bytes.subarray(-72, -68)).toEqual(Buffer.from(pub.slice(-4)));
+      expect(bytes.readUInt32BE(bytes.length - 68)).toBe(64);
+      expect(ed25519.verify(bytes.subarray(-64), tx.hash(), pub)).toBe(true);
     } finally {
       await vault.lock();
     }
