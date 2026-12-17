@@ -1,3 +1,4 @@
+import { sendSppInternal, installEmbeddedReceiver, embeddedRole } from '../shared/sppEmbeddedTransport.js';
 /**
  * Install spp-host runtime message listeners for the SW bridge.
  * Safe to call once from main.ts after the controller is constructed.
@@ -33,6 +34,7 @@ export function isSppServiceWorkerSender(
 ): boolean {
   if (!runtimeId || !sender?.id || sender.id !== runtimeId) return false;
   if (sender.tab != null) return false;
+  if (runtimeId === 'astrym-android-webapp') return embeddedRole(sender) === 'worker';
   if (!sender.url) return true;
   let parsed: URL;
   try {
@@ -48,7 +50,7 @@ export function isSppServiceWorkerSender(
 function publishLifecycleToBackground(event: SppHostLifecycleEvent): void {
   try {
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-      void chrome.runtime.sendMessage(event);
+      void sendSppInternal('host', event).catch(() => undefined);
     }
   } catch {
     // Host may outlive the SW briefly; lifecycle is best-effort.
@@ -126,8 +128,13 @@ export function installSppHostBridgeListener(): SppHostBridgeListenerHandles {
     chrome.runtime.onMessage.addListener(onDisconnectClear);
   }
 
+  const release = installEmbeddedReceiver('host', (message, sender) =>
+    new Promise((resolve, reject) => {
+      if (!onMessage(message, sender, resolve)) reject(new Error('SPPMSG:BRIDGE_UNAVAILABLE'));
+    }));
   return {
     dispose: () => {
+      release();
       setSppHostLifecyclePublisher(null);
       if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
         chrome.runtime.onMessage.removeListener(onMessage);

@@ -1,3 +1,4 @@
+import { sendSppInternal } from '../../shared/sppEmbeddedTransport.js';
 /**
  * SW-side proxy that implements {@link SppPrivatePool} by messaging spp-host.
  * Does not hold WASM objects. Fail-closed when the host is missing or rejects.
@@ -125,6 +126,6 @@ export function createChromeRuntimeSppHostSender(): SppHostBridgeSender {
     if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
       throw new Error('chrome.runtime.sendMessage unavailable');
     }
-    return chrome.runtime.sendMessage(message);
+    return sendSppInternal('worker', message);
   };
 }

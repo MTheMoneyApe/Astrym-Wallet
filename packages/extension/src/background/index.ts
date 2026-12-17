@@ -1,3 +1,4 @@
+import { installEmbeddedReceiver } from '../shared/sppEmbeddedTransport.js';
 import { StellarTransactionClient } from '@solanym/wallet-core';
 import { Networks } from '@stellar/stellar-sdk';
 import browser from 'webextension-polyfill';
@@ -275,7 +276,7 @@ function initBackgroundSynchronous() {
   // 5. Bind to Chrome runtime messaging synchronously.
   // Sync early-return for Nym offscreen channel so this listener does not
   // claim the response Promise (offscreen document owns that protocol).
-  browser.runtime.onMessage.addListener((message: any, sender: any) => {
+  const receiveWalletMessage = (message: any, sender: any) => {
     if (isNymOffscreenChannelMessage(message)) {
       return;
     }
@@ -375,7 +376,9 @@ function initBackgroundSynchronous() {
       }
       return router.routeMessage(message, sender);
     })();
-  });
+  };
+  browser.runtime.onMessage.addListener(receiveWalletMessage);
+  installEmbeddedReceiver('worker', receiveWalletMessage);
 }
 
 // Start the background worker synchronously
