@@ -460,6 +460,25 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
     expect(ed25519.verify(b64ToBytes(SEP53_SIG_JA_B64), d2, kp.rawPublicKey())).toBe(true);
   });
 
+  it('discards a signature over a modified digest and consumes the approval', async () => {
+    const { signer, vault } = await unlockedStellarSigner();
+    const adapter = makeAdapter(signer);
+    const original = signer.signMessage.bind(signer);
+    const spy = vi.spyOn(signer, 'signMessage').mockImplementationOnce(async (digest, index) => {
+      digest.fill(0);
+      return original(digest, index);
+    });
+    try {
+      approveDerivationMessage();
+      await expect(adapter.signMessage(DERIVATION_MESSAGE)).rejects.toThrow(/authorized digest/);
+      await expect(adapter.signMessage(DERIVATION_MESSAGE)).rejects.toThrow(/approval|derivation/i);
+      expect(spy).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      await vault.lock();
+    }
+  });
+
   it('signMessage signs only the pinned derivation message', async () => {
     const { signer, vault } = await unlockedStellarSigner();
     const adapter = makeAdapter(signer);

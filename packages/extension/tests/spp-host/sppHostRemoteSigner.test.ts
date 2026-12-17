@@ -43,6 +43,19 @@ function txXdr(fee: string): string {
 describe('SppHostRemoteSigner', () => {
   const stellarAddress = 'GCAYPTSHBZPEI273NCQXVBPOFSBONLLWZBKYSRHRLQZQM6MZWVT5MTS7';
 
+  it('rejects a response for a different signing operation with the same id', async () => {
+    const signer = new SppHostRemoteSigner({
+      stellarAddress,
+      networkPassphrase: Networks.TESTNET,
+      prepareGeneration: 77,
+      send: async ({ id }) => ({
+        channel: SPP_HOST_BRIDGE_CHANNEL, type: 'SPP_HOST_SIGN_RESULT', id,
+        ok: true, kind: 'transaction', signatureBase64: 'unexpected', signerAddress: stellarAddress,
+      }),
+    });
+    await expect(signer.signMessage('challenge')).rejects.toThrow(/unexpected signature kind/);
+  });
+
   it('routes signTransaction to SW and maps signedTxXdr', async () => {
     const send = vi.fn().mockImplementation(async (message: { id: string }) => ({
       channel: SPP_HOST_BRIDGE_CHANNEL,

@@ -76,7 +76,6 @@ export class SppWalletSignerAdapter implements WalletSigner {
   private readonly _networkPassphrase: string;
   private readonly _gate: SignatureAuthorizationGate;
   private readonly _digestSigner: SppDigestSigner | null;
-  private _permissionEpoch = 0;
 
   constructor(options: SppWalletSignerAdapterOptions) {
     if (options.signer.chain !== 'stellar') {
@@ -115,10 +114,9 @@ export class SppWalletSignerAdapter implements WalletSigner {
       boundAccount: this._stellarAddress,
       networkPassphrase: this._networkPassphrase,
     });
-    this._permissionEpoch = authorization.permissionEpoch;
-    return this._withAuthorization('message', authorization.digest, async (assertBeforeSign) => {
+    return this._withAuthorization(authorization.permissionEpoch, 'message', authorization.digest, async (assertBeforeSign) => {
       assertBeforeSign();
-      const signature = await this._signDigest(authorization.digest, 'message');
+      const signature = await this._signDigest(authorization.permissionEpoch, authorization.digest, 'message');
       return {
         signedMessage: uint8ArrayToBase64(signature),
         signerAddress: this._stellarAddress,
@@ -150,14 +148,15 @@ export class SppWalletSignerAdapter implements WalletSigner {
       approvalToken,
       prepareGeneration,
     });
-    this._permissionEpoch = authorization.permissionEpoch;
     return this._withAuthorization(
+      authorization.permissionEpoch,
       'message',
       authorization.digest,
       async (assertBeforeSign) => {
         await assertApprovalCurrent();
         assertBeforeSign();
         const signature = await this._signDigest(
+          authorization.permissionEpoch,
           authorization.digest,
           'message',
           true,
@@ -200,8 +199,9 @@ export class SppWalletSignerAdapter implements WalletSigner {
     });
     await this._assertBoundAccount();
     assertSppStorageUnlockSignatureStillPermitted(authorization.permissionEpoch);
-    const signature = await this._signer.signMessage(authorization.digest, this._accountIndex);
+    const signature = await this._signer.signMessage(authorization.digest.slice(), this._accountIndex);
     assertSppStorageUnlockSignatureStillPermitted(authorization.permissionEpoch);
+    this._verifySignature(authorization.digest, signature);
     return {
       signedMessage: uint8ArrayToBase64(signature),
       signerAddress: this._stellarAddress,
@@ -221,10 +221,9 @@ export class SppWalletSignerAdapter implements WalletSigner {
       boundAccount: this._stellarAddress,
       networkPassphrase: this._networkPassphrase,
     });
-    this._permissionEpoch = authorization.permissionEpoch;
-    return this._withAuthorization('transaction', authorization.digest, async (assertBeforeSign) => {
+    return this._withAuthorization(authorization.permissionEpoch, 'transaction', authorization.digest, async (assertBeforeSign) => {
       assertBeforeSign();
-      const signature = await this._signDigest(authorization.digest, 'transaction');
+      const signature = await this._signDigest(authorization.permissionEpoch, authorization.digest, 'transaction');
       const parsed = TransactionBuilder.fromXDR(
         authorization.unsignedTransactionXdr ?? xdrInput,
         this._networkPassphrase,
@@ -257,10 +256,9 @@ export class SppWalletSignerAdapter implements WalletSigner {
       boundAccount: this._stellarAddress,
       networkPassphrase: this._networkPassphrase,
     });
-    this._permissionEpoch = authorization.permissionEpoch;
-    return this._withAuthorization('auth_entry', authorization.digest, async (assertBeforeSign) => {
+    return this._withAuthorization(authorization.permissionEpoch, 'auth_entry', authorization.digest, async (assertBeforeSign) => {
       assertBeforeSign();
-      const signature = await this._signDigest(authorization.digest, 'auth_entry');
+      const signature = await this._signDigest(authorization.permissionEpoch, authorization.digest, 'auth_entry');
       return {
         signedAuthEntry: uint8ArrayToBase64(signature),
         signerAddress: this._stellarAddress,
@@ -273,6 +271,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
    * {@code assertBeforeSign} must be invoked immediately before SoftwareSigner.
    */
   private async _withAuthorization<T>(
+    permissionEpoch: number,
     kind: SignatureKind,
     digest: Uint8Array,
     fn: (assertBeforeSign: () => void) => Promise<T>,
@@ -296,9 +295,11 @@ export class SppWalletSignerAdapter implements WalletSigner {
       await this._assertBoundAccount();
       const assertBeforeSign = (): void => {
         this._gate.assertActive(lease, context);
-        assertSppSignatureStillPermitted(this._permissionEpoch, allowApprovedKeyDerivation);
+        assertSppSignatureStillPermitted(permissionEpoch, allowApprovedKeyDerivation);
       };
-      return await fn(assertBeforeSign);
+      const result = await fn(assertBeforeSign);
+      assertBeforeSign();
+      return result;
     } finally {
       this._gate.end(lease);
     }
@@ -323,25 +324,34 @@ export class SppWalletSignerAdapter implements WalletSigner {
   }
 
   private async _signDigest(
+    permissionEpoch: number,
     digest: Uint8Array,
     kind: SignatureKind,
     allowApprovedKeyDerivation = false,
     keyDerivationEpoch?: number,
   ): Promise<Uint8Array> {
-    assertSppSignatureStillPermitted(this._permissionEpoch, allowApprovedKeyDerivation);
+    assertSppSignatureStillPermitted(permissionEpoch, allowApprovedKeyDerivation);
     if (allowApprovedKeyDerivation) {
       assertSppKeyDerivationSignatureStillPermitted(keyDerivationEpoch);
     }
     const signature = this._digestSigner
-      ? await this._digestSigner.signDigest(digest)
+      ? await this._digestSigner.signDigest(digest.slice())
       : kind === 'message'
-        ? await this._signer.signMessage(digest, this._accountIndex)
-        : await this._signer.signTransaction(digest, this._accountIndex);
-    assertSppSignatureStillPermitted(this._permissionEpoch, allowApprovedKeyDerivation);
+        ? await this._signer.signMessage(digest.slice(), this._accountIndex)
+        : await this._signer.signTransaction(digest.slice(), this._accountIndex);
+    assertSppSignatureStillPermitted(permissionEpoch, allowApprovedKeyDerivation);
     if (allowApprovedKeyDerivation) {
       assertSppKeyDerivationSignatureStillPermitted(keyDerivationEpoch);
     }
+    this._verifySignature(digest, signature);
     return signature;
+  }
+
+  private _verifySignature(digest: Uint8Array, signature: Uint8Array): void {
+    const publicKey = StrKey.decodeEd25519PublicKey(this._stellarAddress);
+    if (signature.length !== 64 || !ed25519.verify(signature, digest, publicKey, { zip215: false })) {
+      throw new SppSignerError('SPP signature does not match the authorized digest and account');
+    }
   }
 
   private _assertOptionalAddress(address: string | undefined): void {
