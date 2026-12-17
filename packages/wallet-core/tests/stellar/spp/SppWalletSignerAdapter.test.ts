@@ -469,7 +469,7 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
       const adapter = makeAdapter(signer, createContextualSignatureGate('require-prior-approval'));
       const pub = await signer.getPublicKey(0);
       const encryption = Keypair.random();
-      const encryptionKeyHex = encryption.rawPublicKey().toString('hex');
+      const encryptionKeyHex = Buffer.from(encryption.rawPublicKey()).toString('hex');
       const message = sppRegistrationMessage(REGISTRY, SEP0005_TV1_G, NOTE_KEY, encryptionKeyHex);
       const digest = independentSep53Digest(message);
       const ownerSignature = await signer.signMessage(digest, 0);
@@ -499,7 +499,7 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
         account: SEP0005_TV1_G, registryContractId: REGISTRY,
         noteKeyHex: NOTE_KEY, encryptionKeyHex,
         noteKeyProofHex: Buffer.from(proof.toXDR()).toString('hex'),
-        encryptionKeySignatureHex: encryptionSignature.toString('hex'),
+        encryptionKeySignatureHex: Buffer.from(encryptionSignature).toString('hex'),
         ownerSignatureHex: Buffer.from(ownerSignature).toString('hex'),
         maxFeeStroops: '5000000',
       });
@@ -534,7 +534,7 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
       const envelope = TransactionBuilder.fromXDR(typeof result === 'string' ? result : result.signedTxXdr, Networks.TESTNET);
       expect(envelope.hash()).toEqual(tx.hash());
       expect(envelope.signatures).toHaveLength(1);
-      expect(ed25519.verify(envelope.signatures[0]!.signature(), tx.hash(), pub)).toBe(true);
+      expect(ed25519.verify(envelope.signatures[0]!.signature, tx.hash(), pub)).toBe(true);
     } finally {
       await vault.lock();
     }
