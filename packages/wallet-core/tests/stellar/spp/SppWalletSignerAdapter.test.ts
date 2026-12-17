@@ -36,6 +36,9 @@ import {
   type SignatureLease,
 } from '../../../src/stellar/spp/signatureGate.js';
 import {
+  bindSppRegistrationBeforeMint,
+  sppRegistrationMessage,
+  sppEncryptionKeyChallenge,
   approveSppKeyDerivationRequest,
   mintSppSignApproval,
   resetSppSignApprovalsForTests,
@@ -458,6 +461,108 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
 
     const d2 = independentSep53Digest(SEP53_MSG_JA);
     expect(ed25519.verify(b64ToBytes(SEP53_SIG_JA_B64), d2, kp.rawPublicKey())).toBe(true);
+  });
+
+  it('independently verifies vault signatures for registration message, auth preimage and envelope', async () => {
+    const { signer, vault } = await unlockedStellarSigner();
+    try {
+      const adapter = makeAdapter(signer, createContextualSignatureGate('require-prior-approval'));
+      const pub = await signer.getPublicKey(0);
+      const encryption = Keypair.random();
+      const encryptionKeyHex = Buffer.from(encryption.rawPublicKey()).toString('hex');
+      const message = sppRegistrationMessage(REGISTRY, SEP0005_TV1_G, NOTE_KEY, encryptionKeyHex);
+      const digest = independentSep53Digest(message);
+      const ownerSignature = await signer.signMessage(digest, 0);
+      const encryptionSignature = encryption.sign(Buffer.from(sppEncryptionKeyChallenge(digest)));
+      const map = (fields: Record<string, xdr.ScVal>) => xdr.ScVal.scvMap(
+        Object.entries(fields).map(([name, val]) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(name), val })),
+      );
+      // Offline XDR fixture only. No proof verification or RPC submission in this test.
+      const proof = map({
+        a: xdr.ScVal.scvBytes(Buffer.alloc(64, 1)),
+        b: xdr.ScVal.scvBytes(Buffer.alloc(128, 2)),
+        c: xdr.ScVal.scvBytes(Buffer.alloc(64, 3)),
+      });
+      const args = [
+        map({
+          encryption_key: xdr.ScVal.scvBytes(encryption.rawPublicKey()),
+          note_key: xdr.ScVal.scvBytes(Buffer.from(NOTE_KEY, 'hex')),
+          owner: Address.fromString(SEP0005_TV1_G).toScVal(),
+        }),
+        map({
+          encryption_key_signature: xdr.ScVal.scvBytes(encryptionSignature),
+          note_key_proof: proof,
+          owner_signature: xdr.ScVal.scvBytes(Buffer.from(ownerSignature)),
+        }),
+      ];
+      const intent = bindSppRegistrationBeforeMint({
+        account: SEP0005_TV1_G, registryContractId: REGISTRY,
+        noteKeyHex: NOTE_KEY, encryptionKeyHex,
+        noteKeyProofHex: Buffer.from(proof.toXDR()).toString('hex'),
+        encryptionKeySignatureHex: Buffer.from(encryptionSignature).toString('hex'),
+        ownerSignatureHex: Buffer.from(ownerSignature).toString('hex'),
+        maxFeeStroops: '5000000',
+      });
+      mintSppSignApproval(intent);
+      const signed = await adapter.signMessage(message);
+      expect(ed25519.verify(b64ToBytes(typeof signed === 'string' ? signed : signed.signedMessage), digest, pub)).toBe(true);
+      const invocation = new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({ contractAddress: Address.fromString(REGISTRY).toScAddress(), functionName: 'register', args }),
+        ),
+        subInvocations: [],
+      });
+      const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+        new xdr.HashIdPreimageSorobanAuthorization({
+          networkId: hash(Buffer.from(Networks.TESTNET)), nonce: xdr.Int64(4n),
+          signatureExpirationLedger: 150, invocation,
+        }),
+      );
+      const auth = await adapter.signAuthEntry(preimage.toXDR('base64'));
+      const signature = b64ToBytes(typeof auth === 'string' ? auth : auth.signedAuthEntry);
+      expect(ed25519.verify(signature, sha256(preimage.toXDR()), pub)).toBe(true);
+      await expect(adapter.signAuthEntry(preimage.toXDR('base64'))).rejects.toThrow(/already used|no matching/);
+
+      // A source-account envelope has a different authorization identity.
+      resetSppSignApprovalsForTests();
+      mintSppSignApproval(intent);
+      const tx = new TransactionBuilder(new Account(SEP0005_TV1_G, '10'), {
+        fee: '100', networkPassphrase: Networks.TESTNET,
+      }).addOperation(Operation.invokeContractFunction({ contract: REGISTRY, function: 'register', args }))
+        .setTimeout(30).build();
+      const result = await adapter.signTransaction(tx.toXDR());
+      const envelope = TransactionBuilder.fromXDR(typeof result === 'string' ? result : result.signedTxXdr, Networks.TESTNET);
+      expect(envelope.hash()).toEqual(tx.hash());
+      expect(envelope.signatures).toHaveLength(1);
+      // In an Envelope V1 the signature vector is last. Decode the sole
+      // DecoratedSignature independently of the SDK's opaque Signature wrapper.
+      const bytes = Buffer.from(envelope.toXDR(), 'base64');
+      expect(bytes.readUInt32BE(bytes.length - 76)).toBe(1);
+      expect(bytes.subarray(-72, -68)).toEqual(Buffer.from(pub.slice(-4)));
+      expect(bytes.readUInt32BE(bytes.length - 68)).toBe(64);
+      expect(ed25519.verify(bytes.subarray(-64), tx.hash(), pub)).toBe(true);
+    } finally {
+      await vault.lock();
+    }
+  });
+
+  it('discards a signature over a modified digest and consumes the approval', async () => {
+    const { signer, vault } = await unlockedStellarSigner();
+    const adapter = makeAdapter(signer);
+    const original = signer.signMessage.bind(signer);
+    const spy = vi.spyOn(signer, 'signMessage').mockImplementationOnce(async (digest, index) => {
+      digest.fill(0);
+      return original(digest, index);
+    });
+    try {
+      approveDerivationMessage();
+      await expect(adapter.signMessage(DERIVATION_MESSAGE)).rejects.toThrow(/authorized digest/);
+      await expect(adapter.signMessage(DERIVATION_MESSAGE)).rejects.toThrow(/approval|derivation/i);
+      expect(spy).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      await vault.lock();
+    }
   });
 
   it('signMessage signs only the pinned derivation message', async () => {

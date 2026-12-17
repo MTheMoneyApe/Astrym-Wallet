@@ -107,10 +107,10 @@ export class SppHostRemoteSigner implements WalletSigner {
     authorization: 'standard' | 'storage_unlock' = 'standard',
     storageUnlockApprovalToken?: string,
   ): Promise<{ signatureBase64: string; signerAddress: string }> {
-    if (opts?.address && opts.address !== this._stellarAddress) {
+    if (opts?.address !== undefined && opts.address !== this._stellarAddress) {
       throw new Error('Remote signer address mismatch');
     }
-    if (opts?.networkPassphrase && opts.networkPassphrase !== this._networkPassphrase) {
+    if (opts?.networkPassphrase !== undefined && opts.networkPassphrase !== this._networkPassphrase) {
       throw new Error('Remote signer network passphrase mismatch');
     }
 
@@ -139,6 +139,7 @@ export class SppHostRemoteSigner implements WalletSigner {
     if (!result.ok) {
       throw new Error(`SPP remote signer refused (${result.code}): ${result.message}`);
     }
+    if (result.kind !== kind) throw new Error('SPP remote signer returned unexpected signature kind');
     if (result.signerAddress !== this._stellarAddress) {
       throw new Error('SPP remote signer returned unexpected address');
     }

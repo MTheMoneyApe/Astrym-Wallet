@@ -437,6 +437,24 @@ export async function handleSppHostSignRequest(
           return waitForSppKeyDerivationApproval(address, kdfDomain, request.payload.prepareGeneration);
         })()
       : null;
+    const assertLiveSession = async (): Promise<void> => {
+      const [statusRaw, intentRaw, active] = await Promise.all([
+        browser.storage.local.get(SPP_PREPARE_STATUS_KEY),
+        browser.storage.local.get(SPP_AUTO_PREPARE_INTENT_KEY),
+        resolveActiveStellarAddress(deps.keyManager),
+      ]);
+      const status = statusRaw[SPP_PREPARE_STATUS_KEY] as SppPrepareStatus | undefined;
+      const intent = intentRaw[SPP_AUTO_PREPARE_INTENT_KEY] as SppAutoPrepareIntent | undefined;
+      const nym = ctrl.getSnapshot();
+      const generation = request.payload.prepareGeneration;
+      if (status?.phase !== 'ready' || status.generation !== generation ||
+          intent?.autoRun !== true || intent.generation !== generation ||
+          active.address !== address || active.index !== index || request.payload.address !== address ||
+          nym.mode !== 'nym' || !nym.connected || !isSppTestnetBroadcastAuthorized()) {
+        revokeSppSignApprovals(address);
+        throw new Error('SPP signing session expired or disconnected');
+      }
+    };
     if (!kdfApprovalToken && !storageUnlockToken && !isSppTestnetBroadcastAuthorized()) {
       const revoked = revokeSppSignApprovals();
       return {
@@ -449,6 +467,7 @@ export async function handleSppHostSignRequest(
       };
     }
 
+    if (!kdfApprovalToken && !storageUnlockToken) await assertLiveSession();
     const gate = createContextualSignatureGate('require-prior-approval');
     const adapter = new SppWalletSignerAdapter({
       signer: deps.signer,
@@ -546,6 +565,7 @@ export async function handleSppHostSignRequest(
       }
     }
 
+    if (!kdfApprovalToken && !storageUnlockToken) await assertLiveSession();
     return {
       channel: SPP_HOST_BRIDGE_CHANNEL,
       type: 'SPP_HOST_SIGN_RESULT',
