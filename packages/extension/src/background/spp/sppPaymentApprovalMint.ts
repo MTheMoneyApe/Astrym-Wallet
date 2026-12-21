@@ -21,6 +21,8 @@ import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSign
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
 import { isSppHostDocumentSender, isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
+import { embeddedRole } from '../../shared/sppEmbeddedTransport.js';
+import { stateCoordinator } from '../StateCoordinator.js';
 import { resolveActiveStellarAddress } from './sppBoundAccount.js';
 import {
   SPP_AUTO_PREPARE_INTENT_KEY,
@@ -33,6 +35,7 @@ import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../shared/sppPrivatePayments.
 export type SppPaymentApprovalSender = {
   id?: string | undefined;
   url?: string | undefined;
+  frameId?: number | undefined;
 };
 
 export type SppPaymentApprovalMintRequest = {
@@ -50,13 +53,36 @@ function assertExecutionGatesRemainOff(): void {
   }
 }
 
+function assertVaultReady(): void {
+  if (stateCoordinator.state !== 'READY') {
+    unauthorized('SPP payment approval requires an unlocked vault');
+  }
+}
+
+function assertLiveNymConnected(): void {
+  const snap = getNymRuntimeController().getSnapshot();
+  if (snap.mode !== 'nym' || !snap.connected) {
+    unauthorized('SPP payment approval requires a live Nym session');
+  }
+}
+
+/** Recheck lock and Nym after awaits, immediately before mint/verify/consume. */
+function assertLiveApprovalLease(): void {
+  assertVaultReady();
+  assertLiveNymConnected();
+  assertExecutionGatesRemainOff();
+}
+
 export function assertTrustedSppPaymentApprovalSender(
   sender: SppPaymentApprovalSender | undefined,
 ): void {
   if (!sender || sender.id !== browser.runtime.id || !isTrustedWalletPageUrl(sender.url)) {
     unauthorized('SPP payment approval must originate from trusted wallet UI');
   }
-  if (isSppHostDocumentSender(sender)) {
+  if (sender.frameId !== undefined && sender.frameId !== 0) {
+    unauthorized('SPP payment approval cannot originate from a subframe');
+  }
+  if (embeddedRole(sender) === 'host' || isSppHostDocumentSender(sender)) {
     unauthorized('SPP payment approval cannot originate from the SPP host');
   }
 }
@@ -65,10 +91,8 @@ async function readLivePaymentSession(
   keyManager: KeyManager,
   prepareGeneration: number,
 ): Promise<SppPaymentApprovalSession> {
-  const snap = getNymRuntimeController().getSnapshot();
-  if (snap.mode !== 'nym' || !snap.connected) {
-    unauthorized('SPP payment approval requires a live Nym session');
-  }
+  assertVaultReady();
+  assertLiveNymConnected();
   const { address } = await resolveActiveStellarAddress(keyManager);
   const [statusRaw, intentRaw] = await Promise.all([
     browser.storage.local.get(SPP_PREPARE_STATUS_KEY),
@@ -110,6 +134,7 @@ export async function mintTrustedSppPaymentApproval(
   if (request.intent.account !== session.account) {
     unauthorized('SPP payment approval account does not match the live session');
   }
+  assertLiveApprovalLease();
   const approvalId = mintSppPaymentApproval(request.intent, session, nowMs);
   return {
     approvalId,
@@ -128,6 +153,7 @@ export async function verifyTrustedSppPaymentApproval(
   assertTrustedSppPaymentApprovalSender(sender);
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
+  assertLiveApprovalLease();
   return verifySppPaymentApproval(approvalId, presentationOf(request.intent, session), nowMs);
 }
 
@@ -141,6 +167,7 @@ export async function consumeTrustedSppPaymentApproval(
   assertTrustedSppPaymentApprovalSender(sender);
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
+  assertLiveApprovalLease();
   return consumeSppPaymentApproval(
     approvalId,
     presentationOf(request.intent, session),

@@ -16,6 +16,7 @@ import type {
 } from '../../shared/ipcTypes.js';
 import { stateCoordinator } from '../StateCoordinator.js';
 import { activeAccountManager, type IAccountService } from '../accounts/ActiveAccountManager.js';
+import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 
 export function createGetAccountsHandler(accountService: IAccountService) {
   return async (_payload: GetAccountsRequest): Promise<GetAccountsResponse> => {
@@ -138,6 +139,7 @@ export function createSetActiveAccountHandler(accountService: IAccountService) {
         throw new Error('Reset in progress');
       }
 
+      revokeSppPaymentApprovals();
       await activeAccountManager.setActiveAccountIndex(payload.index, accountService);
       return { success: true };
     } catch (e: any) {

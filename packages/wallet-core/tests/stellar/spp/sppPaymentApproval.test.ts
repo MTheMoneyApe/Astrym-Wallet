@@ -29,6 +29,7 @@ import {
   resetSppPaymentApprovalsForTests,
   sppPaymentApprovalCount,
   verifySppPaymentApproval,
+  SPP_PAYMENT_APPROVAL_MAX_PENDING,
   SPP_PAYMENT_APPROVAL_TTL_MS,
   type SppPaymentApprovalSession,
 } from '../../../src/stellar/spp/sppPaymentApproval.js';
@@ -414,6 +415,48 @@ describe('SPP E2 payment approvals', () => {
     }, mintedAt)).toThrow(/Testnet/);
     expect(verifySppPaymentApproval(live, { intent, session: session() }, mintedAt).consumed)
       .toBe(false);
+  });
+
+  it('does not let callers mutate stored approval state through the returned view', () => {
+    const good = quoteFor('transfer');
+    const intent = intentFor('transfer', good.economics, good.shape);
+    const id = mintSppPaymentApproval(intent, session());
+    const view = verifySppPaymentApproval(id, { intent, session: session() });
+    expect(() => {
+      (view.session as { generation: number }).generation = 99;
+    }).toThrow();
+    expect(() => {
+      (view.intent as { amountStroops: string | null }).amountStroops = '1';
+    }).toThrow();
+    expect(() => {
+      (view.intent.economics as { extAmountStroops: string }).extAmountStroops = '1';
+    }).toThrow();
+    expect(() => {
+      (view.intent.economics!.output0 as { amountStroops: string }).amountStroops = '1';
+    }).toThrow();
+    const again = verifySppPaymentApproval(id, { intent, session: session() });
+    expect(again.session.generation).toBe(7);
+    expect(again.intent.amountStroops).toBe('25');
+    expect(again.intent.economics?.extAmountStroops).toBe(good.economics.extAmountStroops);
+  });
+
+  it('prunes expired approvals on mint and rejects when the pending cap is full', () => {
+    const good = quoteFor('transfer');
+    const intent = intentFor('transfer', good.economics, good.shape);
+    const mintedAt = 2_000_000;
+    mintSppPaymentApproval(intent, session(), mintedAt);
+    expect(sppPaymentApprovalCount()).toBe(1);
+    mintSppPaymentApproval(intent, session(), mintedAt + SPP_PAYMENT_APPROVAL_TTL_MS);
+    expect(sppPaymentApprovalCount()).toBe(1);
+
+    resetSppPaymentApprovalsForTests();
+    for (let i = 0; i < SPP_PAYMENT_APPROVAL_MAX_PENDING; i += 1) {
+      mintSppPaymentApproval(intent, session(), mintedAt);
+    }
+    expect(sppPaymentApprovalCount()).toBe(SPP_PAYMENT_APPROVAL_MAX_PENDING);
+    expect(() => mintSppPaymentApproval(intent, session(), mintedAt))
+      .toThrow(/pending cap exceeded/);
+    expect(sppPaymentApprovalCount()).toBe(SPP_PAYMENT_APPROVAL_MAX_PENDING);
   });
 
   it('keeps broadcast, identity, and sign-mint gates off', () => {

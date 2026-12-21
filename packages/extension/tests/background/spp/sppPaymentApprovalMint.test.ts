@@ -46,6 +46,8 @@ const GENERATION = 11;
 
 const storage = new Map<string, unknown>();
 const nym = { mode: 'nym' as 'nym' | 'direct', connected: true };
+const embedded = vi.hoisted(() => ({ role: undefined as 'host' | 'worker' | undefined }));
+const storageDelay = { ms: 0 };
 
 vi.mock('webextension-polyfill', () => ({
   default: {
@@ -57,12 +59,22 @@ vi.mock('webextension-polyfill', () => ({
     storage: {
       local: {
         get: async (keys: string | string[]) => {
+          if (storageDelay.ms > 0) {
+            await new Promise((resolve) => setTimeout(resolve, storageDelay.ms));
+          }
           const list = Array.isArray(keys) ? keys : [keys];
           const out: Record<string, unknown> = {};
           for (const key of list) {
             if (storage.has(key)) out[key] = storage.get(key);
           }
           return out;
+        },
+        set: async (items: Record<string, unknown>) => {
+          for (const [key, value] of Object.entries(items)) storage.set(key, value);
+        },
+        remove: async (keys: string | string[]) => {
+          const list = Array.isArray(keys) ? keys : [keys];
+          for (const key of list) storage.delete(key);
         },
       },
     },
@@ -79,11 +91,22 @@ vi.mock('../../../src/background/spp/sppBoundAccount.js', () => ({
   resolveActiveStellarAddress: async () => ({ index: 0, address: ACCOUNT }),
 }));
 
+vi.mock('../../../src/shared/sppEmbeddedTransport.js', () => ({
+  embeddedRole: () => embedded.role,
+}));
+
 import {
   consumeTrustedSppPaymentApproval,
   mintTrustedSppPaymentApproval,
   verifyTrustedSppPaymentApproval,
 } from '../../../src/background/spp/sppPaymentApprovalMint.js';
+import { stateCoordinator } from '../../../src/background/StateCoordinator.js';
+import { createResetWalletHandler } from '../../../src/background/handlers/vaultHandlers.js';
+import { createSetActiveAccountHandler } from '../../../src/background/handlers/accountHandlers.js';
+import { activeAccountManager } from '../../../src/background/accounts/ActiveAccountManager.js';
+import {
+  mintSppPaymentApproval,
+} from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 
 const POPUP = {
   id: 'test-extension-id',
@@ -242,7 +265,13 @@ describe('trusted SPP payment approval path', () => {
     storage.clear();
     nym.mode = 'nym';
     nym.connected = true;
+    embedded.role = undefined;
+    storageDelay.ms = 0;
     seedReadySession();
+    (stateCoordinator as unknown as { _state: string })._state = 'READY';
+    (stateCoordinator as unknown as { _isResetting: boolean })._isResetting = false;
+    (stateCoordinator as unknown as { _lockRequested: boolean })._lockRequested = false;
+    (stateCoordinator as unknown as { _lockOperation: Promise<void> | null })._lockOperation = null;
     resetSppPaymentApprovalsForTests();
     resetSppSignApprovalsForTests();
     resetSppBroadcastGateForTests();
@@ -251,6 +280,8 @@ describe('trusted SPP payment approval path', () => {
     resetSppPaymentApprovalsForTests();
     resetSppSignApprovalsForTests();
     resetSppBroadcastGateForTests();
+    storageDelay.ms = 0;
+    embedded.role = undefined;
   });
 
   it('mints, verifies, and consumes from trusted wallet UI while gates stay off', async () => {
@@ -353,6 +384,110 @@ describe('trusted SPP payment approval path', () => {
       keyManager,
     );
     expect(verified.consumed).toBe(false);
+  });
+
+  it('rejects mint, verify, and consume while the vault is locked', async () => {
+    const intent = transferIntent();
+    (stateCoordinator as unknown as { _state: string })._state = 'LOCKED';
+    await expect(mintTrustedSppPaymentApproval(
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/unlocked vault/);
+
+    (stateCoordinator as unknown as { _state: string })._state = 'READY';
+    const minted = await mintTrustedSppPaymentApproval(
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    );
+    (stateCoordinator as unknown as { _state: string })._state = 'LOCKED';
+    await expect(verifyTrustedSppPaymentApproval(
+      minted.approvalId,
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/unlocked vault/);
+    await expect(consumeTrustedSppPaymentApproval(
+      minted.approvalId,
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/unlocked vault/);
+    expect(sppPaymentApprovalCount()).toBe(1);
+  });
+
+  it('revokes pending approvals on lock, reset, and account switch', async () => {
+    const intent = transferIntent();
+    const session = {
+      generation: GENERATION,
+      account: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    };
+    mintSppPaymentApproval(intent, session);
+    expect(sppPaymentApprovalCount()).toBe(1);
+    await stateCoordinator.runLockOperation(async () => undefined);
+    expect(sppPaymentApprovalCount()).toBe(0);
+
+    (stateCoordinator as unknown as { _state: string })._state = 'READY';
+    mintSppPaymentApproval(intent, session);
+    await createResetWalletHandler({
+      deleteVault: async () => undefined,
+    } as never)({ userConfirmed: true }, POPUP as never);
+    expect(sppPaymentApprovalCount()).toBe(0);
+
+    (stateCoordinator as unknown as { _state: string })._state = 'READY';
+    (stateCoordinator as unknown as { _isResetting: boolean })._isResetting = false;
+    (activeAccountManager as unknown as { _isInitialized: boolean; _activeAccountIndex: number })._isInitialized = true;
+    (activeAccountManager as unknown as { _activeAccountIndex: number })._activeAccountIndex = 0;
+    mintSppPaymentApproval(intent, session);
+    await createSetActiveAccountHandler({
+      getAccounts: async () => [
+        { index: 0, address: ACCOUNT, label: 'Account 1' },
+        { index: 1, address: OTHER, label: 'Account 2' },
+      ],
+    })({ index: 1 });
+    expect(sppPaymentApprovalCount()).toBe(0);
+  });
+
+  it('rejects embedded host role and non-zero frameId senders', async () => {
+    const intent = transferIntent();
+    embedded.role = 'host';
+    await expect(mintTrustedSppPaymentApproval(
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/SPP host/);
+    embedded.role = undefined;
+    await expect(mintTrustedSppPaymentApproval(
+      { intent, prepareGeneration: GENERATION },
+      { ...POPUP, frameId: 1 },
+      keyManager,
+    )).rejects.toThrow(/subframe/);
+    expect(sppPaymentApprovalCount()).toBe(0);
+  });
+
+  it('rejects mint if Nym disconnects or the vault locks during session reads', async () => {
+    const intent = transferIntent();
+    storageDelay.ms = 20;
+    const pendingMint = mintTrustedSppPaymentApproval(
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    );
+    nym.connected = false;
+    await expect(pendingMint).rejects.toThrow(/live Nym session/);
+    expect(sppPaymentApprovalCount()).toBe(0);
+
+    nym.connected = true;
+    const lockingMint = mintTrustedSppPaymentApproval(
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    );
+    (stateCoordinator as unknown as { _state: string })._state = 'LOCKING';
+    await expect(lockingMint).rejects.toThrow(/unlocked vault/);
+    expect(sppPaymentApprovalCount()).toBe(0);
   });
 
   it('leaves broadcast, payment, and identity gates off after the approval lifecycle', async () => {

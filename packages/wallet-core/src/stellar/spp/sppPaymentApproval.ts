@@ -12,9 +12,11 @@ import {
   verifySppPaymentEconomicsIntent,
   type SppSignIntent,
 } from './sppSignGate.js';
-import type { SppPoolEconomicsBinding } from './sppEconomicsBinding.js';
+import type { SppNoteOpening, SppPoolEconomicsBinding } from './sppEconomicsBinding.js';
 
 export const SPP_PAYMENT_APPROVAL_TTL_MS = 120_000;
+/** Live approvals kept after expired rows are pruned. Mint rejects when this cap is full. */
+export const SPP_PAYMENT_APPROVAL_MAX_PENDING = 8;
 
 export type SppPaymentApprovalSession = {
   generation: number;
@@ -152,15 +154,38 @@ function assertLiveMatch(
   return frozen;
 }
 
+function freezeOpening(opening: SppNoteOpening | null): SppNoteOpening | null {
+  return opening ? Object.freeze({ ...opening }) : null;
+}
+
+function freezeEconomics(economics: SppPoolEconomicsBinding): SppPoolEconomicsBinding {
+  return Object.freeze({
+    ...economics,
+    output0: freezeOpening(economics.output0),
+    output1: freezeOpening(economics.output1),
+  });
+}
+
+function freezeIntent(intent: SppSignIntent): SppSignIntent {
+  return Object.freeze({
+    ...intent,
+    economics: intent.economics ? freezeEconomics(intent.economics) : intent.economics ?? null,
+  });
+}
+
+function freezeSession(session: SppPaymentApprovalSession): SppPaymentApprovalSession {
+  return Object.freeze({ ...session });
+}
+
 function viewOf(row: StoredPaymentApproval): SppPaymentApprovalView {
-  return {
+  return Object.freeze({
     id: row.id,
-    intent: row.intent,
-    session: row.session,
+    intent: freezeIntent(row.intent),
+    session: freezeSession(row.session),
     mintedAtMs: row.mintedAtMs,
     expiresAtMs: row.expiresAtMs,
     consumed: row.consumed,
-  };
+  });
 }
 
 /**
@@ -172,8 +197,15 @@ export function mintSppPaymentApproval(
   session: SppPaymentApprovalSession,
   nowMs: number = Date.now(),
 ): string {
-  const frozen = verifySppPaymentEconomicsIntent(intent);
-  const bound = assertSession(session, frozen.account);
+  const frozen = freezeIntent(verifySppPaymentEconomicsIntent(intent));
+  const bound = freezeSession(assertSession(session, frozen.account));
+  dropExpired(nowMs);
+  if (pending.length >= SPP_PAYMENT_APPROVAL_MAX_PENDING) {
+    throw new SppSignerError(
+      'SPP payment approval pending cap exceeded',
+      'UNAUTHORIZED',
+    );
+  }
   const id = crypto.randomUUID();
   pending.push({
     id,

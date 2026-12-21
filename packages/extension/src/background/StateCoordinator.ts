@@ -1,4 +1,5 @@
 import browser from 'webextension-polyfill';
+import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 
 export type SystemState = 
   | 'INITIALIZING'
@@ -190,6 +191,7 @@ export class StateCoordinator {
   public runLockOperation(lock: () => Promise<void>): Promise<void> {
     if (this._lockOperation !== null) return this._lockOperation;
 
+    revokeSppPaymentApprovals();
     const previousState = this._state;
     this._lockRequested = true;
     for (const controller of this._activeSignatures.values()) {
