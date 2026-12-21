@@ -7,17 +7,27 @@ import React, { useEffect, useState } from 'react';
 import { StrKey } from '@solanym/wallet-core';
 import { sppKeyDerivationMessage, sppRegistrationDigest } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
 import { sendIpcMessage } from './ipc.js';
 import { explainSppStatus } from '../shared/sppStatusText.js';
+import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../shared/sppPrivatePayments.js';
 import { t } from './i18n/locale.js';
 import { useI18n } from './i18n/useI18n.js';
+import { useSppSubmissionReconcile } from './useSppSubmissionReconcile.js';
+
+const STELLAR_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 
 export type SppAccountPanelProps = {
   preparePhase: string;
   prepareGeneration?: number;
   nymConnected: boolean;
+  senderAddress?: string;
   kdfDomain?: string;
   defaultLookupAddress?: string;
+  /**
+   * Vitest only. Production builds ignore this and keep registration fail-closed.
+   */
+  registrationAvailable?: boolean;
 };
 
 type Snapshot = {
@@ -82,10 +92,16 @@ export function SppAccountPanel({
   preparePhase,
   prepareGeneration = 0,
   nymConnected,
+  senderAddress,
   kdfDomain = getNethermindPublicTestnetContractConfig().kdf_domain,
   defaultLookupAddress = '',
+  registrationAvailable: registrationAvailableProp,
 }: SppAccountPanelProps) {
   useI18n();
+  const registrationAvailable = import.meta.env['MODE'] === 'test'
+    ? (registrationAvailableProp ?? SPP_PRIVATE_PAYMENTS_AVAILABLE)
+    : SPP_PRIVATE_PAYMENTS_AVAILABLE;
+  const reconcile = useSppSubmissionReconcile();
   const writeReady = preparePhase === 'ready';
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
@@ -94,6 +110,8 @@ export function SppAccountPanel({
   const [error, setError] = useState<string | null>(null);
   const [confirmDerivation, setConfirmDerivation] = useState(false);
   const [derivationNote, setDerivationNote] = useState<string | null>(null);
+  const [confirmRegister, setConfirmRegister] = useState(false);
+  const [registerNotice, setRegisterNotice] = useState(false);
   const derivationMessage = sppKeyDerivationMessage(kdfDomain);
   const derivationAwaiting = nymConnected && preparePhase === 'initializing_write_pool' && Number.isSafeInteger(prepareGeneration) && prepareGeneration > 0;
 
@@ -104,6 +122,8 @@ export function SppAccountPanel({
   useEffect(() => {
     setConfirmDerivation(false);
     setDerivationNote(null);
+    setConfirmRegister(false);
+    setRegisterNotice(false);
     setSnapshot(null);
     setLookup(null);
   }, [preparePhase, prepareGeneration, kdfDomain, nymConnected]);
@@ -151,6 +171,55 @@ export function SppAccountPanel({
         setError(cause instanceof Error ? cause.message : 'Recipient lookup failed');
       })
       .finally(() => setBusy(null));
+  };
+
+  const registerAccount = () => {
+    setError(null);
+    if (!registrationAvailable) {
+      setRegisterNotice(true);
+      return;
+    }
+    if (!confirmRegister) {
+      setConfirmRegister(true);
+      return;
+    }
+    const account = (senderAddress ?? snapshot?.userAddress ?? '').trim();
+    if (!StrKey.isValidEd25519PublicKey(account) || prepareGeneration <= 0) {
+      setError('Registration needs the active account and a ready Testnet session.');
+      return;
+    }
+    const fields = sppDerivationV3RegisterFields(kdfDomain);
+    const config = getNethermindPublicTestnetContractConfig();
+    setBusy('register');
+    void sendIpcMessage('SPP_MINT_OPERATOR_APPROVAL', {
+      userConfirmed: true,
+      prepareGeneration,
+      action: 'register_public_keys',
+      account,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      maxFeeStroops: maxFeeStroopsForOperation('register_public_keys'),
+      registryContractId: config.public_key_registry,
+      registerNoteKeyHex: fields.noteKeyHex,
+      registerEncryptionKeyHex: fields.encryptionKeyHex,
+    })
+      .then((minted) => sendIpcMessage('SPP_REGISTER_PUBLIC_KEYS', {
+        acknowledgeBroadcast: true,
+        noteKeyHex: fields.noteKeyHex,
+        encryptionKeyHex: fields.encryptionKeyHex,
+        noteKeyProofHex: fields.noteKeyProofHex,
+        encryptionKeySignatureHex: fields.encryptionKeySignatureHex,
+        ownerSignatureHex: fields.ownerSignatureHex,
+        operatorApprovalId: minted.approvalId,
+        prepareGeneration,
+      }))
+      .then(() => reconcile.refresh())
+      .catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : 'Registration could not continue. Try again.');
+      })
+      .finally(() => {
+        setBusy(null);
+        setConfirmRegister(false);
+      });
   };
 
   const approveDerivation = () => {
@@ -271,15 +340,38 @@ export function SppAccountPanel({
           type="button"
           className="btn-secondary"
           data-testid="spp-account-register"
-          data-spp-register-state="coming-soon"
-          disabled
+          data-spp-register-state={registrationAvailable ? (confirmRegister ? 'confirm' : 'ready') : 'unavailable'}
+          disabled={gateClosed || busy !== null || reconcile.reconciling}
+          onClick={registerAccount}
         >
-          {t('Registration coming soon')}
+          {!registrationAvailable
+            ? t('Registration is unavailable')
+            : busy === 'register'
+              ? t('Registering…')
+              : confirmRegister
+                ? t('Confirm Testnet registration')
+                : t('Review registration')}
         </button>
       </div>
-      <p className="text-secondary spp-fine" data-testid="spp-register-soon">
-        {t('Registration lets other people pay this account privately. It is not available yet, so nothing is submitted.')}
-      </p>
+      {!registrationAvailable ? (
+        <p className="text-secondary spp-fine" data-testid="spp-register-soon">
+          {t('Registration lets other people pay this account privately. It is not available yet, so nothing is submitted.')}
+        </p>
+      ) : null}
+      {registerNotice && !registrationAvailable ? (
+        <p className="spp-notice" data-testid="spp-register-blocked" role="status">
+          {t('Registration is turned off. Nothing was signed or sent.')}
+        </p>
+      ) : null}
+      {registrationAvailable && confirmRegister ? (
+        <div className="card" data-testid="spp-register-review" style={{ display: 'grid', gap: 6, fontSize: '0.76rem' }}>
+          <strong>{t('Review this registration')}</strong>
+          <span data-testid="spp-register-testnet-badge">{t('Testnet')}</span>
+          <span>{t('Operation: {value}', { value: t('Register public keys') })}</span>
+          <span>{t('Network fee cap: {value}', { value: maxFeeStroopsForOperation('register_public_keys') })}</span>
+          <span className="address-wrap">{t('Registry: {value}', { value: getNethermindPublicTestnetContractConfig().public_key_registry })}</span>
+        </div>
+      ) : null}
 
       {snapshot ? (
         <div

@@ -555,6 +555,92 @@ describe('trusted SPP operator approval path', () => {
     expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
   });
 
+  it('rejects verify and consume when the binding account does not match the live session', async () => {
+    const binding = registerBinding();
+    const minted = await mintTrustedSppOperatorApproval(
+      { userConfirmed: true, binding },
+      POPUP,
+      keyManager,
+    );
+    const mismatched = { userConfirmed: true as const, binding: registerBinding({ account: OTHER }) };
+    await expect(verifyTrustedSppOperatorApproval(
+      minted.approvalId,
+      mismatched,
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/account does not match the live session/);
+    await expect(consumeTrustedSppOperatorApproval(
+      minted.approvalId,
+      mismatched,
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/account does not match the live session/);
+    const verified = await verifyTrustedSppOperatorApproval(
+      minted.approvalId,
+      { userConfirmed: true, binding },
+      POPUP,
+      keyManager,
+    );
+    expect(verified.consumed).toBe(false);
+    expect(sppOperatorApprovalCount()).toBe(1);
+  });
+
+  it('consumes a presented operator approval and still stays blocked while gates are off', async () => {
+    const intent = transferIntent();
+    const session = {
+      generation: GENERATION,
+      account: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    };
+    const paymentApprovalId = mintSppPaymentApproval(intent, session);
+    const verified = verifySppPaymentApproval(paymentApprovalId, { intent, session });
+    const binding: SppOperatorApprovalBinding = {
+      action: 'transfer',
+      account: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+      generation: GENERATION,
+      registryContractId: null,
+      poolContractId: POOL,
+      amountStroops: '25',
+      recipient: OTHER,
+      maxFeeStroops: '8000000',
+      paymentApprovalId,
+      economicsDigestHex: verified.intent.economicsDigestHex ?? null,
+      registerNoteKeyHex: null,
+      registerEncryptionKeyHex: null,
+    };
+    const minted = await mintTrustedSppOperatorApproval(
+      { userConfirmed: true, binding, paymentIntent: intent },
+      POPUP,
+      keyManager,
+    );
+    const handler = createSppPrivatePaymentHandler({ keyManager });
+    await expect(handler(
+      {
+        enabled: true,
+        operation: 'transfer',
+        poolContract: POOL,
+        amountStroops: '25',
+        recipient: OTHER,
+        authorizationFingerprint: 'transfer|pool|25|',
+        maxFeeStroops: '8000000',
+        operatorApprovalId: minted.approvalId,
+        paymentApprovalId,
+        prepareGeneration: GENERATION,
+        paymentIntent: verified.intent,
+      },
+      POPUP as never,
+    )).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
+    await expect(consumeTrustedSppOperatorApproval(
+      minted.approvalId,
+      { userConfirmed: true, binding, paymentIntent: intent },
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/already used/);
+    expect(isSppTestnetBroadcastAuthorized()).toBe(false);
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
+  });
+
   it('keeps payment broadcast fail-closed while default gates stay off', async () => {
     const handler = createSppPrivatePaymentHandler({ keyManager });
     await expect(handler(

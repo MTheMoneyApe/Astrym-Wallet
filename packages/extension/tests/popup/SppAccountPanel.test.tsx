@@ -32,7 +32,21 @@ describe('SppAccountPanel register', () => {
     sendMessage.mockReset();
   });
 
+  function registrationCalls() {
+    return sendMessage.mock.calls.filter((call) => {
+      const message = call[0] as { type?: string } | undefined;
+      return message?.type === 'SPP_REGISTER_PUBLIC_KEYS' || message?.type === 'SPP_MINT_OPERATOR_APPROVAL';
+    });
+  }
+
   async function render() {
+    sendMessage.mockImplementation(async (message: { id: string; type: string }) => ({
+      id: message.id,
+      type: message.type,
+      payload: message.type === 'SPP_RECONCILE_SUBMISSIONS'
+        ? { submissions: [], failure: null }
+        : {},
+    }));
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -46,8 +60,8 @@ describe('SppAccountPanel register', () => {
   it('explains registration and does not start a request', async () => {
     await render();
     const button = host.querySelector('[data-testid="spp-account-register"]') as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toContain('Registration coming soon');
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain('Registration is unavailable');
     expect(host.querySelector('[data-testid="spp-register-soon"]')?.textContent).toContain(
       'lets other people pay this account privately',
     );
@@ -57,8 +71,11 @@ describe('SppAccountPanel register', () => {
     await act(async () => {
       button.click();
     });
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(registrationCalls()).toEqual([]);
     expect(host.querySelector('[data-testid="spp-register-review"]')).toBeNull();
+    expect(host.querySelector('[data-testid="spp-register-blocked"]')?.textContent).toContain(
+      'Nothing was signed or sent',
+    );
   });
 
   it('still builds the same registration fields the handler expects', () => {
@@ -78,8 +95,8 @@ describe('SppAccountPanel register', () => {
     const button = host.querySelector<HTMLButtonElement>('[data-testid="spp-account-register"]')!;
     for (let click = 0; click < 2; click++) {
       await act(async () => { button.click(); });
-      expect(button.disabled).toBe(true);
-      expect(sendMessage).not.toHaveBeenCalled();
+      expect(button.disabled).toBe(false);
+      expect(registrationCalls()).toEqual([]);
       expect(host.querySelector('[data-testid="spp-register-review"]')).toBeNull();
       expect(host.querySelector('[data-testid="spp-register-soon"]')?.textContent).toContain('nothing is submitted');
     }
@@ -93,8 +110,19 @@ describe('SppAccountPanel register', () => {
     // Registration can no longer start. Check the real pending account
     // refresh path as well, so no registration controls appear while busy.
     let finish!: (value: unknown) => void;
-    sendMessage.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await render();
+    sendMessage.mockImplementation((message: { id: string; type: string }) => {
+      if (message.type === 'SPP_ACCOUNT_SNAPSHOT') {
+        return new Promise(resolve => { finish = resolve; });
+      }
+      return Promise.resolve({
+        id: message.id,
+        type: message.type,
+        payload: message.type === 'SPP_RECONCILE_SUBMISSIONS'
+          ? { submissions: [], failure: null }
+          : {},
+      });
+    });
     const refresh = host.querySelector<HTMLButtonElement>('[data-testid="spp-account-refresh"]')!;
     await act(async () => { refresh.click(); });
     expect(refresh.disabled).toBe(true);
@@ -102,14 +130,14 @@ describe('SppAccountPanel register', () => {
     expect(button.disabled).toBe(true);
     expect(host.querySelector('[data-testid="spp-register-cancel"]')).toBeNull();
     await act(async () => { button.click(); });
-    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(registrationCalls()).toEqual([]);
     await act(async () => {
       finish({ id: 'refresh', type: 'SPP_ACCOUNT_SNAPSHOT', error: {
         name: 'UNAUTHORIZED', message: 'SPP_BROADCAST_AWAITING_APPROVAL', code: 'BROADCAST_AWAITING_APPROVAL',
       } });
     });
     expect(refresh.disabled).toBe(false);
-    expect(button.disabled).toBe(true);
+    expect(button.disabled).toBe(false);
     expect(host.querySelector('[data-testid="spp-register-cancel"]')).toBeNull();
     expect(host.textContent).not.toContain('on-chain ok');
   });

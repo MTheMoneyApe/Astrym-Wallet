@@ -20,6 +20,8 @@ import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
 import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../shared/sppPrivatePayments.js';
 import { isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
 import { resolveActiveStellarAddress } from '../spp/sppBoundAccount.js';
+import { consumeTrustedSppOperatorApproval } from '../spp/sppOperatorApprovalMint.js';
+import { sppSignIntentFromIpc } from '../../shared/sppSignIntentIpc.js';
 import {
   createChromeRuntimeSppHostSender,
   createSppHostPoolProxy,
@@ -36,6 +38,44 @@ export function createSppPrivatePaymentHandler(deps: { keyManager: KeyManager })
       throw Object.assign(
         new Error('SPP payment approval must originate from trusted wallet UI'),
         { name: 'UNAUTHORIZED' },
+      );
+    }
+    if (payload.operatorApprovalId) {
+      if (
+        payload.prepareGeneration == null
+        || !payload.paymentIntent
+        || !payload.paymentApprovalId
+      ) {
+        throw Object.assign(
+          new Error('SPP_OPERATOR_APPROVAL_REQUIRED: private payment requires a single-use Testnet operator approval.'),
+          { name: 'UNAUTHORIZED', code: 'BROADCAST_AWAITING_APPROVAL' },
+        );
+      }
+      const maxFeeStroops = payload.maxFeeStroops ?? maxFeeStroopsForOperation(payload.operation);
+      const paymentIntent = sppSignIntentFromIpc(payload.paymentIntent);
+      await consumeTrustedSppOperatorApproval(
+        payload.operatorApprovalId,
+        {
+          userConfirmed: true,
+          binding: {
+            action: payload.operation,
+            account: paymentIntent.account,
+            networkPassphrase: paymentIntent.networkPassphrase,
+            generation: payload.prepareGeneration,
+            registryContractId: paymentIntent.registryContractId,
+            poolContractId: payload.poolContract,
+            amountStroops: payload.amountStroops,
+            recipient: payload.operation === 'deposit' ? null : (payload.recipient ?? null),
+            maxFeeStroops,
+            paymentApprovalId: payload.paymentApprovalId,
+            economicsDigestHex: paymentIntent.economicsDigestHex ?? null,
+            registerNoteKeyHex: null,
+            registerEncryptionKeyHex: null,
+          },
+          paymentIntent,
+        },
+        sender,
+        deps.keyManager,
       );
     }
     if (!SPP_PRIVATE_PAYMENTS_AVAILABLE) {

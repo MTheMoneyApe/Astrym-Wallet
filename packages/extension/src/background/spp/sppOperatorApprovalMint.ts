@@ -166,6 +166,15 @@ function assertExplicitConfirmation(request: SppOperatorApprovalMintRequest): vo
   }
 }
 
+function assertBindingMatchesLiveSession(
+  request: SppOperatorApprovalMintRequest,
+  sessionAccount: string,
+): void {
+  if (request.binding.account !== sessionAccount) {
+    unauthorized('SPP operator approval account does not match the live session');
+  }
+}
+
 export async function mintTrustedSppOperatorApproval(
   request: SppOperatorApprovalMintRequest,
   sender: SppOperatorApprovalSender | undefined,
@@ -183,9 +192,7 @@ export async function mintTrustedSppOperatorApproval(
   assertExecutionGatesRemainOff();
   const startedEpoch = captureOperatorApprovalLease(request.binding.account);
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
-  if (request.binding.account !== session.account) {
-    unauthorized('SPP operator approval account does not match the live session');
-  }
+  assertBindingMatchesLiveSession(request, session.account);
   if (request.binding.networkPassphrase !== Networks.TESTNET) {
     unauthorized('SPP operator approval is Testnet-only; Public network is rejected');
   }
@@ -223,6 +230,7 @@ export async function verifyTrustedSppOperatorApproval(
   assertExecutionGatesRemainOff();
   const startedEpoch = captureOperatorApprovalLease(request.binding.account);
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
+  assertBindingMatchesLiveSession(request, session.account);
   assertLiveApprovalLease(startedEpoch, session.account);
   return verifySppOperatorApproval(
     approvalId,
@@ -243,6 +251,7 @@ export async function consumeTrustedSppOperatorApproval(
   assertExecutionGatesRemainOff();
   const startedEpoch = captureOperatorApprovalLease(request.binding.account);
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
+  assertBindingMatchesLiveSession(request, session.account);
   assertLiveApprovalLease(startedEpoch, session.account);
   return consumeSppOperatorApproval(
     approvalId,
