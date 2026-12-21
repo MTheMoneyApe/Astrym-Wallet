@@ -11,7 +11,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,14 @@ export const C1_MAX_TX_SIGNATURES = 1;
 export const C1_MAX_MESSAGE_SIGNATURES = 4;
 export const C1_MAX_AUTH_SIGNATURES = 4;
 export const C1_RUN_TOKEN_HEADER = 'x-c1-run-token';
+export const C1_MAX_BODY_BYTES = 256 * 1024;
+export const C1_SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Cache-Control': 'no-store',
+  'X-Frame-Options': 'DENY',
+};
 const C1_KDF_MESSAGE =
   'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.';
 
@@ -59,7 +67,9 @@ const KEY_OWNERSHIP_FILES = [
 ];
 const WORKER_SCRIPTS = [
   'dist/workers/prover-worker.js',
+  'dist/workers/prover-worker-module.js',
   'dist/workers/storage-worker.js',
+  'dist/workers/storage-worker-module.js',
 ];
 const FORBIDDEN_OPS = new Set(['deposit', 'transfer', 'withdraw']);
 const G_ADDRESS = /^G[A-Z2-7]{55}$/;
@@ -91,8 +101,12 @@ export function sanitizeText(value) {
   let text = String(value ?? '');
   text = text.replace(SECRET_SEED, '[redacted-secret]');
   text = text.replace(
-    /("?(?:secret(?:Key|Seed)?|seed|mnemonic|spendingKey|privateKey)"?\s*[:=]\s*")([^"]+)(")/gi,
-    '$1[redacted]$3',
+    /((?:secret(?:Key|Seed)?|seed|mnemonic|spendingKey|privateKey)\s*[:=]\s*)(['"]?)([^'"\s,}]+)(\2)/gi,
+    '$1$2[redacted]$2',
+  );
+  text = text.replace(
+    /(?<!txHash=)(?<!wasmSha256=)\b[0-9a-fA-F]{64}\b/g,
+    '[redacted-hex]',
   );
   return text;
 }
@@ -228,13 +242,19 @@ export function parseArgs(argv) {
   if (out.execute && out.dryRun) {
     throw new C1RunnerError('cannot combine --execute with dry-run');
   }
+  if (out.execute && out.status) {
+    throw new C1RunnerError('cannot combine --status with --execute');
+  }
   return out;
 }
 
-function readJson(path, label) {
+function readJson(path, label, hideParseDetail = false) {
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
   } catch (error) {
+    if (hideParseDetail) {
+      throw new C1RunnerError(`${label} is unreadable`);
+    }
     const detail = error instanceof Error ? error.message : String(error);
     throw new C1RunnerError(`${label} is unreadable (${detail})`);
   }
@@ -334,7 +354,7 @@ export function loadWalletPublicView(walletFile) {
   if (!existsSync(resolved) || !statSync(resolved).isFile()) {
     throw new C1RunnerError('wallet file is missing');
   }
-  const parsed = readJson(resolved, 'wallet file');
+  const parsed = readJson(resolved, 'wallet file', true);
   const records = Array.isArray(parsed)
     ? parsed
     : Array.isArray(parsed?.wallets)
@@ -575,6 +595,12 @@ export async function signRequest(sdk, keypair, body, passphrase, session = crea
       throw new C1RunnerError('C1 allows max 1 transaction signature per run');
     }
     const parsed = assertC1RegisterTransaction(sdk, input, passphrase, keypair.publicKey());
+    if (parsed instanceof sdk.FeeBumpTransaction) {
+      throw new C1RunnerError('fee-bump transactions are not allowed');
+    }
+    if (parsed.source !== keypair.publicKey()) {
+      throw new C1RunnerError('transaction source does not match the bound account');
+    }
     session.txSigns += 1;
     parsed.sign(keypair);
     return {
@@ -617,10 +643,88 @@ export function safeJoin(root, rel) {
   return resolved;
 }
 
-async function readBody(req) {
+export function c1RuntimeAllowlist() {
+  const manifest = readJson(MANIFEST_PATH, 'SPP runtime manifest');
+  return new Set(Object.keys(manifest.files ?? {}));
+}
+
+export function resolveC1RuntimeFile(root, rel) {
+  let decoded = rel;
+  try {
+    decoded = decodeURIComponent(rel);
+  } catch {
+    throw new C1RunnerError('runtime path is not valid');
+  }
+  if (!c1RuntimeAllowlist().has(decoded)) {
+    throw new C1RunnerError('runtime path is not on the C1 allowlist');
+  }
+  const joined = safeJoin(root, decoded);
+  if (!existsSync(joined) || !statSync(joined).isFile()) {
+    return null;
+  }
+  const realRoot = realpathSync(root);
+  const realFile = realpathSync(joined);
+  if (realFile !== realRoot && !realFile.startsWith(realRoot + sep)) {
+    throw new C1RunnerError('runtime path escaped the SDK root via symlink');
+  }
+  return realFile;
+}
+
+/**
+ * @param {import('node:http').IncomingHttpHeaders} headers
+ * @param {number} port
+ */
+export function assertC1LocalRequest(headers, port) {
+  const expectedHost = `127.0.0.1:${port}`;
+  if (headers.host !== expectedHost) {
+    throw new C1RunnerError('C1 host rejected a non-local Host header');
+  }
+  const origin = headers.origin;
+  if (origin !== undefined && origin !== `http://127.0.0.1:${port}`) {
+    throw new C1RunnerError('C1 host rejected a cross-origin request');
+  }
+  const fetchSite = headers['sec-fetch-site'];
+  if (
+    fetchSite !== undefined &&
+    fetchSite !== 'same-origin' &&
+    fetchSite !== 'none'
+  ) {
+    throw new C1RunnerError('C1 host rejected a cross-site request');
+  }
+}
+
+/**
+ * @param {unknown} contentType
+ */
+export function assertC1JsonContentType(contentType) {
+  if (typeof contentType !== 'string') {
+    throw new C1RunnerError('C1 host requires Content-Type application/json');
+  }
+  const normalized = contentType.trim().toLowerCase();
+  if (normalized !== 'application/json' && normalized !== 'application/json; charset=utf-8') {
+    throw new C1RunnerError('C1 host requires Content-Type application/json');
+  }
+}
+
+export async function readBody(req, maxBytes = C1_MAX_BODY_BYTES) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > maxBytes) {
+      const error = new C1RunnerError('C1 host request body exceeds the size cap');
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(buf);
+  }
   return Buffer.concat(chunks).toString('utf8');
+}
+
+function writeC1Response(res, status, headers, body) {
+  res.writeHead(status, { ...C1_SECURITY_HEADERS, ...headers });
+  res.end(body);
 }
 
 function findChrome() {
@@ -690,24 +794,23 @@ async function runBrowserHost(input) {
   const circuitLock = readJson(join(input.sdkRoot, 'dist/circuits/circuits.json'), 'circuits lock');
 
   let resultPayload = null;
+  let port = 0;
   const runToken = createC1RunToken();
   const signSession = createC1SignSession();
   const server = createServer(async (req, res) => {
     try {
+      assertC1LocalRequest(req.headers, port);
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/') {
-        res.writeHead(200, { 'content-type': MIME['.html'] });
-        res.end(readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.html')));
+        writeC1Response(res, 200, { 'content-type': MIME['.html'] }, readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.html')));
         return;
       }
       if (req.method === 'GET' && url.pathname === '/host.mjs') {
-        res.writeHead(200, { 'content-type': MIME['.mjs'] });
-        res.end(readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.mjs')));
+        writeC1Response(res, 200, { 'content-type': MIME['.mjs'] }, readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.mjs')));
         return;
       }
       if (req.method === 'GET' && url.pathname === '/config') {
-        res.writeHead(200, { 'content-type': MIME['.json'] });
-        res.end(JSON.stringify({
+        writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify({
           operation: input.operation,
           userAddress: input.address,
           rpcUrl: input.rpcUrl,
@@ -720,46 +823,51 @@ async function runBrowserHost(input) {
         return;
       }
       if (req.method === 'POST' && url.pathname === '/sign') {
+        assertC1JsonContentType(req.headers['content-type']);
         assertC1BearerToken(req.headers[C1_RUN_TOKEN_HEADER], runToken);
         if (input.operation !== 'register_public_keys') {
           throw new C1RunnerError('status mode refused a signature request');
         }
         const body = JSON.parse(await readBody(req));
         const signed = await signRequest(sdk, keypair, body, input.passphrase, signSession);
-        res.writeHead(200, { 'content-type': MIME['.json'] });
-        res.end(JSON.stringify(signed));
+        writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify(signed));
         return;
       }
       if (req.method === 'POST' && url.pathname === '/result') {
+        assertC1JsonContentType(req.headers['content-type']);
         assertC1BearerToken(req.headers[C1_RUN_TOKEN_HEADER], runToken);
         resultPayload = JSON.parse(await readBody(req));
-        res.writeHead(200, { 'content-type': MIME['.json'] });
-        res.end(JSON.stringify({ ok: true }));
+        writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify({ ok: true }));
         return;
       }
       if (req.method === 'GET' && url.pathname.startsWith('/runtime/')) {
         const rel = url.pathname.slice('/runtime/'.length);
-        const filePath = safeJoin(input.sdkRoot, rel);
-        if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-          res.writeHead(404);
-          res.end('missing');
+        const filePath = resolveC1RuntimeFile(input.sdkRoot, rel);
+        if (!filePath) {
+          writeC1Response(res, 404, { 'content-type': 'text/plain; charset=utf-8' }, 'missing');
           return;
         }
-        res.writeHead(200, { 'content-type': contentType(filePath) });
+        res.writeHead(200, { ...C1_SECURITY_HEADERS, 'content-type': contentType(filePath) });
         createReadStream(filePath).pipe(res);
         return;
       }
-      res.writeHead(404);
-      res.end('missing');
+      writeC1Response(res, 404, { 'content-type': 'text/plain; charset=utf-8' }, 'missing');
     } catch (error) {
-      res.writeHead(400, { 'content-type': MIME['.json'] });
-      res.end(JSON.stringify({ error: sanitizeText(error instanceof Error ? error.message : error) }));
+      const status = error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 413
+        ? 413
+        : 400;
+      writeC1Response(
+        res,
+        status,
+        { 'content-type': MIME['.json'] },
+        JSON.stringify({ error: sanitizeText(error instanceof Error ? error.message : error) }),
+      );
     }
   });
 
   await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
   const addressInfo = server.address();
-  const port = typeof addressInfo === 'object' && addressInfo ? addressInfo.port : 0;
+  port = typeof addressInfo === 'object' && addressInfo ? addressInfo.port : 0;
   const userData = mkdtempSync(join(tmpdir(), 'spp-c1-chrome-'));
   const chrome = spawn(findChrome(), [
     '--headless=new',
@@ -870,40 +978,44 @@ export async function runC1Register(argv, env = process.env) {
     throw new C1RunnerError('wallet file is missing signing material for the selected address');
   }
 
-  const hostResult = await runBrowserHost({
-    operation: 'register_public_keys',
-    address: selected.address,
-    secret: selected.secret,
-    sdkRoot: wasm.root,
-    rpcUrl,
-    passphrase,
-    registry,
-  });
-  selected.secret = '';
+  try {
+    const hostResult = await runBrowserHost({
+      operation: 'register_public_keys',
+      address: selected.address,
+      secret: selected.secret,
+      sdkRoot: wasm.root,
+      rpcUrl,
+      passphrase,
+      registry,
+    });
 
-  let ledger = null;
-  let confirmation = hostResult.alreadyRegistered ? 'ALREADY_REGISTERED' : 'SUBMITTED';
-  if (hostResult.txHash) {
-    const sdk = await loadStellarSdk();
-    const confirmed = await confirmTx(sdk, rpcUrl, hostResult.txHash);
-    ledger = confirmed.ledger;
-    confirmation = confirmed.status;
+    let ledger = null;
+    let confirmation = hostResult.alreadyRegistered ? 'ALREADY_REGISTERED' : 'SUBMITTED';
+    if (hostResult.txHash) {
+      const sdk = await loadStellarSdk();
+      const confirmed = await confirmTx(sdk, rpcUrl, hostResult.txHash);
+      ledger = confirmed.ledger;
+      confirmation = confirmed.status;
+    }
+
+    const lines = [
+      'mode=execute',
+      'operation=register_public_keys',
+      `userAddress=${selected.address}`,
+      `registryContractId=${registry}`,
+      `networkPassphrase=${passphrase}`,
+      `rpcUrl=${rpcUrl}`,
+      `txHash=${hostResult.txHash ?? 'none'}`,
+      `ledger=${ledger ?? 'n/a'}`,
+      `confirmation=${confirmation}`,
+      `result=${hostResult.ok ? 'PASS' : 'FAIL'}`,
+    ];
+    process.stdout.write(`${sanitizeText(lines.join('\n'))}\n`);
+    return hostResult.ok ? 0 : 1;
+  } finally {
+    selected.secret = '';
+    for (const wallet of wallets) wallet.secret = '';
   }
-
-  const lines = [
-    'mode=execute',
-    'operation=register_public_keys',
-    `userAddress=${selected.address}`,
-    `registryContractId=${registry}`,
-    `networkPassphrase=${passphrase}`,
-    `rpcUrl=${rpcUrl}`,
-    `txHash=${hostResult.txHash ?? 'none'}`,
-    `ledger=${ledger ?? 'n/a'}`,
-    `confirmation=${confirmation}`,
-    `result=${hostResult.ok ? 'PASS' : 'FAIL'}`,
-  ];
-  process.stdout.write(`${sanitizeText(lines.join('\n'))}\n`);
-  return hostResult.ok ? 0 : 1;
 }
 
 const entry = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';

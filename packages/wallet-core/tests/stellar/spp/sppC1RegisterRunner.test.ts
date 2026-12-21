@@ -3,7 +3,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,6 +13,7 @@ import {
   Keypair,
   Networks,
   Operation,
+  Transaction,
   TransactionBuilder,
   hash,
   xdr,
@@ -182,6 +183,14 @@ type C1RunnerModule = {
   ) => Promise<unknown>;
   safeJoin: (root: string, rel: string) => string;
   verifySppWorkerScripts: (sdkRoot: string) => void;
+  parseArgs: (argv: string[]) => { execute: boolean; status: boolean };
+  sanitizeText: (value: unknown) => string;
+  assertC1LocalRequest: (headers: Record<string, string | undefined>, port: number) => void;
+  assertC1JsonContentType: (contentType: unknown) => void;
+  readBody: (req: AsyncIterable<Buffer | string>, maxBytes?: number) => Promise<string>;
+  resolveC1RuntimeFile: (root: string, rel: string) => string | null;
+  C1_MAX_BODY_BYTES: number;
+  C1_SECURITY_HEADERS: Record<string, string>;
 };
 
 async function loadRunner(): Promise<C1RunnerModule> {
@@ -319,7 +328,9 @@ describe('Phase C · C1 runner review fixes', () => {
     const root = mkdtempSync(join(tmpdir(), 'spp-c1-workers-'));
     mkdirSync(join(root, 'dist/workers'), { recursive: true });
     writeFileSync(join(root, 'dist/workers/prover-worker.js'), 'tampered-prover-worker');
+    writeFileSync(join(root, 'dist/workers/prover-worker-module.js'), 'tampered-prover-worker-module');
     writeFileSync(join(root, 'dist/workers/storage-worker.js'), 'tampered-storage-worker');
+    writeFileSync(join(root, 'dist/workers/storage-worker-module.js'), 'tampered-storage-worker-module');
     expect(() => runner.verifySppWorkerScripts(root)).toThrow(/does not match the versioned manifest pin/);
 
     const vendor = join(
@@ -327,7 +338,95 @@ describe('Phase C · C1 runner review fixes', () => {
       'vendor/spp-canonical/8280c686ffc2d55c06a23aec92defb3e21850dd695bcb47a69ac45018b721027',
     );
     writeFileSync(join(root, 'dist/workers/prover-worker.js'), readFileSync(join(vendor, 'prover-worker.js')));
+    writeFileSync(join(root, 'dist/workers/prover-worker-module.js'), readFileSync(join(vendor, 'prover-worker-module.js')));
     writeFileSync(join(root, 'dist/workers/storage-worker.js'), readFileSync(join(vendor, 'storage-worker.js')));
+    writeFileSync(join(root, 'dist/workers/storage-worker-module.js'), readFileSync(join(vendor, 'storage-worker-module.js')));
     expect(() => runner.verifySppWorkerScripts(root)).not.toThrow();
+  });
+});
+
+describe('Phase C · C1 runner Marco hardening', () => {
+  it('rejects bad Host, Origin, Content-Type, and oversized bodies', async () => {
+    const runner = await loadRunner();
+    expect(() => runner.assertC1LocalRequest({ host: '127.0.0.1:9' }, 9)).not.toThrow();
+    expect(() => runner.assertC1LocalRequest({ host: 'localhost:9' }, 9)).toThrow(/Host/);
+    expect(() => runner.assertC1LocalRequest({
+      host: '127.0.0.1:9',
+      origin: 'http://evil.example',
+    }, 9)).toThrow(/cross-origin/);
+    expect(() => runner.assertC1LocalRequest({
+      host: '127.0.0.1:9',
+      origin: 'http://127.0.0.1:9',
+      'sec-fetch-site': 'cross-site',
+    }, 9)).toThrow(/cross-site/);
+    expect(() => runner.assertC1JsonContentType('application/json')).not.toThrow();
+    expect(() => runner.assertC1JsonContentType('application/json; charset=utf-8')).not.toThrow();
+    expect(() => runner.assertC1JsonContentType('text/plain')).toThrow(/application\/json/);
+
+    async function* oversized() {
+      yield Buffer.alloc(runner.C1_MAX_BODY_BYTES + 1);
+    }
+    await expect(runner.readBody(oversized())).rejects.toThrow(/size cap/);
+    expect(runner.C1_SECURITY_HEADERS['X-Content-Type-Options']).toBe('nosniff');
+    expect(runner.C1_SECURITY_HEADERS['Cache-Control']).toBe('no-store');
+    expect(runner.C1_SECURITY_HEADERS['X-Frame-Options']).toBe('DENY');
+    expect(runner.C1_SECURITY_HEADERS['Content-Security-Policy']).toContain("default-src 'none'");
+  });
+
+  it('rejects non-allowlisted runtime paths and symlink escapes', async () => {
+    const runner = await loadRunner();
+    const root = mkdtempSync(join(tmpdir(), 'spp-c1-runtime-'));
+    mkdirSync(join(root, 'dist/workers'), { recursive: true });
+    writeFileSync(join(root, 'secret.txt'), 'nope');
+    expect(() => runner.resolveC1RuntimeFile(root, 'secret.txt')).toThrow(/allowlist/);
+
+    const outside = join(mkdtempSync(join(tmpdir(), 'spp-c1-outside-')), 'escape.js');
+    writeFileSync(outside, 'escaped');
+    symlinkSync(outside, join(root, 'dist/workers/storage-worker.js'));
+    expect(() => runner.resolveC1RuntimeFile(root, 'dist/workers/storage-worker.js')).toThrow(/symlink/);
+  });
+
+  it('rejects --status combined with --execute and sanitizes unquoted secrets', async () => {
+    const runner = await loadRunner();
+    expect(() => runner.parseArgs(['--execute', '--status'])).toThrow(/cannot combine --status with --execute/);
+    const cli = runRunner(['--execute', '--status']);
+    expect(cli.status).not.toBe(0);
+    expect(combined(cli)).toMatch(/cannot combine --status with --execute/);
+
+    const sanitized = runner.sanitizeText(
+      `secretKey=${FAKE_SECRET} seed='${'ab'.repeat(32)}' hex=${'cd'.repeat(32)}`,
+    );
+    expect(sanitized).not.toContain(FAKE_SECRET);
+    expect(sanitized).not.toContain('ab'.repeat(32));
+    expect(sanitized).not.toContain('cd'.repeat(32));
+    expect(runner.sanitizeText(`txHash=${'ef'.repeat(32)}`)).toContain('ef'.repeat(32));
+  });
+
+  it('rejects fee-bump envelopes and transactions whose source is not the bound key', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const keypair = Keypair.random();
+    const other = Keypair.random();
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(other),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/source does not match/);
+
+    const inner = TransactionBuilder.fromXDR(buildRegisterXdr(keypair), Networks.TESTNET);
+    if (!(inner instanceof Transaction)) {
+      throw new Error('expected a classic inner transaction');
+    }
+    const feeBump = TransactionBuilder.buildFeeBumpTransaction(
+      keypair,
+      '200',
+      inner,
+      Networks.TESTNET,
+    );
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: feeBump.toXDR(),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/fee-bump|invalid/);
   });
 });
