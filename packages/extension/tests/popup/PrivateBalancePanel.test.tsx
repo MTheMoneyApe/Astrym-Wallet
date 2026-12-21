@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NETHERMIND_PUBLIC_XLM_POOL_CONTRACT } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../src/shared/sppPrivatePayments.js';
 import {
   privateBalanceActionLabel,
@@ -81,10 +82,38 @@ describe('PrivateBalancePanel', () => {
   }
 
   it('keeps the production private-payments gate off', () => {
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
+    expect(isSppTestnetBroadcastAuthorized()).toBe(false);
+    const markup = renderToStaticMarkup(
+      React.createElement(PrivateBalancePanel, {
+        network: 'mainnet',
+        preparePhase: 'ready',
+        nymConnected: true,
+        senderAddress: SENDER,
+        poolContract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+      }),
+    );
+    expect(markup).toBe('');
   });
 
   it('renders nothing by default while the gate is off', () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(PrivateBalancePanel, {
+        network: 'testnet',
+        preparePhase: 'ready',
+        nymConnected: true,
+        senderAddress: SENDER,
+        poolContract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+        paymentsAvailable: false,
+      }),
+    );
+    expect(markup).toBe('');
+  });
+
+  it('enables the Testnet private-payments UX flag on dev', () => {
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
+  });
+
+  it('renders Testnet private balance actions by default when the gate is on', () => {
     const markup = renderToStaticMarkup(
       React.createElement(PrivateBalancePanel, {
         network: 'testnet',

@@ -29,7 +29,11 @@ import {
 import { getSppPrivatePool, getSppHostLifecycle } from '../spp/sppPrivatePoolRegistry.js';
 import { readAllowlistedGetTransactionStatus } from '../spp/sppSubmissionReconcile.js';
 
-export function createSppPrivatePaymentHandler(deps: { keyManager: KeyManager }) {
+export function createSppPrivatePaymentHandler(deps: {
+  keyManager: KeyManager;
+  paymentsAvailable?: boolean;
+}) {
+  const paymentsAvailable = deps.paymentsAvailable ?? SPP_PRIVATE_PAYMENTS_AVAILABLE;
   return async (
     payload: ValidatedRequestPayload<'SPP_PRIVATE_PAYMENT'>,
     sender?: browser.Runtime.MessageSender,
@@ -78,7 +82,7 @@ export function createSppPrivatePaymentHandler(deps: { keyManager: KeyManager })
         deps.keyManager,
       );
     }
-    if (!SPP_PRIVATE_PAYMENTS_AVAILABLE) {
+    if (!paymentsAvailable) {
       throw Object.assign(new Error('Private payments are not available yet.'), {
         name: 'PAYMENTS_UNAVAILABLE',
         code: 'PAYMENTS_UNAVAILABLE',

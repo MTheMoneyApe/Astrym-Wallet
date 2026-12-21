@@ -39,7 +39,6 @@ import {
   resetSppBroadcastGateForTests,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { sppPaymentIdentityChecksEnabled } from '@solanym/wallet-core/src/stellar/spp/sppPaymentIdentityChecks.js';
-import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../../src/shared/sppPrivatePayments.js';
 import {
   SPP_AUTO_PREPARE_INTENT_KEY,
   SPP_PREPARE_STATUS_KEY,
@@ -371,7 +370,6 @@ describe('trusted SPP operator approval path', () => {
       keyManager,
     )).rejects.toThrow(/already used/);
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
     expect(sppPaymentIdentityChecksEnabled()).toBe(false);
   });
 
@@ -552,7 +550,6 @@ describe('trusted SPP operator approval path', () => {
       keyManager,
     )).rejects.toThrow(/already used/);
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
   it('rejects verify and consume when the binding account does not match the live session', async () => {
@@ -638,7 +635,6 @@ describe('trusted SPP operator approval path', () => {
       keyManager,
     )).rejects.toThrow(/already used/);
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
   it('keeps payment broadcast fail-closed while default gates stay off', async () => {
@@ -654,6 +650,5 @@ describe('trusted SPP operator approval path', () => {
       POPUP as never,
     )).rejects.toMatchObject({ code: 'BROADCAST_AWAITING_APPROVAL' });
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 });
