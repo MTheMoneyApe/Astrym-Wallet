@@ -1509,6 +1509,56 @@ export const messages: Record<string, MessageRow> = {
     es: 'Los pagos privados todavía no están disponibles.',
     'zh-CN': '隐私支付暂未开放。',
   },
+  'Private payments are not available yet. Nothing is signed or sent.': {
+    en: 'Private payments are not available yet. Nothing is signed or sent.',
+    es: 'Los pagos privados todavía no están disponibles. No se firma ni se envía nada.',
+    'zh-CN': '隐私支付暂未开放。不会签名或发送任何内容。',
+  },
+  'Private send is turned off. Nothing was signed or sent.': {
+    en: 'Private send is turned off. Nothing was signed or sent.',
+    es: 'El envío privado está desactivado. No se firmó ni se envió nada.',
+    'zh-CN': '隐私发送已关闭。未签名或发送任何内容。',
+  },
+  'Private send is unavailable': {
+    en: 'Private send is unavailable',
+    es: 'El envío privado no está disponible',
+    'zh-CN': '隐私发送不可用',
+  },
+  'Confirm Testnet private send': {
+    en: 'Confirm Testnet private send',
+    es: 'Confirmar envío privado en Testnet',
+    'zh-CN': '确认测试网隐私发送',
+  },
+  'This confirmation is for Testnet only. It does not turn private payments on.': {
+    en: 'This confirmation is for Testnet only. It does not turn private payments on.',
+    es: 'Esta confirmación es solo para Testnet. No activa los pagos privados.',
+    'zh-CN': '此确认仅适用于测试网。不会开启隐私支付。',
+  },
+  'Checking private send status…': {
+    en: 'Checking private send status…',
+    es: 'Comprobando el estado del envío privado…',
+    'zh-CN': '正在核对隐私发送状态…',
+  },
+  'Could not check private send status. Try again.': {
+    en: 'Could not check private send status. Try again.',
+    es: 'No se pudo comprobar el estado del envío privado. Inténtalo de nuevo.',
+    'zh-CN': '无法核对隐私发送状态。请重试。',
+  },
+  'Private send {fingerprint}: {state}': {
+    en: 'Private send {fingerprint}: {state}',
+    es: 'Envío privado {fingerprint}: {state}',
+    'zh-CN': '隐私发送 {fingerprint}：{state}',
+  },
+  Pending: { en: 'Pending', es: 'Pendiente', 'zh-CN': '待处理' },
+  Confirmed: { en: 'Confirmed', es: 'Confirmado', 'zh-CN': '已确认' },
+  Failed: { en: 'Failed', es: 'Fallido', 'zh-CN': '失败' },
+  Unknown: { en: 'Unknown', es: 'Desconocido', 'zh-CN': '未知' },
+  'Check status again': {
+    en: 'Check status again',
+    es: 'Volver a comprobar el estado',
+    'zh-CN': '再次核对状态',
+  },
+  Testnet: { en: 'Testnet', es: 'Testnet', 'zh-CN': '测试网' },
   'Coming soon': { en: 'Coming soon', es: 'Próximamente', 'zh-CN': '即将推出' },
   'Preparing': { en: 'Preparing', es: 'Preparando', 'zh-CN': '准备中' },
   'Generating proof': { en: 'Generating proof', es: 'Generando la prueba', 'zh-CN': '正在生成证明' },
@@ -1706,6 +1756,37 @@ export const messages: Record<string, MessageRow> = {
     es: 'El registro estará disponible pronto',
     'zh-CN': '注册即将推出',
   },
+  'Registration is unavailable': {
+    en: 'Registration is unavailable',
+    es: 'El registro no está disponible',
+    'zh-CN': '注册不可用',
+  },
+  'Registration is turned off. Nothing was signed or sent.': {
+    en: 'Registration is turned off. Nothing was signed or sent.',
+    es: 'El registro está desactivado. No se firmó ni se envió nada.',
+    'zh-CN': '注册已关闭。未签名或发送任何内容。',
+  },
+  'Review registration': {
+    en: 'Review registration',
+    es: 'Revisar registro',
+    'zh-CN': '查看注册',
+  },
+  'Confirm Testnet registration': {
+    en: 'Confirm Testnet registration',
+    es: 'Confirmar registro en Testnet',
+    'zh-CN': '确认测试网注册',
+  },
+  'Registering…': { en: 'Registering…', es: 'Registrando…', 'zh-CN': '正在注册…' },
+  'Review this registration': {
+    en: 'Review this registration',
+    es: 'Revisa este registro',
+    'zh-CN': '请核对这次注册',
+  },
+  'Register public keys': {
+    en: 'Register public keys',
+    es: 'Registrar claves públicas',
+    'zh-CN': '注册公钥',
+  },
   'Registration lets other people pay this account privately. It is not available yet, so nothing is submitted.': {
     en: 'Registration lets other people pay this account privately. It is not available yet, so nothing is submitted.',
     es: 'El registro permite que otras personas paguen a esta cuenta en privado. Todavía no está disponible, así que no se envía nada.',
@@ -1750,11 +1831,6 @@ export const messages: Record<string, MessageRow> = {
     en: 'Private send needs attention',
     es: 'El envío privado necesita atención',
     'zh-CN': '隐私发送需要处理',
-  },
-  'Private send is unavailable': {
-    en: 'Private send is unavailable',
-    es: 'El envío privado no está disponible',
-    'zh-CN': '隐私发送不可用',
   },
   'Private send: {value}': {
     en: 'Private send: {value}',

@@ -10,7 +10,7 @@ import {
   type SppOperatorApprovalMintRequest,
 } from '../spp/sppOperatorApprovalMint.js';
 import type { SppOperatorApprovalBinding } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
-import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
+import { sppSignIntentFromIpc } from '../../shared/sppSignIntentIpc.js';
 import type browser from 'webextension-polyfill';
 
 function bindingFromPayload(
@@ -43,7 +43,7 @@ export function createSppMintOperatorApprovalHandler(deps: { keyManager: KeyMana
       binding: bindingFromPayload(payload),
     };
     if (payload.paymentIntent) {
-      request.paymentIntent = payload.paymentIntent as SppSignIntent;
+      request.paymentIntent = sppSignIntentFromIpc(payload.paymentIntent);
     }
     const minted = await mintTrustedSppOperatorApproval(
       request,

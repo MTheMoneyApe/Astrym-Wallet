@@ -19,10 +19,22 @@ vi.mock('../../src/popup/ipc.js', () => ({
 import { SppPrivateSend } from '../../src/popup/SppPrivateSend.js';
 
 const RECIPIENT = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
+const SENDER = 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6';
+const PAYMENT_APPROVAL_ID = '11111111-1111-4111-8111-111111111111';
+const OPERATOR_APPROVAL_ID = '22222222-2222-4222-8222-222222222222';
 
 describe('SppPrivateSend', () => {
   let host: HTMLDivElement;
   let root: Root;
+  let reconcileResult: {
+    submissions: Array<{
+      fingerprint: string;
+      locked: boolean;
+      pending: boolean;
+      confirmation: 'confirmed' | 'failed' | 'unknown';
+    }>;
+    failure: { name: string; message: string } | null;
+  } | undefined;
 
   afterEach(() => {
     act(() => {
@@ -30,9 +42,19 @@ describe('SppPrivateSend', () => {
     });
     host?.remove();
     sendIpcMessage.mockReset();
+    reconcileResult = undefined;
   });
 
+  function ipcCalls() {
+    return sendIpcMessage.mock.calls.filter((call) => call[0] !== 'SPP_RECONCILE_SUBMISSIONS');
+  }
+
   async function render(props: Partial<React.ComponentProps<typeof SppPrivateSend>> = {}) {
+    if (!reconcileResult) reconcileResult = { submissions: [], failure: null };
+    sendIpcMessage.mockImplementation(async (type: unknown) => {
+      if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
+      return {};
+    });
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -41,9 +63,13 @@ describe('SppPrivateSend', () => {
         <SppPrivateSend
           poolContract={NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}
           preparePhase="ready"
+          prepareGeneration={11}
           nymConnected
           amount="1"
           destination={RECIPIENT}
+          {...(props.senderAddress === undefined && !('senderAddress' in props)
+            ? { senderAddress: SENDER }
+            : {})}
           {...props}
         />,
       );
@@ -67,43 +93,60 @@ describe('SppPrivateSend', () => {
   }
 
   it('checks private funds and recipient without authorizing or submitting', async () => {
-    sendIpcMessage.mockResolvedValueOnce(synced).mockResolvedValueOnce(lookup);
     await render({ senderAddress });
+    sendIpcMessage.mockImplementation(async (type: unknown) => {
+      if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
+      if (type === 'SPP_ACCOUNT_SYNC') return synced;
+      if (type === 'SPP_RECIPIENT_LOOKUP') return lookup;
+      return {};
+    });
     await check();
     expect(host.textContent).toContain('Pool fee per step · 0.001 XLM');
     expect(host.textContent).toContain('Recipient keys found');
-    expect(sendIpcMessage.mock.calls).toEqual([['SPP_ACCOUNT_SYNC', {}], ['SPP_RECIPIENT_LOOKUP', { address: RECIPIENT }]]);
+    expect(ipcCalls()).toEqual([['SPP_ACCOUNT_SYNC', {}], ['SPP_RECIPIENT_LOOKUP', { address: RECIPIENT }]]);
   });
 
   it('stops before lookup for a spend above the SDK maximum', async () => {
-    sendIpcMessage.mockResolvedValueOnce(synced);
     await render({ senderAddress, amount: '2' });
+    sendIpcMessage.mockImplementation(async (type: unknown) => {
+      if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
+      if (type === 'SPP_ACCOUNT_SYNC') return synced;
+      return {};
+    });
     await check();
     expect(host.textContent).toContain('exceeds');
-    expect(sendIpcMessage).toHaveBeenCalledTimes(1);
+    expect(ipcCalls()).toEqual([['SPP_ACCOUNT_SYNC', {}]]);
   });
 
   it('does not trust an incomplete registry', async () => {
-    sendIpcMessage.mockResolvedValueOnce(synced).mockResolvedValueOnce({ ...lookup, registryFullySynced: null });
     await render({ senderAddress });
+    sendIpcMessage.mockImplementation(async (type: unknown) => {
+      if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
+      if (type === 'SPP_ACCOUNT_SYNC') return synced;
+      if (type === 'SPP_RECIPIENT_LOOKUP') return { ...lookup, registryFullySynced: null };
+      return {};
+    });
     await check();
     expect(host.textContent).toContain('Registry check incomplete');
     expect(host.textContent).not.toContain('Recipient keys found');
   });
 
   it('disables private send with a coming-soon notice instead of a blocked economics error', async () => {
-    await render();
+    await render({ senderAddress: '' });
     const button = host.querySelector('[data-testid="spp-private-submit"]') as HTMLButtonElement;
-    expect(host.getAttribute('data-spp-payments') ?? host.querySelector('[data-spp-payments]')?.getAttribute('data-spp-payments')).toBe('soon');
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toContain('Coming soon');
-    expect(host.textContent).toContain('Private payments are not available yet.');
+    expect(host.querySelector('[data-spp-payments]')?.getAttribute('data-spp-payments')).toBe('soon');
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain('Private send is unavailable');
+    expect(host.textContent).toContain('Private payments are not available yet. Nothing is signed or sent.');
     expect(host.textContent).not.toContain('SPP_POOL_ECONOMICS_NOT_VERIFIED');
     expect(host.textContent).not.toContain('public_amount');
     await act(async () => {
       button.click();
     });
-    expect(sendIpcMessage).not.toHaveBeenCalled();
+    expect(ipcCalls()).toEqual([]);
+    expect(host.querySelector('[data-testid="spp-payments-blocked"]')?.textContent).toContain(
+      'Nothing was signed or sent',
+    );
     expect(host.textContent).not.toContain('BLOCKED');
   });
 
@@ -136,14 +179,33 @@ describe('SppPrivateSend', () => {
     expect(onRetryPrepare).toHaveBeenCalledTimes(1);
   });
 
-  it('tracks proving in flight and passes ledger confirmation and hashes', async () => {
-    let resolveSend: (value: unknown) => void = () => {};
-    sendIpcMessage.mockImplementation(
-      () => new Promise((resolve) => {
-        resolveSend = resolve;
-      }),
-    );
+  it('shows an explicit Testnet confirmation and mints a single-use operator approval', async () => {
     await render({ paymentsAvailable: true });
+    sendIpcMessage.mockImplementation(async (type: unknown) => {
+      if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
+      if (type === 'SPP_MINT_PAYMENT_APPROVAL') {
+        return { approvalId: PAYMENT_APPROVAL_ID, broadcastAuthorized: false, paymentsAvailable: false };
+      }
+      if (type === 'SPP_MINT_OPERATOR_APPROVAL') {
+        return {
+          approvalId: OPERATOR_APPROVAL_ID,
+          challengeHex: 'ab'.repeat(32),
+          expiresAtMs: Date.now() + 60_000,
+          broadcastAuthorized: false,
+          paymentsAvailable: false,
+        };
+      }
+      if (type === 'SPP_PRIVATE_PAYMENT') {
+        return {
+          operation: 'transfer',
+          txHash: 'hash-1',
+          txHashes: ['hash-1'],
+          rpcRoutedViaNym: true,
+          confirmation: 'confirmed',
+        };
+      }
+      return {};
+    });
     const button = host.querySelector('[data-testid="spp-private-submit"]') as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(button.textContent).toContain('Review private send');
@@ -151,20 +213,64 @@ describe('SppPrivateSend', () => {
     await act(async () => {
       button.click();
     });
-    expect(sendIpcMessage).not.toHaveBeenCalled();
+    expect(ipcCalls()).toEqual([]);
     expect(host.querySelector('[data-testid="spp-private-auth-summary"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="spp-private-testnet-badge"]')?.textContent).toContain('Testnet');
+    expect(host.textContent).toContain('Network fee cap');
     expect(host.textContent).not.toContain('public_amount');
 
+    await act(async () => {
+      button.click();
+    });
+    const mintCall = ipcCalls().find((call) => call[0] === 'SPP_MINT_OPERATOR_APPROVAL');
+    expect(mintCall?.[1]).toMatchObject({
+      userConfirmed: true,
+      paymentApprovalId: PAYMENT_APPROVAL_ID,
+    });
+    const payCall = ipcCalls().find((call) => call[0] === 'SPP_PRIVATE_PAYMENT');
+    expect(payCall?.[1]).toMatchObject({
+      operatorApprovalId: OPERATOR_APPROVAL_ID,
+      paymentApprovalId: PAYMENT_APPROVAL_ID,
+    });
+    expect(host.querySelector('[data-testid="spp-private-route-status"]')?.getAttribute('data-status')).toBe('confirmed');
+    expect(host.textContent).toContain('hash-1');
+    expect(host.querySelector('[data-testid="spp-spinner"]')).toBeNull();
+  });
+
+  it('tracks proving in flight and passes ledger confirmation and hashes', async () => {
+    let resolveSend: (value: unknown) => void = () => {};
+    await render({ paymentsAvailable: true });
+    sendIpcMessage.mockImplementation((type: unknown) => {
+      if (type === 'SPP_RECONCILE_SUBMISSIONS') return Promise.resolve(reconcileResult ?? { submissions: [], failure: null });
+      if (type === 'SPP_MINT_PAYMENT_APPROVAL') {
+        return Promise.resolve({ approvalId: PAYMENT_APPROVAL_ID, broadcastAuthorized: false, paymentsAvailable: false });
+      }
+      if (type === 'SPP_MINT_OPERATOR_APPROVAL') {
+        return Promise.resolve({
+          approvalId: OPERATOR_APPROVAL_ID,
+          challengeHex: 'ab'.repeat(32),
+          expiresAtMs: Date.now() + 60_000,
+          broadcastAuthorized: false,
+          paymentsAvailable: false,
+        });
+      }
+      if (type === 'SPP_PRIVATE_PAYMENT') {
+        return new Promise((resolve) => {
+          resolveSend = resolve;
+        });
+      }
+      return Promise.resolve({});
+    });
+    const button = host.querySelector('[data-testid="spp-private-submit"]') as HTMLButtonElement;
+    await act(async () => {
+      button.click();
+    });
     await act(async () => {
       button.click();
     });
     expect(host.querySelector('[data-step="proving"]')?.getAttribute('data-state')).toBe('current');
     expect(host.querySelector('[data-testid="spp-spinner"]')).not.toBeNull();
     expect(button.textContent).toContain('Generating proof');
-    expect(sendIpcMessage).toHaveBeenCalledTimes(1);
-    const payload = sendIpcMessage.mock.calls[0]?.[1] as { authorizationFingerprint: string; amountStroops: string };
-    expect(payload.amountStroops).toBe('10000000');
-    expect(payload.authorizationFingerprint).toContain('transfer');
 
     await act(async () => {
       resolveSend({
@@ -177,6 +283,83 @@ describe('SppPrivateSend', () => {
     });
     expect(host.querySelector('[data-testid="spp-private-route-status"]')?.getAttribute('data-status')).toBe('confirmed');
     expect(host.textContent).toContain('hash-1');
-    expect(host.querySelector('[data-testid="spp-spinner"]')).toBeNull();
+  });
+
+  it('renders reconcile pending, confirmed, failed, and retryable states without a dead end', async () => {
+    reconcileResult = {
+      submissions: [{
+        fingerprint: `transfer|${NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}|10000000|${RECIPIENT}`,
+        locked: true,
+        pending: true,
+        confirmation: 'unknown',
+      }],
+      failure: null,
+    };
+    await render({ senderAddress: '' });
+    sendIpcMessage.mockImplementation(async (type: unknown) => {
+      if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
+      return {};
+    });
+    await act(async () => {
+      root.render(
+        <SppPrivateSend
+          poolContract={NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}
+          preparePhase="ready"
+          prepareGeneration={11}
+          nymConnected
+          amount="1"
+          destination={RECIPIENT}
+        />,
+      );
+    });
+    expect(host.querySelector('[data-testid="spp-reconcile-row"]')?.getAttribute('data-pending')).toBe('yes');
+    expect(host.textContent).toContain('Pending');
+    expect(host.textContent).toContain('transfer ·');
+    expect(host.textContent).not.toContain(`${NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}|10000000`);
+
+    reconcileResult = {
+      submissions: [{
+        fingerprint: 'fp-failed-01',
+        locked: false,
+        pending: false,
+        confirmation: 'failed',
+      }],
+      failure: null,
+    };
+    await act(async () => {
+      host.querySelector('[data-testid="spp-private-submit"]')?.dispatchEvent(new Event('click'));
+    });
+    await act(async () => {
+      root.render(
+        <SppPrivateSend
+          poolContract={NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}
+          preparePhase="ready"
+          prepareGeneration={11}
+          nymConnected
+          amount="1"
+          destination={RECIPIENT}
+          key="failed"
+        />,
+      );
+    });
+    expect(host.textContent).toContain('Failed');
+    const retry = host.querySelector('[data-testid="spp-reconcile-retry"]') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    expect(retry.disabled).toBe(false);
+
+    reconcileResult = {
+      submissions: [{
+        fingerprint: 'fp-confirmed-01',
+        locked: false,
+        pending: false,
+        confirmation: 'confirmed',
+      }],
+      failure: null,
+    };
+    await act(async () => {
+      retry.click();
+    });
+    expect(host.textContent).toContain('Confirmed');
+    expect(host.querySelector('[data-testid="spp-private-submit"]')).not.toBeNull();
   });
 });

@@ -624,6 +624,7 @@ export function Send({
                 senderAddress={accountAddress}
                 poolContract={privatePoolContract}
                 preparePhase={privatePreparePhase}
+                prepareGeneration={privatePrepareGeneration}
                 prepareMessage={privatePrepareMessage}
                 prepareUpdatedAt={privatePrepareUpdatedAt}
                 nymConnected={privatePaymentsEnabled}
@@ -633,6 +634,8 @@ export function Send({
                 preparePhase={privatePreparePhase}
                 prepareGeneration={privatePrepareGeneration}
                 nymConnected={privatePaymentsEnabled}
+                senderAddress={accountAddress}
+                poolContract={privatePoolContract}
                 {...(privateKdfDomain ? { kdfDomain: privateKdfDomain } : {})}
               />
             </>

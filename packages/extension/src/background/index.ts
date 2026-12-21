@@ -47,6 +47,7 @@ import { createSppPrivatePaymentHandler } from './handlers/sppPrivatePaymentHand
 import { createSppRetryPrepareHandler } from './handlers/sppRetryPrepareHandler.js';
 import { createSppKeyDerivationApprovalHandler } from './handlers/sppKeyDerivationApprovalHandler.js';
 import { createSppMintOperatorApprovalHandler } from './handlers/sppOperatorApprovalHandler.js';
+import { createSppMintPaymentApprovalHandler } from './handlers/sppPaymentApprovalHandler.js';
 import { createSppStorageUnlockApprovalHandler } from './handlers/sppStorageUnlockApprovalHandler.js';
 import {
   createSppAccountSnapshotHandler,
@@ -216,6 +217,7 @@ function initBackgroundSynchronous() {
   router.registerHandler('SPP_RETRY_PREPARE', createSppRetryPrepareHandler());
   router.registerHandler('SPP_AUTHORIZE_KEY_DERIVATION', createSppKeyDerivationApprovalHandler({ keyManager }));
   router.registerHandler('SPP_MINT_OPERATOR_APPROVAL', createSppMintOperatorApprovalHandler({ keyManager }));
+  router.registerHandler('SPP_MINT_PAYMENT_APPROVAL', createSppMintPaymentApprovalHandler({ keyManager }));
   router.registerHandler('SPP_AUTHORIZE_STORAGE_UNLOCK', createSppStorageUnlockApprovalHandler({ keyManager }));
   router.registerHandler('SPP_ACCOUNT_SNAPSHOT', createSppAccountSnapshotHandler());
   router.registerHandler('SPP_RECIPIENT_LOOKUP', createSppRecipientLookupHandler());

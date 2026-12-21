@@ -520,6 +520,65 @@ export const NymPublicDataFetchResponseSchema = z.object({
   transportFetchInvoked: z.boolean(),
 });
 
+const SppHex32Schema = z.string().regex(/^[0-9a-fA-F]{64}$/);
+const SppHex64Schema = z.string().regex(/^[0-9a-fA-F]{128}$/);
+const SppHexBytesSchema = z.string().regex(/^(?:[0-9a-fA-F]{2})+$/).max(400_000);
+const SppBase64XdrSchema = z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(400_000);
+const SppContractIdSchema = z.string().min(56).max(56);
+const SppAccountIdSchema = z.string().min(56).max(56);
+const SppPositiveStroopsSchema = z.string().regex(/^[1-9][0-9]*$/).max(32);
+const SppStroopsSchema = z.string().regex(/^-?[0-9]+$/).max(40);
+
+export const SppNoteOpeningSchema = z.strictObject({
+  notePublicKeyHex: SppHex32Schema,
+  amountStroops: SppStroopsSchema,
+  blindingHex: SppHex32Schema,
+});
+
+export const SppPoolEconomicsBindingSchema = z.strictObject({
+  extAmountStroops: SppStroopsSchema,
+  poolFeeStroops: SppStroopsSchema,
+  txFeeStroops: SppStroopsSchema,
+  publicAmountStroops: SppStroopsSchema,
+  extRecipient: z.string().min(1).max(128),
+  outputCommitment0Hex: SppHex32Schema,
+  outputCommitment1Hex: SppHex32Schema,
+  extDataHashHex: SppHex32Schema,
+  proofScValXdr: SppBase64XdrSchema,
+  extDataScValXdr: SppBase64XdrSchema,
+  authTreeXdr: SppBase64XdrSchema,
+  quoteTransactionXdr: SppBase64XdrSchema,
+  ownNoteKeyHex: SppHex32Schema,
+  recipientNoteKeyHex: SppHex32Schema,
+  expectedChangeStroops: SppStroopsSchema,
+  output0: SppNoteOpeningSchema.nullable(),
+  output1: SppNoteOpeningSchema.nullable(),
+  encryptedOutput0Sha256: SppHex32Schema,
+  encryptedOutput1Sha256: SppHex32Schema,
+});
+
+/** Strict IPC shape for {@link SppSignIntent}. Unknown keys are rejected. */
+export const SppSignIntentSchema = z.strictObject({
+  operation: z.enum(['register_public_keys', 'deposit', 'transfer', 'withdraw']),
+  amountStroops: SppPositiveStroopsSchema.nullable(),
+  recipient: SppAccountIdSchema.nullable(),
+  networkPassphrase: z.string().min(1).max(128),
+  poolContractId: SppContractIdSchema.nullable(),
+  registryContractId: SppContractIdSchema.nullable(),
+  tokenContractId: SppContractIdSchema.nullable(),
+  registerNoteKeyHex: SppHex32Schema.nullable(),
+  registerEncryptionKeyHex: SppHex32Schema.nullable(),
+  registerNoteKeyProofHex: SppHexBytesSchema.nullable(),
+  registerEncryptionKeySignatureHex: SppHex64Schema.nullable(),
+  registerOwnerSignatureHex: SppHex64Schema.nullable(),
+  maxFeeStroops: SppPositiveStroopsSchema,
+  minResourceFeeStroops: SppPositiveStroopsSchema.nullable(),
+  account: SppAccountIdSchema,
+  exactMessage: z.string().min(1).max(2_000).nullable(),
+  economics: SppPoolEconomicsBindingSchema.nullable().optional(),
+  economicsDigestHex: SppHex32Schema.nullable().optional(),
+});
+
 // ==========================================
 // Zod Router Types Map
 // ==========================================
@@ -752,12 +811,24 @@ export const MessageSchemas = {
       economicsDigestHex: z.string().regex(/^[0-9a-fA-F]{64}$/).nullable().optional(),
       registerNoteKeyHex: z.string().regex(/^[0-9a-fA-F]{64}$/).nullable().optional(),
       registerEncryptionKeyHex: z.string().regex(/^[0-9a-fA-F]{64}$/).nullable().optional(),
-      paymentIntent: z.unknown().optional(),
+      paymentIntent: SppSignIntentSchema.optional(),
     }),
     response: z.object({
       approvalId: z.string().uuid(),
       challengeHex: z.string().regex(/^[0-9a-f]{64}$/),
       expiresAtMs: z.number().int().positive(),
+      broadcastAuthorized: z.literal(false),
+      paymentsAvailable: z.literal(false),
+    }),
+  },
+  SPP_MINT_PAYMENT_APPROVAL: {
+    request: z.strictObject({
+      userConfirmed: z.literal(true),
+      prepareGeneration: z.number().int().positive(),
+      intent: SppSignIntentSchema,
+    }),
+    response: z.object({
+      approvalId: z.string().uuid(),
       broadcastAuthorized: z.literal(false),
       paymentsAvailable: z.literal(false),
     }),
@@ -800,6 +871,7 @@ export const MessageSchemas = {
       operatorApprovalId: z.string().uuid().optional(),
       paymentApprovalId: z.string().uuid().optional(),
       prepareGeneration: z.number().int().positive().optional(),
+      paymentIntent: SppSignIntentSchema.optional(),
     }),
     response: z.object({
       operation: z.enum(['deposit', 'transfer', 'withdraw']),

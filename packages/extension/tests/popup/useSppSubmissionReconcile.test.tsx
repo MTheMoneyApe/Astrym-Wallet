@@ -57,6 +57,7 @@ describe('useSppSubmissionReconcile', () => {
         confirmation: 'unknown',
       }],
       failure: null,
+      reconciling: false,
     };
     expect(sendIpcMessage).toHaveBeenCalledWith('SPP_RECONCILE_SUBMISSIONS', {});
     expect(container.querySelector('[data-testid="locks"]')?.textContent).toBe(JSON.stringify(snapshot));
