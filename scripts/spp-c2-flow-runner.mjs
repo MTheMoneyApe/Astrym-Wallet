@@ -354,6 +354,40 @@ export function parseAmountXlm(amountXlm) {
 }
 
 /**
+ * Single-step runs use `--amount` directly. `--step all` scales so each later
+ * step can pay the pool fee from private notes:
+ * deposit = amount + 2*fee, transfer = amount + fee, withdraw = amount.
+ * @param {string} step
+ * @param {bigint} amountStroops
+ */
+export function resolveC2StepAmounts(step, amountStroops) {
+  if (typeof amountStroops !== 'bigint' || amountStroops <= 0n) {
+    throw new C2RunnerError('amount must be greater than 0 Testnet XLM');
+  }
+  if (step !== 'all') {
+    if (amountStroops > C2_MAX_AMOUNT_STROOPS) {
+      throw new C2RunnerError(
+        `amount (${amountStroops.toString()} stroops) exceeds the C2 ceiling of ${C2_MAX_AMOUNT_STROOPS.toString()} stroops`,
+      );
+    }
+    return {
+      deposit: amountStroops,
+      transfer: amountStroops,
+      withdraw: amountStroops,
+    };
+  }
+  const deposit = amountStroops + 2n * C2_POOL_APPLICATION_FEE_STROOPS;
+  const transfer = amountStroops + C2_POOL_APPLICATION_FEE_STROOPS;
+  const withdraw = amountStroops;
+  if (deposit > C2_MAX_AMOUNT_STROOPS) {
+    throw new C2RunnerError(
+      `--step all deposit amount (${deposit.toString()} stroops) exceeds the C2 ceiling of ${C2_MAX_AMOUNT_STROOPS.toString()} stroops`,
+    );
+  }
+  return { deposit, transfer, withdraw };
+}
+
+/**
  * @param {{ execute: boolean, env?: NodeJS.ProcessEnv }} input
  */
 export function resolveAuthorization(input) {
@@ -925,13 +959,18 @@ function readTransactFacts(sdk, args, boundAccount) {
 }
 
 function assertPaymentEconomics(step, facts, amountStroops, walletA, walletB, withdrawTo, pins = resolveC2Deployment()) {
+  if (typeof amountStroops !== 'bigint' || amountStroops <= 0n || amountStroops > C2_MAX_AMOUNT_STROOPS) {
+    throw new C2RunnerError(
+      `payment amount (${String(amountStroops)} stroops) exceeds the C2 ceiling of ${C2_MAX_AMOUNT_STROOPS.toString()} stroops`,
+    );
+  }
   if (step === 'deposit') {
     const expected = amountStroops + C2_POOL_APPLICATION_FEE_STROOPS;
     if (facts.extAmount !== expected) {
       throw new C2RunnerError('deposit ext_amount must be the logical amount plus the pool fee');
     }
-    if (facts.recipient !== walletA) {
-      throw new C2RunnerError('deposit recipient must be wallet A');
+    if (facts.recipient !== pins.pool) {
+      throw new C2RunnerError('deposit recipient must be the pool');
     }
     return;
   }
@@ -945,8 +984,14 @@ function assertPaymentEconomics(step, facts, amountStroops, walletA, walletB, wi
     return;
   }
   if (step === 'withdraw') {
-    if (facts.extAmount !== -amountStroops) {
+    if (facts.extAmount >= 0n || facts.extAmount !== -amountStroops) {
       throw new C2RunnerError('withdraw ext_amount must be the negative of the logical amount');
+    }
+    const withdrawn = -facts.extAmount;
+    if (withdrawn > C2_MAX_AMOUNT_STROOPS) {
+      throw new C2RunnerError(
+        `withdraw amount (${withdrawn.toString()} stroops) exceeds the C2 ceiling of ${C2_MAX_AMOUNT_STROOPS.toString()} stroops`,
+      );
     }
     const expectedRecipient = withdrawTo || walletB;
     if (facts.recipient !== expectedRecipient) {
@@ -1210,7 +1255,14 @@ export async function signRequest(sdk, wallets, body, passphrase, session, inten
       throw new C2RunnerError('signer address does not match the wallet bound to this step');
     }
     keypair = resolveSignKeypair(sdk, wallets, signerAddress);
-    const stepIntent = { ...intent, step };
+    const runStep = intent.runStep ?? step;
+    const stepAmounts = resolveC2StepAmounts(runStep, intent.amountStroops);
+    const stepAmount = step === 'deposit'
+      ? stepAmounts.deposit
+      : step === 'transfer'
+        ? stepAmounts.transfer
+        : stepAmounts.withdraw;
+    const stepIntent = { ...intent, step, amountStroops: stepAmount };
     const pins = intent.pins ?? resolveC2Deployment();
     if (kind === 'message') {
       assertC2SignMessage(input, pins);
@@ -1438,8 +1490,10 @@ async function runBrowserHost(input) {
   const bootnodeUrl = input.bootnodeUrl ?? null;
   const securityHeaders = c2SecurityHeaders(input.rpcUrl, bootnodeUrl);
   const allowedSteps = input.step === 'all' ? ['deposit', 'transfer', 'withdraw'] : [input.step];
+  const stepAmounts = resolveC2StepAmounts(input.step, input.amountStroops);
   const intent = {
     amountStroops: input.amountStroops,
+    runStep: input.step,
     walletA: input.walletA,
     walletB: input.walletB,
     withdrawTo: input.withdrawTo,
@@ -1465,6 +1519,10 @@ async function runBrowserHost(input) {
           walletB: input.walletB,
           withdrawTo: input.withdrawTo,
           amountStroops: input.amountStroops.toString(),
+          poolFeeStroops: C2_POOL_APPLICATION_FEE_STROOPS.toString(),
+          depositAmountStroops: stepAmounts.deposit.toString(),
+          transferAmountStroops: stepAmounts.transfer.toString(),
+          withdrawAmountStroops: stepAmounts.withdraw.toString(),
           rpcUrl: input.rpcUrl,
           networkPassphrase: input.passphrase,
           poolContractId: input.pool,
@@ -1599,6 +1657,7 @@ export async function runC2Flow(argv, env = process.env) {
   const pool = assertPoolContractId(args.pool, pins.pool);
   const bootnodeUrl = args.bootnodeUrl == null ? null : assertC2BootnodeUrl(args.bootnodeUrl);
   const amount = parseAmountXlm(args.amountXlm);
+  resolveC2StepAmounts(args.step, amount.amountStroops);
   verifyPinnedDeployments(pins);
   if (args.withdrawTo && !G_ADDRESS.test(args.withdrawTo)) {
     throw new C2RunnerError('withdraw-to must be a Stellar G… public key');
