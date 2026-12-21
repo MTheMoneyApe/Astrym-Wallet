@@ -32,7 +32,6 @@ import {
   resetSppBroadcastGateForTests,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { sppPaymentIdentityChecksEnabled } from '@solanym/wallet-core/src/stellar/spp/sppPaymentIdentityChecks.js';
-import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../../src/shared/sppPrivatePayments.js';
 import {
   SPP_AUTO_PREPARE_INTENT_KEY,
   SPP_PREPARE_STATUS_KEY,
@@ -314,7 +313,6 @@ describe('trusted SPP payment approval path', () => {
       keyManager,
     )).rejects.toThrow(/already used/);
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
     expect(sppPaymentIdentityChecksEnabled()).toBe(false);
     expect(sppSignApprovalCount()).toBe(0);
     expect(() => mintSppSignApproval(intent)).toThrow(/SPP_POOL_ECONOMICS_NOT_VERIFIED/);
@@ -504,7 +502,6 @@ describe('trusted SPP payment approval path', () => {
       keyManager,
     );
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
     expect(sppPaymentIdentityChecksEnabled()).toBe(false);
     expect(sppSignApprovalCount()).toBe(0);
   });

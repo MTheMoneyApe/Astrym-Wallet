@@ -1,9 +1,9 @@
 /**
  * Private send form embedded in Send.
- * Default gates stay off: submit stays fail-closed with a clear notice.
+ * When the Testnet app gate is off, submit stays fail-closed with a clear notice.
  * When a Testnet confirmation is requested, the UI mints E2/E3 approvals
- * and then calls the private-payment handler. Nothing is signed or broadcast
- * while the default gates remain off.
+ * and then calls the private-payment handler. Broadcast still requires the
+ * Testnet broadcast gate.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';

@@ -93,7 +93,7 @@ describe('SppPrivateSend', () => {
   }
 
   it('checks private funds and recipient without authorizing or submitting', async () => {
-    await render({ senderAddress });
+    await render({ senderAddress, paymentsAvailable: false });
     sendIpcMessage.mockImplementation(async (type: unknown) => {
       if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
       if (type === 'SPP_ACCOUNT_SYNC') return synced;
@@ -107,7 +107,7 @@ describe('SppPrivateSend', () => {
   });
 
   it('stops before lookup for a spend above the SDK maximum', async () => {
-    await render({ senderAddress, amount: '2' });
+    await render({ senderAddress, amount: '2', paymentsAvailable: false });
     sendIpcMessage.mockImplementation(async (type: unknown) => {
       if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
       if (type === 'SPP_ACCOUNT_SYNC') return synced;
@@ -119,7 +119,7 @@ describe('SppPrivateSend', () => {
   });
 
   it('does not trust an incomplete registry', async () => {
-    await render({ senderAddress });
+    await render({ senderAddress, paymentsAvailable: false });
     sendIpcMessage.mockImplementation(async (type: unknown) => {
       if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
       if (type === 'SPP_ACCOUNT_SYNC') return synced;
@@ -132,7 +132,7 @@ describe('SppPrivateSend', () => {
   });
 
   it('disables private send with a coming-soon notice instead of a blocked economics error', async () => {
-    await render({ senderAddress: '' });
+    await render({ senderAddress: '', paymentsAvailable: false });
     const button = host.querySelector('[data-testid="spp-private-submit"]') as HTMLButtonElement;
     expect(host.querySelector('[data-spp-payments]')?.getAttribute('data-spp-payments')).toBe('soon');
     expect(button.disabled).toBe(false);
@@ -148,6 +148,14 @@ describe('SppPrivateSend', () => {
       'Nothing was signed or sent',
     );
     expect(host.textContent).not.toContain('BLOCKED');
+  });
+
+  it('enables Testnet private send review by default on this branch', async () => {
+    await render({ senderAddress: SENDER });
+    const button = host.querySelector('[data-testid="spp-private-submit"]') as HTMLButtonElement;
+    expect(host.querySelector('[data-spp-payments]')?.getAttribute('data-spp-payments')).toBe('ready');
+    expect(button.textContent).toContain('Review private send');
+    expect(host.textContent).not.toContain('Private payments are not available yet');
   });
 
   it('shows preparing, proof, and ready steps with a spinner while setup is in flight', async () => {
@@ -295,7 +303,7 @@ describe('SppPrivateSend', () => {
       }],
       failure: null,
     };
-    await render({ senderAddress: '' });
+    await render({ senderAddress: '', paymentsAvailable: false });
     sendIpcMessage.mockImplementation(async (type: unknown) => {
       if (type === 'SPP_RECONCILE_SUBMISSIONS') return reconcileResult ?? { submissions: [], failure: null };
       return {};
@@ -309,6 +317,7 @@ describe('SppPrivateSend', () => {
           nymConnected
           amount="1"
           destination={RECIPIENT}
+          paymentsAvailable={false}
         />,
       );
     });
@@ -338,6 +347,7 @@ describe('SppPrivateSend', () => {
           nymConnected
           amount="1"
           destination={RECIPIENT}
+          paymentsAvailable={false}
           key="failed"
         />,
       );

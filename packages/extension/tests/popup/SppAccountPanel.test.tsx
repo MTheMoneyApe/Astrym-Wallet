@@ -57,8 +57,31 @@ describe('SppAccountPanel register', () => {
     });
   }
 
+  async function renderKillSwitch() {
+    sendMessage.mockImplementation(async (message: { id: string; type: string }) => ({
+      id: message.id,
+      type: message.type,
+      payload: message.type === 'SPP_RECONCILE_SUBMISSIONS'
+        ? { submissions: [], failure: null }
+        : {},
+    }));
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <SppAccountPanel
+          preparePhase="ready"
+          nymConnected
+          prepareGeneration={1}
+          registrationAvailable={false}
+        />,
+      );
+    });
+  }
+
   it('explains registration and does not start a request', async () => {
-    await render();
+    await renderKillSwitch();
     const button = host.querySelector('[data-testid="spp-account-register"]') as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(button.textContent).toContain('Registration is unavailable');
@@ -78,6 +101,20 @@ describe('SppAccountPanel register', () => {
     );
   });
 
+  it('enables Testnet registration review by default on this branch', async () => {
+    await render();
+    const button = host.querySelector('[data-testid="spp-account-register"]') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain('Review registration');
+    expect(host.querySelector('[data-testid="spp-register-soon"]')).toBeNull();
+    await act(async () => {
+      button.click();
+    });
+    expect(registrationCalls()).toEqual([]);
+    expect(host.querySelector('[data-testid="spp-register-review"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="spp-register-testnet-badge"]')?.textContent).toContain('Testnet');
+  });
+
   it('still builds the same registration fields the handler expects', () => {
     const domain = getNethermindPublicTestnetContractConfig().kdf_domain;
     expect(sppDerivationV3RegisterFields(domain)).toEqual(handlerFields(domain));
@@ -91,7 +128,7 @@ describe('SppAccountPanel register', () => {
       id: 'register-held', type: 'SPP_REGISTER_PUBLIC_KEYS',
       error: { name: 'UNAUTHORIZED', message: 'SPP_BROADCAST_AWAITING_APPROVAL', code: 'BROADCAST_AWAITING_APPROVAL' },
     });
-    await render();
+    await renderKillSwitch();
     const button = host.querySelector<HTMLButtonElement>('[data-testid="spp-account-register"]')!;
     for (let click = 0; click < 2; click++) {
       await act(async () => { button.click(); });
@@ -110,7 +147,7 @@ describe('SppAccountPanel register', () => {
     // Registration can no longer start. Check the real pending account
     // refresh path as well, so no registration controls appear while busy.
     let finish!: (value: unknown) => void;
-    await render();
+    await renderKillSwitch();
     sendMessage.mockImplementation((message: { id: string; type: string }) => {
       if (message.type === 'SPP_ACCOUNT_SNAPSHOT') {
         return new Promise(resolve => { finish = resolve; });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import {
   getAstrymTestnetContractConfig,
   resolveAstrymTestnetXlmPool,
@@ -17,6 +18,7 @@ import {
   inferSppDeploymentTargetFromConfig,
   isTestnetPassphrase,
   resolveSppContractConfigForPool,
+  resolveSppRegistryForKdfDomain,
   resolveSppDeploymentConfig,
   resolveSppXlmPoolForConfig,
   isPinnedSppTestnetConfig,
@@ -27,10 +29,16 @@ import {
 
 const ASTRYM_POOL = 'CDODKNHUIHXLFEM5CYJMRZKZZ73XTWOSHYMOT65PT4NFS3OSCJRQQDEN';
 const ASTRYM_REGISTRY = 'CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6';
+const MAINNET_PASSPHRASE = 'Public Global Stellar Network ; September 2015';
 
 describe('sppDeploymentConfig', () => {
   it('keeps private payments gated off', () => {
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
+    expect(resolveSppDeploymentConfig({ passphrase: MAINNET_PASSPHRASE })).toBeNull();
+    expect(isSppTestnetBroadcastAuthorized()).toBe(false);
+  });
+
+  it('enables the Testnet private-payments UX flag on dev', () => {
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
   it('accepts only the exact Testnet passphrase', () => {
@@ -42,8 +50,7 @@ describe('sppDeploymentConfig', () => {
   });
 
   it('defaults to the pinned Nethermind public Testnet deployment', () => {
-    expect(DEFAULT_SPP_DEPLOYMENT_TARGET).toBe('nethermind');
-    const resolved = resolveSppDeploymentConfig();
+    const resolved = resolveSppDeploymentConfig({ target: 'nethermind' });
     expect(resolved).not.toBeNull();
     const nethermind = getNethermindPublicTestnetContractConfig();
     expect(resolved?.target).toBe('nethermind');
@@ -53,7 +60,43 @@ describe('sppDeploymentConfig', () => {
     expect(resolved?.kdfDomain).toBe(nethermind.kdf_domain);
     expect(resolved?.publicKeyRegistry).toBe(nethermind.public_key_registry);
     expect(resolved?.bootnodeUrl).toBeNull();
-    expect(getDefaultSppDeploymentConfig().xlmPoolContract).toBe(NETHERMIND_PUBLIC_XLM_POOL_CONTRACT);
+  });
+
+  it('defaults to the pinned Astrym Testnet deployment when target is omitted', () => {
+    expect(DEFAULT_SPP_DEPLOYMENT_TARGET).toBe('astrym-testnet');
+    const resolved = resolveSppDeploymentConfig();
+    expect(resolved).not.toBeNull();
+    const astrym = getAstrymTestnetContractConfig();
+    expect(resolved?.target).toBe('astrym-testnet');
+    expect(resolved?.contractConfig).toEqual(astrym);
+    expect(resolved?.xlmPoolContract).toBe(ASTRYM_POOL);
+    expect(resolved?.xlmPoolContract).toBe(resolveAstrymTestnetXlmPool(astrym));
+    expect(resolved?.kdfDomain).toBe('Astrym');
+    expect(resolved?.publicKeyRegistry).toBe(ASTRYM_REGISTRY);
+    expect(resolved?.deploymentLedger).toBe(6364732);
+    expect(resolved?.bootnodeUrl).toBeNull();
+    expect(getDefaultSppDeploymentConfig().xlmPoolContract).toBe(ASTRYM_POOL);
+    expect(getDefaultSppDeploymentConfig().kdfDomain).toBe('Astrym');
+  });
+
+  it('keeps nethermind available as an explicit pinned Testnet target', () => {
+    const resolved = resolveSppDeploymentConfig({
+      target: 'nethermind',
+      passphrase: SPP_TESTNET_PASSPHRASE,
+    });
+    expect(resolved).not.toBeNull();
+    const nethermind = getNethermindPublicTestnetContractConfig();
+    expect(resolved?.target).toBe('nethermind');
+    expect(resolved?.contractConfig).toEqual(nethermind);
+    expect(resolved?.xlmPoolContract).toBe(NETHERMIND_PUBLIC_XLM_POOL_CONTRACT);
+    expect(resolved?.xlmPoolContract).toBe(resolveNethermindPublicXlmPool(nethermind));
+    expect(resolved?.kdfDomain).toBe(nethermind.kdf_domain);
+    expect(resolved?.publicKeyRegistry).toBe(nethermind.public_key_registry);
+    expect(inferSppDeploymentTargetFromConfig(nethermind)).toBe('nethermind');
+    expect(resolveSppContractConfigForPool(NETHERMIND_PUBLIC_XLM_POOL_CONTRACT).kdf_domain).toBe(
+      nethermind.kdf_domain,
+    );
+    expect(resolveSppRegistryForKdfDomain(nethermind.kdf_domain)).toBe(nethermind.public_key_registry);
   });
 
   it('resolves the exact Astrym Testnet pin', () => {
@@ -87,6 +130,12 @@ describe('sppDeploymentConfig', () => {
   it('fails closed on non-Testnet, empty passphrase, or invalid bootnode', () => {
     expect(
       resolveSppDeploymentConfig({
+        passphrase: 'Public Global Stellar Network ; September 2015',
+      }),
+    ).toBeNull();
+    expect(
+      resolveSppDeploymentConfig({
+        target: 'nethermind',
         passphrase: 'Public Global Stellar Network ; September 2015',
       }),
     ).toBeNull();
@@ -133,7 +182,10 @@ describe('sppDeploymentConfig', () => {
 
   it('parses stored config and fail-closes unknown networks', () => {
     const stored = resolveStoredSppContractConfig(null);
-    expect(stored?.kdf_domain).toBe(getNethermindPublicTestnetContractConfig().kdf_domain);
+    expect(stored?.kdf_domain).toBe('Astrym');
+    expect(resolveStoredSppContractConfig(getNethermindPublicTestnetContractConfig())?.kdf_domain).toBe(
+      getNethermindPublicTestnetContractConfig().kdf_domain,
+    );
     const astrym = resolveStoredSppContractConfig(getAstrymTestnetContractConfig());
     expect(astrym?.kdf_domain).toBe('Astrym');
     expect(isPinnedSppTestnetConfig(getNethermindPublicTestnetContractConfig())).toBe(true);
@@ -142,6 +194,18 @@ describe('sppDeploymentConfig', () => {
       resolveStoredSppContractConfig({
         ...getNethermindPublicTestnetContractConfig(),
         networkPassphrase: 'Public Global Stellar Network ; September 2015',
+      }),
+    ).toBeNull();
+    expect(
+      resolveStoredSppContractConfig({
+        ...getAstrymTestnetContractConfig(),
+        networkPassphrase: 'Public Global Stellar Network ; September 2015',
+      }),
+    ).toBeNull();
+    expect(
+      resolveStoredSppContractConfig({
+        ...getAstrymTestnetContractConfig(),
+        networkPassphrase: '',
       }),
     ).toBeNull();
   });

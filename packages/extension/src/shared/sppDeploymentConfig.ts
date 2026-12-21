@@ -1,8 +1,8 @@
 /**
- * Extension-side SPP deployment resolution for Nethermind public Testnet and
- * Astrym-owned Testnet. Defaults to `nethermind` so existing callers stay
- * unchanged. Fail-closed on non-Testnet passphrases and invalid bootnode URLs.
- * Never invents a remote bootnode.
+ * Extension-side SPP deployment resolution for Astrym-owned Testnet and
+ * Nethermind public Testnet. Defaults to `astrym-testnet`. `nethermind` remains
+ * an explicit pinned Testnet target. Fail-closed on non-Testnet passphrases
+ * and invalid bootnode URLs. Never invents a remote bootnode.
  */
 
 import {
@@ -24,7 +24,7 @@ import {
 
 export type SppDeploymentTarget = 'nethermind' | 'astrym-testnet';
 
-export const DEFAULT_SPP_DEPLOYMENT_TARGET: SppDeploymentTarget = 'nethermind';
+export const DEFAULT_SPP_DEPLOYMENT_TARGET: SppDeploymentTarget = 'astrym-testnet';
 
 export const SPP_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 
@@ -211,7 +211,7 @@ export function resolveSppDeploymentConfig(
   };
 }
 
-/** Default pinned deployment (`nethermind`). Throws only if the pin itself is invalid. */
+/** Default pinned deployment (`astrym-testnet`). Throws only if the pin itself is invalid. */
 export function getDefaultSppDeploymentConfig(): SppResolvedDeploymentConfig {
   const resolved = resolveSppDeploymentConfig();
   if (!resolved) {
@@ -224,6 +224,7 @@ export function inferSppDeploymentTargetFromConfig(
   config: SppContractConfigInput,
 ): SppDeploymentTarget {
   if (isAstrymTestnetConfig(config)) return 'astrym-testnet';
+  if (isNethermindPublicTestnetConfig(config)) return 'nethermind';
   return DEFAULT_SPP_DEPLOYMENT_TARGET;
 }
 
@@ -234,7 +235,8 @@ export function resolveSppXlmPoolForConfig(config: SppContractConfigInput): stri
 
 /**
  * Contract config that owns `poolContractId`, preferring the Astrym pin when
- * the pool matches. Falls back to the default Nethermind pin.
+ * the pool matches, then the explicit Nethermind pin. Falls back to the default
+ * Astrym Testnet pin.
  */
 export function resolveSppContractConfigForPool(
   poolContractId: string,
@@ -248,12 +250,23 @@ export function resolveSppContractConfigForPool(
   ) {
     return astrym.contractConfig;
   }
+  const nethermind = resolveSppDeploymentConfig({ target: 'nethermind' });
+  if (
+    nethermind &&
+    nethermind.contractConfig.pools.some(
+      (pool) => pool.enabled && pool.poolContractId === poolContractId,
+    )
+  ) {
+    return nethermind.contractConfig;
+  }
   return getDefaultSppDeploymentConfig().contractConfig;
 }
 
 export function resolveSppRegistryForKdfDomain(kdfDomain: string): string {
   const astrym = resolveSppDeploymentConfig({ target: 'astrym-testnet' });
   if (astrym && kdfDomain === astrym.kdfDomain) return astrym.publicKeyRegistry;
+  const nethermind = resolveSppDeploymentConfig({ target: 'nethermind' });
+  if (nethermind && kdfDomain === nethermind.kdfDomain) return nethermind.publicKeyRegistry;
   return getDefaultSppDeploymentConfig().publicKeyRegistry;
 }
 
@@ -262,7 +275,7 @@ export function isPinnedSppTestnetConfig(config: SppContractConfigInput): boolea
 }
 
 /**
- * Parse a stored ContractConfig. Returns the default Nethermind pin when empty.
+ * Parse a stored ContractConfig. Returns the default Astrym Testnet pin when empty.
  * Returns null when the stored value is present but unpinned, missing an
  * explicit Testnet passphrase, or otherwise invalid.
  */

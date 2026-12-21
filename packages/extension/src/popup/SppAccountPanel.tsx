@@ -29,7 +29,7 @@ export type SppAccountPanelProps = {
   kdfDomain?: string;
   defaultLookupAddress?: string;
   /**
-   * Vitest only. Production builds ignore this and keep registration fail-closed.
+   * Vitest only. Production builds ignore this and use SPP_PRIVATE_PAYMENTS_AVAILABLE.
    */
   registrationAvailable?: boolean;
 };
