@@ -178,6 +178,40 @@ describe('Phase C · C2 deposit/transfer/withdraw runner', () => {
     expect(result.stdout).not.toContain('/tmp/spp-e2e-test-wallets.json');
   });
 
+  it('defaults --deployment to nethermind and accepts astrym-testnet offline', () => {
+    const omitted = runRunner(['--dry-run']);
+    expect(omitted.status).toBe(0);
+    expect(omitted.stdout).toContain('deployment=nethermind');
+    expect(omitted.stdout).toContain(`poolContractId=${POOL}`);
+    expect(omitted.stdout).toContain(`registryContractId=${REGISTRY}`);
+    expect(omitted.stdout).toContain('kdfDomain=Nethermind');
+
+    const explicit = runRunner(['--dry-run', '--deployment', 'nethermind']);
+    expect(explicit.status).toBe(0);
+    expect(explicit.stdout).toContain('deployment=nethermind');
+    expect(explicit.stdout).toContain(`poolContractId=${POOL}`);
+
+    const astrym = runRunner(['--dry-run', '--deployment', 'astrym-testnet']);
+    expect(astrym.status).toBe(0);
+    expect(astrym.stdout).toContain('deployment=astrym-testnet');
+    expect(astrym.stdout).toContain(
+      'poolContractId=CDODKNHUIHXLFEM5CYJMRZKZZ73XTWOSHYMOT65PT4NFS3OSCJRQQDEN',
+    );
+    expect(astrym.stdout).toContain(
+      'registryContractId=CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6',
+    );
+    expect(astrym.stdout).toContain('kdfDomain=Astrym');
+    expect(astrym.stdout).toContain('signed=false');
+    expect(astrym.stdout).toContain('result=PASS');
+  });
+
+  it('rejects an unknown --deployment value', () => {
+    const result = runRunner(['--dry-run', '--deployment', 'other']);
+    expect(result.status).not.toBe(0);
+    expect(combined(result)).toMatch(/deployment must be nethermind or astrym-testnet/);
+    expect(combined(result)).toContain('result=FAIL');
+  });
+
   it('fails closed when SPP_SDK_ROOT is set but WASM pins do not match', () => {
     const emptyRoot = mkdtempSync(join(tmpdir(), 'spp-c2-empty-sdk-'));
     const result = runRunner(['--dry-run', '--spp-sdk-root', emptyRoot]);

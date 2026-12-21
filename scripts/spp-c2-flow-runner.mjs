@@ -41,6 +41,21 @@ export const C2_ASP_MEMBERSHIP_CONTRACT_ID =
 export const C2_ASP_NON_MEMBERSHIP_CONTRACT_ID =
   'CBDXUA7VT7QGZCDEJSS4WQY2VYACEEFLL4XSEKPL7GOBDKUSGCV6NA2D';
 export const C2_KDF_DOMAIN = 'Nethermind';
+export const C2_DEFAULT_DEPLOYMENT = 'nethermind';
+export const C2_DEPLOYMENTS = Object.freeze(['nethermind', 'astrym-testnet']);
+export const C2_ASTRYM_POOL_CONTRACT_ID =
+  'CDODKNHUIHXLFEM5CYJMRZKZZ73XTWOSHYMOT65PT4NFS3OSCJRQQDEN';
+export const C2_ASTRYM_REGISTRY_CONTRACT_ID =
+  'CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6';
+export const C2_ASTRYM_ASP_MEMBERSHIP_CONTRACT_ID =
+  'CB4DTADHRHMP2PBKVHKXUEABWKYTAVBFKETLZLYRZXZID4S3E5OPKKBS';
+export const C2_ASTRYM_ASP_NON_MEMBERSHIP_CONTRACT_ID =
+  'CAIL5GPPRJJLU67IDJWVEEQSE7JCJV7NOTDK5EN5UCIUX2ZAJ5QJJNA2';
+export const C2_ASTRYM_KDF_DOMAIN = 'Astrym';
+export const C2_NETHERMIND_DEPLOYMENTS_SHA256 =
+  'c1a9a7c9b7fbaf27ff09ee38c23ece84e75a2744191b28ac4178cbc417d44394';
+export const C2_ASTRYM_DEPLOYMENTS_SHA256 =
+  'e3b9b07c4fefcd0f7f288af54b65ebeb8f5d340c8832b920faceb07cc011f862';
 export const C2_AUTH_ENV = 'SOLANYM_TESTNET_C2_FLOW_AUTHORIZED';
 export const C2_DEFAULT_WALLETS_PATH = '/tmp/spp-e2e-test-wallets.json';
 export const C2_TRANSACT_FUNCTION = 'transact';
@@ -72,13 +87,8 @@ const C2_MAINNET_HOSTS = new Set([
 const C2_WHITESPACE_OR_CONTROL = /[\s\u0000-\u001F\u007F]/;
 const C2_KDF_MESSAGE =
   'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.';
-const C2_PINNED_CONTRACTS = new Set([
-  C2_POOL_CONTRACT_ID,
-  C2_TOKEN_CONTRACT_ID,
-  C2_REGISTRY_CONTRACT_ID,
-  C2_ASP_MEMBERSHIP_CONTRACT_ID,
-  C2_ASP_NON_MEMBERSHIP_CONTRACT_ID,
-]);
+const C2_ASTRYM_KDF_MESSAGE =
+  'Privacy Pool Key Derivation [v3] (Astrym)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST_PATH = join(
@@ -89,6 +99,54 @@ const DEPLOYMENTS_PATH = join(
   REPO_ROOT,
   'packages/wallet-core/src/stellar/spp/nethermind/testnet-deployments.json',
 );
+const ASTRYM_DEPLOYMENTS_PATH = join(
+  REPO_ROOT,
+  'packages/wallet-core/src/stellar/spp/nethermind/astrym-testnet-deployments.json',
+);
+const C2_NETHERMIND_PINS = Object.freeze({
+  id: 'nethermind',
+  deploymentsPath: DEPLOYMENTS_PATH,
+  deploymentsSha256: C2_NETHERMIND_DEPLOYMENTS_SHA256,
+  pool: C2_POOL_CONTRACT_ID,
+  token: C2_TOKEN_CONTRACT_ID,
+  registry: C2_REGISTRY_CONTRACT_ID,
+  aspMembership: C2_ASP_MEMBERSHIP_CONTRACT_ID,
+  aspNonMembership: C2_ASP_NON_MEMBERSHIP_CONTRACT_ID,
+  verifierB: 'CDNNLHL5SZPQFEBWAWUQYSJLWBYKG5U6TTNAE4PP5RO3NTLWQK57CJZA',
+  registryVerifier: 'CAK4AHQZIWC5ZTHJSSP562LF6IYZNFBAVFAL36KBAW635YD5UDA7DLUV',
+  kdfDomain: C2_KDF_DOMAIN,
+  kdfMessage: C2_KDF_MESSAGE,
+  deploymentLedger: 5557034,
+  pinnedContracts: Object.freeze([
+    C2_POOL_CONTRACT_ID,
+    C2_TOKEN_CONTRACT_ID,
+    C2_REGISTRY_CONTRACT_ID,
+    C2_ASP_MEMBERSHIP_CONTRACT_ID,
+    C2_ASP_NON_MEMBERSHIP_CONTRACT_ID,
+  ]),
+});
+const C2_ASTRYM_PINS = Object.freeze({
+  id: 'astrym-testnet',
+  deploymentsPath: ASTRYM_DEPLOYMENTS_PATH,
+  deploymentsSha256: C2_ASTRYM_DEPLOYMENTS_SHA256,
+  pool: C2_ASTRYM_POOL_CONTRACT_ID,
+  token: C2_TOKEN_CONTRACT_ID,
+  registry: C2_ASTRYM_REGISTRY_CONTRACT_ID,
+  aspMembership: C2_ASTRYM_ASP_MEMBERSHIP_CONTRACT_ID,
+  aspNonMembership: C2_ASTRYM_ASP_NON_MEMBERSHIP_CONTRACT_ID,
+  verifierB: 'CDZKBKTPBBT5F5ZQRBD76OIFAYZU3H6QYXMKOUPOI3RKERQLB63JP2YK',
+  registryVerifier: 'CCV4ARL7M6GRPGZBXU2YDV4OPQLYAAXL44HMIJOFVKTJFPLHHMT7OQGL',
+  kdfDomain: C2_ASTRYM_KDF_DOMAIN,
+  kdfMessage: C2_ASTRYM_KDF_MESSAGE,
+  deploymentLedger: 6364732,
+  pinnedContracts: Object.freeze([
+    C2_ASTRYM_POOL_CONTRACT_ID,
+    C2_TOKEN_CONTRACT_ID,
+    C2_ASTRYM_REGISTRY_CONTRACT_ID,
+    C2_ASTRYM_ASP_MEMBERSHIP_CONTRACT_ID,
+    C2_ASTRYM_ASP_NON_MEMBERSHIP_CONTRACT_ID,
+  ]),
+});
 const WASM_MAGIC = Buffer.from([0x00, 0x61, 0x73, 0x6d]);
 const BUILT_WASM = [
   'dist/stellar_private_payments_web_bg.wasm',
@@ -251,13 +309,23 @@ export function assertTestnetPassphrase(passphrase) {
 }
 
 /**
- * @param {string} pool
+ * @param {unknown} deployment
  */
-export function assertPoolContractId(pool) {
-  if (pool !== C2_POOL_CONTRACT_ID) {
+export function resolveC2Deployment(deployment = C2_DEFAULT_DEPLOYMENT) {
+  if (deployment === 'nethermind') return C2_NETHERMIND_PINS;
+  if (deployment === 'astrym-testnet') return C2_ASTRYM_PINS;
+  throw new C2RunnerError('deployment must be nethermind or astrym-testnet');
+}
+
+/**
+ * @param {string} pool
+ * @param {string} [expected]
+ */
+export function assertPoolContractId(pool, expected = C2_POOL_CONTRACT_ID) {
+  if (pool !== expected) {
     throw new C2RunnerError('Pool contract ID is not the pinned Testnet public XLM pool');
   }
-  return C2_POOL_CONTRACT_ID;
+  return expected;
 }
 
 /**
@@ -317,12 +385,14 @@ export function parseArgs(argv) {
     rpcExplicit: false,
     passphrase: C2_TESTNET_PASSPHRASE,
     pool: C2_POOL_CONTRACT_ID,
+    poolExplicit: false,
     walletA: '',
     walletB: '',
     amountXlm: C2_DEFAULT_AMOUNT_XLM,
     sdkRoot: process.env['SPP_SDK_ROOT']?.trim() ?? '',
     bootnodeUrl: null,
     withdrawTo: '',
+    deployment: C2_DEFAULT_DEPLOYMENT,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -352,6 +422,11 @@ export function parseArgs(argv) {
     }
     if (arg === '--pool' || arg === '--pool-contract') {
       out.pool = argv[++i] ?? '';
+      out.poolExplicit = true;
+      continue;
+    }
+    if (arg === '--deployment') {
+      out.deployment = argv[++i] ?? '';
       continue;
     }
     if (arg === '--wallet-a') {
@@ -396,6 +471,10 @@ export function parseArgs(argv) {
   }
   if (!C2_STEPS.includes(out.step)) {
     throw new C2RunnerError('step must be deposit, transfer, withdraw, or all');
+  }
+  const pins = resolveC2Deployment(out.deployment);
+  if (!out.poolExplicit) {
+    out.pool = pins.pool;
   }
   return out;
 }
@@ -469,30 +548,48 @@ export function verifyCanonicalWorkerScripts(artifactRoot) {
   }
 }
 
-export function verifyPinnedDeployments() {
-  const deployments = readJson(DEPLOYMENTS_PATH, 'Testnet deployments');
+export function verifyPinnedDeployments(pins = resolveC2Deployment()) {
+  const digest = createHash('sha256').update(readFileSync(pins.deploymentsPath)).digest('hex');
+  if (digest !== pins.deploymentsSha256) {
+    throw new C2RunnerError('pinned deployments SHA-256 does not match the versioned pin');
+  }
+  const deployments = readJson(pins.deploymentsPath, 'Testnet deployments');
   if (deployments.network !== 'testnet') {
     throw new C2RunnerError('pinned deployments network is not testnet');
   }
   if (deployments.networkPassphrase !== C2_TESTNET_PASSPHRASE) {
     throw new C2RunnerError('pinned deployments passphrase is not Stellar Testnet');
   }
-  if (deployments.kdf_domain !== C2_KDF_DOMAIN) {
-    throw new C2RunnerError('pinned deployments KDF domain is not Nethermind');
+  if (deployments.kdf_domain !== pins.kdfDomain) {
+    throw new C2RunnerError(`pinned deployments KDF domain is not ${pins.kdfDomain}`);
   }
-  if (deployments.public_key_registry !== C2_REGISTRY_CONTRACT_ID) {
+  if (deployments.public_key_registry !== pins.registry) {
     throw new C2RunnerError('pinned deployments registry does not match C2 lock');
   }
-  if (deployments.asp_membership !== C2_ASP_MEMBERSHIP_CONTRACT_ID) {
+  if (deployments.asp_membership !== pins.aspMembership) {
     throw new C2RunnerError('pinned deployments ASP membership does not match C2 lock');
   }
-  if (deployments.asp_non_membership !== C2_ASP_NON_MEMBERSHIP_CONTRACT_ID) {
+  if (deployments.asp_non_membership !== pins.aspNonMembership) {
     throw new C2RunnerError('pinned deployments ASP non-membership does not match C2 lock');
   }
+  if (deployments.verifiers?.B !== pins.verifierB) {
+    throw new C2RunnerError('pinned deployments verifier B does not match C2 lock');
+  }
+  if (deployments.public_key_registry_verifier !== pins.registryVerifier) {
+    throw new C2RunnerError('pinned deployments registry verifier does not match C2 lock');
+  }
   const pool = Array.isArray(deployments.pools)
-    ? deployments.pools.find((entry) => entry?.poolContractId === C2_POOL_CONTRACT_ID)
+    ? deployments.pools.find((entry) => entry?.poolContractId === pins.pool)
     : null;
-  if (!pool || pool.enabled !== true || pool.tokenContractId !== C2_TOKEN_CONTRACT_ID) {
+  if (
+    !pool ||
+    pool.enabled !== true ||
+    pool.tokenContractId !== pins.token ||
+    pool.deploymentLedger !== pins.deploymentLedger ||
+    !Array.isArray(pool.policyFlags) ||
+    !pool.policyFlags.includes('blocklist') ||
+    pool.asset?.kind !== 'native'
+  ) {
     throw new C2RunnerError('pinned deployments public XLM pool does not match C2 lock');
   }
   return deployments;
@@ -610,10 +707,11 @@ function printPlan(plan) {
     `step=${plan.step}`,
     `networkPassphrase=${plan.passphrase}`,
     `rpcUrl=${plan.rpcUrl}`,
+    `deployment=${plan.deployment}`,
     `poolContractId=${plan.pool}`,
-    `tokenContractId=${C2_TOKEN_CONTRACT_ID}`,
-    `registryContractId=${C2_REGISTRY_CONTRACT_ID}`,
-    `kdfDomain=${C2_KDF_DOMAIN}`,
+    `tokenContractId=${plan.token}`,
+    `registryContractId=${plan.registry}`,
+    `kdfDomain=${plan.kdfDomain}`,
     `amountXlm=${plan.amountXlm}`,
     `amountStroops=${plan.amountStroops}`,
     `maxFeeStroops=${C2_MAX_FEE_STROOPS}`,
@@ -726,14 +824,14 @@ function contractIdOf(sdk, scAddress) {
   return sdk.Address.fromScAddress(scAddress).toString();
 }
 
-function assertPinnedContract(contractId) {
-  if (!C2_PINNED_CONTRACTS.has(contractId)) {
+function assertPinnedContract(contractId, pins = resolveC2Deployment()) {
+  if (!pins.pinnedContracts.includes(contractId)) {
     throw new C2RunnerError('signer refused a contract other than the pinned Nethermind Testnet SPP contracts');
   }
 }
 
-function assertPoolContract(contractId) {
-  if (contractId !== C2_POOL_CONTRACT_ID) {
+function assertPoolContract(contractId, pins = resolveC2Deployment()) {
+  if (contractId !== pins.pool) {
     throw new C2RunnerError('signer refused a contract other than the pinned public XLM pool');
   }
 }
@@ -826,7 +924,7 @@ function readTransactFacts(sdk, args, boundAccount) {
   return { extAmount: ext.ext_amount, recipient, sender };
 }
 
-function assertPaymentEconomics(step, facts, amountStroops, walletA, walletB, withdrawTo) {
+function assertPaymentEconomics(step, facts, amountStroops, walletA, walletB, withdrawTo, pins = resolveC2Deployment()) {
   if (step === 'deposit') {
     const expected = amountStroops + C2_POOL_APPLICATION_FEE_STROOPS;
     if (facts.extAmount !== expected) {
@@ -841,7 +939,7 @@ function assertPaymentEconomics(step, facts, amountStroops, walletA, walletB, wi
     if (facts.extAmount !== 0n) {
       throw new C2RunnerError('transfer ext_amount must be 0');
     }
-    if (facts.recipient !== C2_POOL_CONTRACT_ID) {
+    if (facts.recipient !== pins.pool) {
       throw new C2RunnerError('transfer ext recipient must be the pool');
     }
     return;
@@ -872,14 +970,14 @@ function invocationFn(root) {
   return contractFn;
 }
 
-function assertDepositSubInvocation(sdk, sub, boundAccount, extAmount) {
+function assertDepositSubInvocation(sdk, sub, boundAccount, extAmount, pins = resolveC2Deployment()) {
   const nested = sub?.subInvocations ?? [];
   if (!Array.isArray(nested) || nested.length !== 0) {
     throw new C2RunnerError('deposit token.transfer must not nest further sub-invocations');
   }
   const contractFn = invocationFn(sub);
   const token = contractIdOf(sdk, contractFn.contractAddress);
-  if (token !== C2_TOKEN_CONTRACT_ID) {
+  if (token !== pins.token) {
     throw new C2RunnerError('deposit token.transfer contract is not the pinned native SAC');
   }
   if (String(contractFn.functionName) !== 'transfer') {
@@ -892,7 +990,7 @@ function assertDepositSubInvocation(sdk, sub, boundAccount, extAmount) {
   const from = decodeNative(sdk, args[0], 'token.transfer from');
   const to = decodeNative(sdk, args[1], 'token.transfer to');
   const amount = decodeNative(sdk, args[2], 'token.transfer amount');
-  if (from !== boundAccount || to !== C2_POOL_CONTRACT_ID) {
+  if (from !== boundAccount || to !== pins.pool) {
     throw new C2RunnerError('token.transfer must move funds from wallet A to the pinned pool');
   }
   if (typeof amount !== 'bigint' || amount !== extAmount) {
@@ -900,11 +998,11 @@ function assertDepositSubInvocation(sdk, sub, boundAccount, extAmount) {
   }
 }
 
-function assertPaymentAuthTree(sdk, invocation, step, boundAccount, facts) {
+function assertPaymentAuthTree(sdk, invocation, step, boundAccount, facts, pins = resolveC2Deployment()) {
   const contractFn = invocationFn(invocation);
   const contractId = contractIdOf(sdk, contractFn.contractAddress);
-  assertPinnedContract(contractId);
-  assertPoolContract(contractId);
+  assertPinnedContract(contractId, pins);
+  assertPoolContract(contractId, pins);
   if (String(contractFn.functionName) !== C2_TRANSACT_FUNCTION) {
     throw new C2RunnerError(`signer refused function "${contractFn.functionName}"; expected ${C2_TRANSACT_FUNCTION}`);
   }
@@ -920,7 +1018,7 @@ function assertPaymentAuthTree(sdk, invocation, step, boundAccount, facts) {
     if (subs.length !== 1) {
       throw new C2RunnerError('deposit auth requires exactly one token.transfer sub-invocation');
     }
-    assertDepositSubInvocation(sdk, subs[0], boundAccount, facts.extAmount);
+    assertDepositSubInvocation(sdk, subs[0], boundAccount, facts.extAmount, pins);
     return;
   }
   if (subs.length !== 0) {
@@ -931,9 +1029,9 @@ function assertPaymentAuthTree(sdk, invocation, step, boundAccount, facts) {
 /**
  * @param {string} message
  */
-export function assertC2SignMessage(message) {
-  if (message === C2_KDF_MESSAGE) return;
-  throw new C2RunnerError('signer refused a SEP-53 message outside Nethermind KDF');
+export function assertC2SignMessage(message, pins = resolveC2Deployment()) {
+  if (message === pins.kdfMessage) return;
+  throw new C2RunnerError(`signer refused a SEP-53 message outside ${pins.kdfDomain} KDF`);
 }
 
 /**
@@ -944,6 +1042,7 @@ export function assertC2SignMessage(message) {
  * @param {{ step: string, amountStroops: bigint, walletA: string, walletB: string, withdrawTo?: string }} intent
  */
 export function assertC2FlowTransaction(sdk, input, passphrase, boundAccount, intent) {
+  const pins = intent?.pins ?? resolveC2Deployment();
   if (passphrase !== C2_TESTNET_PASSPHRASE) {
     throw new C2RunnerError('signer refused a non-Testnet passphrase');
   }
@@ -976,8 +1075,8 @@ export function assertC2FlowTransaction(sdk, input, passphrase, boundAccount, in
     throw new C2RunnerError('host function is not invokeContract');
   }
   const contractId = contractIdOf(sdk, invoke.contractAddress);
-  assertPinnedContract(contractId);
-  assertPoolContract(contractId);
+  assertPinnedContract(contractId, pins);
+  assertPoolContract(contractId, pins);
   if (String(invoke.functionName) !== C2_TRANSACT_FUNCTION) {
     throw new C2RunnerError(`signer refused function "${invoke.functionName}"; expected ${C2_TRANSACT_FUNCTION}`);
   }
@@ -989,8 +1088,9 @@ export function assertC2FlowTransaction(sdk, input, passphrase, boundAccount, in
     intent.walletA,
     intent.walletB,
     intent.withdrawTo,
+    pins,
   );
-  assertC2EmbeddedPaymentAuth(sdk, op.auth, intent.step, boundAccount, facts);
+  assertC2EmbeddedPaymentAuth(sdk, op.auth, intent.step, boundAccount, facts, pins);
   return parsed;
 }
 
@@ -1001,7 +1101,7 @@ export function assertC2FlowTransaction(sdk, input, passphrase, boundAccount, in
  * @param {string} boundAccount
  * @param {{ extAmount: bigint, recipient: string }} facts
  */
-function assertC2EmbeddedPaymentAuth(sdk, auth, step, boundAccount, facts) {
+function assertC2EmbeddedPaymentAuth(sdk, auth, step, boundAccount, facts, pins = resolveC2Deployment()) {
   if (auth == null) {
     throw new C2RunnerError('payment transaction is missing Soroban auth');
   }
@@ -1015,7 +1115,7 @@ function assertC2EmbeddedPaymentAuth(sdk, auth, step, boundAccount, facts) {
   if (!root) {
     throw new C2RunnerError('embedded auth invocation is not a contract function');
   }
-  assertPaymentAuthTree(sdk, root, step, boundAccount, facts);
+  assertPaymentAuthTree(sdk, root, step, boundAccount, facts, pins);
 }
 
 /**
@@ -1026,6 +1126,7 @@ function assertC2EmbeddedPaymentAuth(sdk, auth, step, boundAccount, facts) {
  * @param {{ step: string, amountStroops: bigint, walletA: string, walletB: string, withdrawTo?: string }} intent
  */
 export function assertC2FlowAuthEntry(sdk, input, passphrase, boundAccount, intent) {
+  const pins = intent?.pins ?? resolveC2Deployment();
   if (passphrase !== C2_TESTNET_PASSPHRASE) {
     throw new C2RunnerError('signer refused a non-Testnet passphrase');
   }
@@ -1057,8 +1158,9 @@ export function assertC2FlowAuthEntry(sdk, input, passphrase, boundAccount, inte
     intent.walletA,
     intent.walletB,
     intent.withdrawTo,
+    pins,
   );
-  assertPaymentAuthTree(sdk, invocation, intent.step, boundAccount, facts);
+  assertPaymentAuthTree(sdk, invocation, intent.step, boundAccount, facts, pins);
   return preimage;
 }
 
@@ -1109,8 +1211,9 @@ export async function signRequest(sdk, wallets, body, passphrase, session, inten
     }
     keypair = resolveSignKeypair(sdk, wallets, signerAddress);
     const stepIntent = { ...intent, step };
+    const pins = intent.pins ?? resolveC2Deployment();
     if (kind === 'message') {
-      assertC2SignMessage(input);
+      assertC2SignMessage(input, pins);
       consumeStepBudget(session, step, 'message');
       const signature = keypair.sign(sep53Digest(input));
       return {
@@ -1324,7 +1427,8 @@ async function runBrowserHost(input) {
     }
   }
 
-  const contractConfig = verifyPinnedDeployments();
+  const pins = input.pins ?? resolveC2Deployment(input.deployment);
+  const contractConfig = verifyPinnedDeployments(pins);
   const circuitLock = readJson(join(input.sdkRoot, 'dist/circuits/circuits.json'), 'circuits lock');
 
   let resultPayload = null;
@@ -1340,6 +1444,7 @@ async function runBrowserHost(input) {
     walletB: input.walletB,
     withdrawTo: input.withdrawTo,
     allowedSteps,
+    pins,
   };
   const server = createServer(async (req, res) => {
     try {
@@ -1363,7 +1468,8 @@ async function runBrowserHost(input) {
           rpcUrl: input.rpcUrl,
           networkPassphrase: input.passphrase,
           poolContractId: input.pool,
-          tokenContractId: C2_TOKEN_CONTRACT_ID,
+          tokenContractId: pins.token,
+          deployment: pins.id,
           contractConfig,
           circuitLock,
           runToken,
@@ -1487,12 +1593,13 @@ export async function runC2Flow(argv, env = process.env) {
   }
 
   const authorized = resolveAuthorization({ execute: args.execute, env });
+  const pins = resolveC2Deployment(args.deployment);
   const rpcUrl = assertTestnetRpcUrl(args.rpcUrl);
   const passphrase = assertTestnetPassphrase(args.passphrase);
-  const pool = assertPoolContractId(args.pool);
+  const pool = assertPoolContractId(args.pool, pins.pool);
   const bootnodeUrl = args.bootnodeUrl == null ? null : assertC2BootnodeUrl(args.bootnodeUrl);
   const amount = parseAmountXlm(args.amountXlm);
-  verifyPinnedDeployments();
+  verifyPinnedDeployments(pins);
   if (args.withdrawTo && !G_ADDRESS.test(args.withdrawTo)) {
     throw new C2RunnerError('withdraw-to must be a Stellar G… public key');
   }
@@ -1514,6 +1621,10 @@ export async function runC2Flow(argv, env = process.env) {
       walletA,
       walletB,
       bootnodeUrl,
+      deployment: pins.id,
+      token: pins.token,
+      registry: pins.registry,
+      kdfDomain: pins.kdfDomain,
     });
     return 0;
   }
@@ -1557,6 +1668,8 @@ export async function runC2Flow(argv, env = process.env) {
       passphrase,
       pool,
       bootnodeUrl,
+      pins,
+      deployment: pins.id,
     });
 
     const hashes = Array.isArray(hostResult.txHashes) ? hostResult.txHashes : [];

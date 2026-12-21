@@ -114,11 +114,37 @@ async function main() {
   if (config.networkPassphrase !== 'Test SDF Network ; September 2015') {
     throw new Error('C2 host refused a non-Testnet passphrase');
   }
-  if (config.poolContractId !== 'CCSI25UI6P42ZZWFPHAJ44BIYFLZV2QLMJ3BBT3XHDKNM5RRHXOLB5TW') {
+  const deployment = config.deployment ?? 'nethermind';
+  const expectedPool =
+    deployment === 'astrym-testnet'
+      ? 'CDODKNHUIHXLFEM5CYJMRZKZZ73XTWOSHYMOT65PT4NFS3OSCJRQQDEN'
+      : deployment === 'nethermind'
+        ? 'CCSI25UI6P42ZZWFPHAJ44BIYFLZV2QLMJ3BBT3XHDKNM5RRHXOLB5TW'
+        : null;
+  if (!expectedPool || config.poolContractId !== expectedPool) {
     throw new Error('C2 host refused an unexpected pool contract');
   }
   if (config.tokenContractId !== 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC') {
     throw new Error('C2 host refused an unexpected token contract');
+  }
+  if (config.contractConfig && typeof config.contractConfig === 'object') {
+    const expectedRegistry =
+      deployment === 'astrym-testnet'
+        ? 'CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6'
+        : 'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E';
+    const expectedKdf = deployment === 'astrym-testnet' ? 'Astrym' : 'Nethermind';
+    if (
+      typeof config.contractConfig.public_key_registry === 'string' &&
+      config.contractConfig.public_key_registry !== expectedRegistry
+    ) {
+      throw new Error('C2 host refused an unexpected registry contract');
+    }
+    if (
+      typeof config.contractConfig.kdf_domain === 'string' &&
+      config.contractConfig.kdf_domain !== expectedKdf
+    ) {
+      throw new Error('C2 host refused an unexpected KDF domain');
+    }
   }
   if (typeof config.runToken !== 'string' || config.runToken.length !== 64) {
     throw new Error('C2 host refused a missing run token');

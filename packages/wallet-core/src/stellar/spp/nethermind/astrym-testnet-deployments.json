@@ -1,0 +1,33 @@
+{
+  "network": "testnet",
+  "kdf_domain": "Astrym",
+  "deployer": "GC7KBOBPP3NFDADV5SBHM6MQXYHTUT4UHFZDKHDM33X7O45GEOVJEGTN",
+  "admin": "GC7KBOBPP3NFDADV5SBHM6MQXYHTUT4UHFZDKHDM33X7O45GEOVJEGTN",
+  "asp_membership": "CB4DTADHRHMP2PBKVHKXUEABWKYTAVBFKETLZLYRZXZID4S3E5OPKKBS",
+  "added_asp_memberships": [],
+  "asp_non_membership": "CAIL5GPPRJJLU67IDJWVEEQSE7JCJV7NOTDK5EN5UCIUX2ZAJ5QJJNA2",
+  "asp_membership_wasm_hash": "8a8705c36ded57c2d6e0623598efe24f05f92f1b438884fa0016fd05acf9f218",
+  "asp_non_membership_wasm_hash": "ab6740a266e67cd7436b99a8692cbb8cf2f8b476a5e3223ed2d5781a5b307b56",
+  "verifiers": {
+    "B": "CDZKBKTPBBT5F5ZQRBD76OIFAYZU3H6QYXMKOUPOI3RKERQLB63JP2YK"
+  },
+  "public_key_registry": "CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6",
+  "public_key_registry_verifier": "CCV4ARL7M6GRPGZBXU2YDV4OPQLYAAXL44HMIJOFVKTJFPLHHMT7OQGL",
+  "public_key_registry_verifier_wasm_hash": "4ad53f3b69286e21fb0c9d52b85c4f99daacf7b1f97b939c70825bcc6d853d8d",
+  "pools": [
+    {
+      "poolContractId": "CDODKNHUIHXLFEM5CYJMRZKZZ73XTWOSHYMOT65PT4NFS3OSCJRQQDEN",
+      "tokenContractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "deploymentLedger": 6364732,
+      "enabled": true,
+      "policyFlags": [
+        "blocklist"
+      ],
+      "asset": {
+        "kind": "native"
+      }
+    }
+  ],
+  "rpcUrl": "https://soroban-testnet.stellar.org/",
+  "networkPassphrase": "Test SDF Network ; September 2015"
+}

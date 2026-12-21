@@ -24,6 +24,15 @@ export const C1_DEFAULT_RPC_URL = 'https://soroban-testnet.stellar.org';
 export const C1_REGISTRY_CONTRACT_ID =
   'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E';
 export const C1_KDF_DOMAIN = 'Nethermind';
+export const C1_DEFAULT_DEPLOYMENT = 'nethermind';
+export const C1_DEPLOYMENTS = Object.freeze(['nethermind', 'astrym-testnet']);
+export const C1_ASTRYM_REGISTRY_CONTRACT_ID =
+  'CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6';
+export const C1_ASTRYM_KDF_DOMAIN = 'Astrym';
+export const C1_NETHERMIND_DEPLOYMENTS_SHA256 =
+  'c1a9a7c9b7fbaf27ff09ee38c23ece84e75a2744191b28ac4178cbc417d44394';
+export const C1_ASTRYM_DEPLOYMENTS_SHA256 =
+  'e3b9b07c4fefcd0f7f288af54b65ebeb8f5d340c8832b920faceb07cc011f862';
 export const C1_AUTH_ENV = 'SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED';
 export const C1_DEFAULT_WALLETS_PATH = '/tmp/spp-e2e-test-wallets.json';
 /** On-chain registry ABI name for the register_public_keys operation. */
@@ -50,6 +59,8 @@ const C1_MAINNET_HOSTS = new Set([
 const C1_WHITESPACE_OR_CONTROL = /[\s\u0000-\u001F\u007F]/;
 const C1_KDF_MESSAGE =
   'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.';
+const C1_ASTRYM_KDF_MESSAGE =
+  'Privacy Pool Key Derivation [v3] (Astrym)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST_PATH = join(
@@ -60,6 +71,38 @@ const DEPLOYMENTS_PATH = join(
   REPO_ROOT,
   'packages/wallet-core/src/stellar/spp/nethermind/testnet-deployments.json',
 );
+const ASTRYM_DEPLOYMENTS_PATH = join(
+  REPO_ROOT,
+  'packages/wallet-core/src/stellar/spp/nethermind/astrym-testnet-deployments.json',
+);
+const C1_NETHERMIND_PINS = Object.freeze({
+  id: 'nethermind',
+  deploymentsPath: DEPLOYMENTS_PATH,
+  deploymentsSha256: C1_NETHERMIND_DEPLOYMENTS_SHA256,
+  registry: C1_REGISTRY_CONTRACT_ID,
+  kdfDomain: C1_KDF_DOMAIN,
+  kdfMessage: C1_KDF_MESSAGE,
+  pool: 'CCSI25UI6P42ZZWFPHAJ44BIYFLZV2QLMJ3BBT3XHDKNM5RRHXOLB5TW',
+  aspMembership: 'CCFFZGCA7I3ZEAHNBWHQNDLU7YNEVV6ZDIJ3XCELMQAVIDYRIMOE4PQS',
+  aspNonMembership: 'CBDXUA7VT7QGZCDEJSS4WQY2VYACEEFLL4XSEKPL7GOBDKUSGCV6NA2D',
+  verifierB: 'CDNNLHL5SZPQFEBWAWUQYSJLWBYKG5U6TTNAE4PP5RO3NTLWQK57CJZA',
+  registryVerifier: 'CAK4AHQZIWC5ZTHJSSP562LF6IYZNFBAVFAL36KBAW635YD5UDA7DLUV',
+  deploymentLedger: 5557034,
+});
+const C1_ASTRYM_PINS = Object.freeze({
+  id: 'astrym-testnet',
+  deploymentsPath: ASTRYM_DEPLOYMENTS_PATH,
+  deploymentsSha256: C1_ASTRYM_DEPLOYMENTS_SHA256,
+  registry: C1_ASTRYM_REGISTRY_CONTRACT_ID,
+  kdfDomain: C1_ASTRYM_KDF_DOMAIN,
+  kdfMessage: C1_ASTRYM_KDF_MESSAGE,
+  pool: 'CDODKNHUIHXLFEM5CYJMRZKZZ73XTWOSHYMOT65PT4NFS3OSCJRQQDEN',
+  aspMembership: 'CB4DTADHRHMP2PBKVHKXUEABWKYTAVBFKETLZLYRZXZID4S3E5OPKKBS',
+  aspNonMembership: 'CAIL5GPPRJJLU67IDJWVEEQSE7JCJV7NOTDK5EN5UCIUX2ZAJ5QJJNA2',
+  verifierB: 'CDZKBKTPBBT5F5ZQRBD76OIFAYZU3H6QYXMKOUPOI3RKERQLB63JP2YK',
+  registryVerifier: 'CCV4ARL7M6GRPGZBXU2YDV4OPQLYAAXL44HMIJOFVKTJFPLHHMT7OQGL',
+  deploymentLedger: 6364732,
+});
 const WASM_MAGIC = Buffer.from([0x00, 0x61, 0x73, 0x6d]);
 const BUILT_WASM = [
   'dist/stellar_private_payments_web_bg.wasm',
@@ -215,13 +258,23 @@ export function assertTestnetPassphrase(passphrase) {
 }
 
 /**
- * @param {string} registry
+ * @param {unknown} deployment
  */
-export function assertRegistryContractId(registry) {
-  if (registry !== C1_REGISTRY_CONTRACT_ID) {
+export function resolveC1Deployment(deployment = C1_DEFAULT_DEPLOYMENT) {
+  if (deployment === 'nethermind') return C1_NETHERMIND_PINS;
+  if (deployment === 'astrym-testnet') return C1_ASTRYM_PINS;
+  throw new C1RunnerError('deployment must be nethermind or astrym-testnet');
+}
+
+/**
+ * @param {string} registry
+ * @param {string} [expected]
+ */
+export function assertRegistryContractId(registry, expected = C1_REGISTRY_CONTRACT_ID) {
+  if (registry !== expected) {
     throw new C1RunnerError('Registry contract ID is not the pinned Testnet public_key_registry');
   }
-  return C1_REGISTRY_CONTRACT_ID;
+  return expected;
 }
 
 /**
@@ -253,10 +306,12 @@ export function parseArgs(argv) {
     rpcUrl: C1_DEFAULT_RPC_URL,
     passphrase: C1_TESTNET_PASSPHRASE,
     registry: C1_REGISTRY_CONTRACT_ID,
+    registryExplicit: false,
     address: '',
     walletFile: '',
     sdkRoot: process.env['SPP_SDK_ROOT']?.trim() ?? '',
     bootnodeUrl: null,
+    deployment: C1_DEFAULT_DEPLOYMENT,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -284,6 +339,11 @@ export function parseArgs(argv) {
     }
     if (arg === '--registry' || arg === '--registry-contract') {
       out.registry = argv[++i] ?? '';
+      out.registryExplicit = true;
+      continue;
+    }
+    if (arg === '--deployment') {
+      out.deployment = argv[++i] ?? '';
       continue;
     }
     if (arg === '--address') {
@@ -318,6 +378,10 @@ export function parseArgs(argv) {
   if (out.execute && out.status) {
     throw new C1RunnerError('cannot combine --status with --execute');
   }
+  const pins = resolveC1Deployment(out.deployment);
+  if (!out.registryExplicit) {
+    out.registry = pins.registry;
+  }
   return out;
 }
 
@@ -335,6 +399,55 @@ function readJson(path, label, hideParseDetail = false) {
 
 function sha256File(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+/**
+ * @param {ReturnType<typeof resolveC1Deployment>} [pins]
+ */
+export function verifyC1PinnedDeployments(pins = resolveC1Deployment()) {
+  const digest = sha256File(pins.deploymentsPath);
+  if (digest !== pins.deploymentsSha256) {
+    throw new C1RunnerError('pinned deployments SHA-256 does not match the versioned pin');
+  }
+  const deployments = readJson(pins.deploymentsPath, 'Testnet deployments');
+  if (deployments.network !== 'testnet') {
+    throw new C1RunnerError('pinned deployments network is not testnet');
+  }
+  if (deployments.networkPassphrase !== C1_TESTNET_PASSPHRASE) {
+    throw new C1RunnerError('pinned deployments passphrase is not Stellar Testnet');
+  }
+  if (deployments.kdf_domain !== pins.kdfDomain) {
+    throw new C1RunnerError(`pinned deployments KDF domain is not ${pins.kdfDomain}`);
+  }
+  if (deployments.public_key_registry !== pins.registry) {
+    throw new C1RunnerError('pinned deployments registry does not match C1 lock');
+  }
+  if (deployments.asp_membership !== pins.aspMembership) {
+    throw new C1RunnerError('pinned deployments ASP membership does not match C1 lock');
+  }
+  if (deployments.asp_non_membership !== pins.aspNonMembership) {
+    throw new C1RunnerError('pinned deployments ASP non-membership does not match C1 lock');
+  }
+  if (deployments.verifiers?.B !== pins.verifierB) {
+    throw new C1RunnerError('pinned deployments verifier B does not match C1 lock');
+  }
+  if (deployments.public_key_registry_verifier !== pins.registryVerifier) {
+    throw new C1RunnerError('pinned deployments registry verifier does not match C1 lock');
+  }
+  const pool = Array.isArray(deployments.pools)
+    ? deployments.pools.find((entry) => entry?.poolContractId === pins.pool)
+    : null;
+  if (
+    !pool ||
+    pool.enabled !== true ||
+    pool.deploymentLedger !== pins.deploymentLedger ||
+    !Array.isArray(pool.policyFlags) ||
+    !pool.policyFlags.includes('blocklist') ||
+    pool.asset?.kind !== 'native'
+  ) {
+    throw new C1RunnerError('pinned deployments native XLM pool does not match C1 lock');
+  }
+  return deployments;
 }
 
 function verifyPinnedFile(root, rel, pin) {
@@ -472,8 +585,9 @@ function printPlan(plan) {
     `operation=${plan.operation}`,
     `networkPassphrase=${plan.passphrase}`,
     `rpcUrl=${plan.rpcUrl}`,
+    `deployment=${plan.deployment}`,
     `registryContractId=${plan.registry}`,
-    `kdfDomain=${C1_KDF_DOMAIN}`,
+    `kdfDomain=${plan.kdfDomain}`,
     `wasmSource=${plan.wasm.source}`,
     `wasmSha256=${plan.wasm.wasmSha256}`,
     `userAddress=${plan.address || 'unset'}`,
@@ -533,29 +647,30 @@ function assertRegisterFunction(functionName) {
   }
 }
 
-function assertRegisterContract(contractId) {
-  if (contractId !== C1_REGISTRY_CONTRACT_ID) {
+function assertRegisterContract(contractId, expected = C1_REGISTRY_CONTRACT_ID) {
+  if (contractId !== expected) {
     throw new C1RunnerError('signer refused a contract other than the pinned public_key_registry');
   }
 }
 
 /**
  * @param {string} message
+ * @param {ReturnType<typeof resolveC1Deployment>} [pins]
  */
-export function assertC1SignMessage(message) {
-  if (message === C1_KDF_MESSAGE) return;
+export function assertC1SignMessage(message, pins = resolveC1Deployment()) {
+  if (message === pins.kdfMessage) return;
   const lines = message.split('\n');
   if (
     lines.length === 5 &&
     lines[0] === 'Privacy Pool Key Registration [v1]' &&
-    lines[1] === `Registry: ${C1_REGISTRY_CONTRACT_ID}` &&
+    lines[1] === `Registry: ${pins.registry}` &&
     /^Account: G[A-Z2-7]{55}$/.test(lines[2] ?? '') &&
     /^Note key: 0x[0-9a-f]{64}$/.test(lines[3] ?? '') &&
     /^Encryption key \(Ed25519\): 0x[0-9a-f]{64}$/.test(lines[4] ?? '')
   ) {
     return;
   }
-  throw new C1RunnerError('signer refused a SEP-53 message outside Nethermind KDF/registration');
+  throw new C1RunnerError(`signer refused a SEP-53 message outside ${pins.kdfDomain} KDF/registration`);
 }
 
 /**
@@ -564,7 +679,7 @@ export function assertC1SignMessage(message) {
  * @param {string} passphrase
  * @param {string} boundAccount
  */
-export function assertC1RegisterTransaction(sdk, input, passphrase, boundAccount) {
+export function assertC1RegisterTransaction(sdk, input, passphrase, boundAccount, pins = resolveC1Deployment()) {
   if (passphrase !== C1_TESTNET_PASSPHRASE) {
     throw new C1RunnerError('signer refused a non-Testnet passphrase');
   }
@@ -595,9 +710,9 @@ export function assertC1RegisterTransaction(sdk, input, passphrase, boundAccount
   if (!invoke || op.func?.type !== 'hostFunctionTypeInvokeContract') {
     throw new C1RunnerError('host function is not invokeContract');
   }
-  assertRegisterContract(contractIdOf(sdk, invoke.contractAddress));
+  assertRegisterContract(contractIdOf(sdk, invoke.contractAddress), pins.registry);
   assertRegisterFunction(String(invoke.functionName));
-  assertC1EmbeddedRegisterAuth(sdk, op.auth);
+  assertC1EmbeddedRegisterAuth(sdk, op.auth, pins);
   return parsed;
 }
 
@@ -605,7 +720,7 @@ export function assertC1RegisterTransaction(sdk, input, passphrase, boundAccount
  * @param {any} sdk
  * @param {unknown} auth
  */
-function assertC1EmbeddedRegisterAuth(sdk, auth) {
+function assertC1EmbeddedRegisterAuth(sdk, auth, pins = resolveC1Deployment()) {
   if (auth == null) return;
   if (!Array.isArray(auth)) {
     throw new C1RunnerError('transaction auth is not a SorobanAuthorizationEntry list');
@@ -622,7 +737,7 @@ function assertC1EmbeddedRegisterAuth(sdk, auth) {
     if (!contractFn) {
       throw new C1RunnerError('embedded auth invocation is not a contract function');
     }
-    assertRegisterContract(contractIdOf(sdk, contractFn.contractAddress));
+    assertRegisterContract(contractIdOf(sdk, contractFn.contractAddress), pins.registry);
     assertRegisterFunction(String(contractFn.functionName));
     const subs = root?.subInvocations ?? [];
     if (!Array.isArray(subs) || subs.length !== 0) {
@@ -636,7 +751,7 @@ function assertC1EmbeddedRegisterAuth(sdk, auth) {
  * @param {string} input
  * @param {string} passphrase
  */
-export function assertC1RegisterAuthEntry(sdk, input, passphrase) {
+export function assertC1RegisterAuthEntry(sdk, input, passphrase, pins = resolveC1Deployment()) {
   if (passphrase !== C1_TESTNET_PASSPHRASE) {
     throw new C1RunnerError('signer refused a non-Testnet passphrase');
   }
@@ -664,12 +779,12 @@ export function assertC1RegisterAuthEntry(sdk, input, passphrase) {
   if (subs.length !== 0) {
     throw new C1RunnerError('register auth entry must not carry sub-invocations');
   }
-  assertRegisterContract(contractIdOf(sdk, contractFn.contractAddress));
+  assertRegisterContract(contractIdOf(sdk, contractFn.contractAddress), pins.registry);
   assertRegisterFunction(String(contractFn.functionName));
   return preimage;
 }
 
-export async function signRequest(sdk, keypair, body, passphrase, session = createC1SignSession()) {
+export async function signRequest(sdk, keypair, body, passphrase, session = createC1SignSession(), pins = resolveC1Deployment()) {
   const kind = body?.kind;
   const input = body?.input;
   if (typeof input !== 'string' || input.length === 0) {
@@ -686,7 +801,7 @@ export async function signRequest(sdk, keypair, body, passphrase, session = crea
     if (session.messageSigns >= C1_MAX_MESSAGE_SIGNATURES) {
       throw new C1RunnerError('C1 message signature cap exceeded');
     }
-    assertC1SignMessage(input);
+    assertC1SignMessage(input, pins);
     session.messageSigns += 1;
     const signature = keypair.sign(sep53Digest(input));
     return {
@@ -698,7 +813,7 @@ export async function signRequest(sdk, keypair, body, passphrase, session = crea
     if (session.txSigns >= C1_MAX_TX_SIGNATURES) {
       throw new C1RunnerError('C1 allows max 1 transaction signature per run');
     }
-    const parsed = assertC1RegisterTransaction(sdk, input, passphrase, keypair.publicKey());
+    const parsed = assertC1RegisterTransaction(sdk, input, passphrase, keypair.publicKey(), pins);
     if (parsed instanceof sdk.FeeBumpTransaction) {
       throw new C1RunnerError('fee-bump transactions are not allowed');
     }
@@ -716,7 +831,7 @@ export async function signRequest(sdk, keypair, body, passphrase, session = crea
     if (session.authSigns >= C1_MAX_AUTH_SIGNATURES) {
       throw new C1RunnerError('C1 auth signature cap exceeded');
     }
-    const preimage = assertC1RegisterAuthEntry(sdk, input, passphrase);
+    const preimage = assertC1RegisterAuthEntry(sdk, input, passphrase, pins);
     session.authSigns += 1;
     const digest = sdk.hash(preimage.toXDR());
     const signature = keypair.sign(digest);
@@ -888,13 +1003,8 @@ async function runBrowserHost(input) {
     throw new C1RunnerError('wallet public address does not match the loaded key');
   }
 
-  const contractConfig = readJson(DEPLOYMENTS_PATH, 'Testnet deployments');
-  if (contractConfig.public_key_registry !== C1_REGISTRY_CONTRACT_ID) {
-    throw new C1RunnerError('pinned deployments registry does not match C1 lock');
-  }
-  if (contractConfig.kdf_domain !== C1_KDF_DOMAIN) {
-    throw new C1RunnerError('pinned deployments KDF domain is not Nethermind');
-  }
+  const pins = input.pins ?? resolveC1Deployment(input.deployment);
+  const contractConfig = verifyC1PinnedDeployments(pins);
   const circuitLock = readJson(join(input.sdkRoot, 'dist/circuits/circuits.json'), 'circuits lock');
 
   let resultPayload = null;
@@ -922,6 +1032,7 @@ async function runBrowserHost(input) {
           rpcUrl: input.rpcUrl,
           networkPassphrase: input.passphrase,
           registryContractId: input.registry,
+          deployment: pins.id,
           contractConfig,
           circuitLock,
           runToken,
@@ -936,7 +1047,7 @@ async function runBrowserHost(input) {
           throw new C1RunnerError('status mode refused a signature request');
         }
         const body = JSON.parse(await readBody(req));
-        const signed = await signRequest(sdk, keypair, body, input.passphrase, signSession);
+        const signed = await signRequest(sdk, keypair, body, input.passphrase, signSession, pins);
         writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify(signed), securityHeaders);
         return;
       }
@@ -1044,10 +1155,12 @@ export async function runC1Register(argv, env = process.env) {
   }
 
   const authorized = resolveAuthorization({ execute: args.execute, env });
+  const pins = resolveC1Deployment(args.deployment);
   const rpcUrl = assertTestnetRpcUrl(args.rpcUrl);
   const passphrase = assertTestnetPassphrase(args.passphrase);
-  const registry = assertRegistryContractId(args.registry);
+  const registry = assertRegistryContractId(args.registry, pins.registry);
   const bootnodeUrl = args.bootnodeUrl == null ? null : assertC1BootnodeUrl(args.bootnodeUrl);
+  verifyC1PinnedDeployments(pins);
   if (args.address && !G_ADDRESS.test(args.address)) {
     throw new C1RunnerError('address must be a Stellar G… public key');
   }
@@ -1068,6 +1181,8 @@ export async function runC1Register(argv, env = process.env) {
       wasm,
       address,
       status: args.status,
+      deployment: pins.id,
+      kdfDomain: pins.kdfDomain,
     });
     return 0;
   }
@@ -1097,6 +1212,8 @@ export async function runC1Register(argv, env = process.env) {
       passphrase,
       registry,
       bootnodeUrl,
+      pins,
+      deployment: pins.id,
     });
 
     let ledger = null;
