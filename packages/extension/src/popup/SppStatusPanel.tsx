@@ -14,7 +14,10 @@ import {
   NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS_SOURCE,
   type SppDeploymentOwnership,
 } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
-import { getDefaultSppDeploymentConfig } from '../shared/sppDeploymentConfig.js';
+import {
+  getDefaultSppDeploymentConfig,
+  resolveSppDeploymentConfig,
+} from '../shared/sppDeploymentConfig.js';
 import {
   describeSppPreparePhase,
   type SppPrepareStatus,
@@ -262,7 +265,8 @@ export function SppStatusPanel({
               data-testid="spp-use-nethermind-public"
               style={{ fontSize: '0.75rem' }}
               onClick={() => {
-                const pinned = getDefaultSppDeploymentConfig();
+                const pinned = resolveSppDeploymentConfig({ target: 'nethermind' });
+                if (!pinned) return;
                 const json = JSON.stringify(pinned.contractConfig, null, 2);
                 setLocalConfig(json);
                 setLocalPool(pinned.xlmPoolContract);
@@ -289,7 +293,7 @@ export function SppStatusPanel({
               }}
             />
             <span className="text-secondary" style={{ fontSize: '0.7rem' }}>
-              {t('Default: {contract} (Nethermind public XLM). Same pool for deposit, transfer, and withdraw.', {
+              {t('Default: {contract} (Astrym Testnet XLM). Same pool for deposit, transfer, and withdraw.', {
                 contract: getDefaultSppDeploymentConfig().xlmPoolContract,
               })}
             </span>
@@ -301,7 +305,7 @@ export function SppStatusPanel({
               data-testid="spp-contract-config"
               style={{ width: '100%', minHeight: 120, fontFamily: 'var(--font-mono)', fontSize: 12 }}
               value={localConfig}
-              placeholder={t('Pin the Nethermind public Testnet config or a verified deployments.json')}
+              placeholder={t('Pin the Astrym Testnet config or a verified deployments.json')}
               onChange={(event) => {
                 const next = event.target.value;
                 setLocalConfig(next);

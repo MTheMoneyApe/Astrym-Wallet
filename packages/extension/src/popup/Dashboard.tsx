@@ -26,6 +26,7 @@ import { parseSppContractConfig } from '@solanym/wallet-core/src/stellar/spp/spp
 import {
   getDefaultSppDeploymentConfig,
   isTestnetPassphrase,
+  resolveSppDeploymentConfig,
   validateSppBootnodeUrl,
 } from '../shared/sppDeploymentConfig.js';
 import { isThemePalette, THEME_PRESETS, type ThemePalette } from './App.js';
@@ -2402,7 +2403,8 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
           void chrome.storage.local.set({ [SPP_BOOTNODE_URL_KEY]: validated });
         }}
         onUseNethermindPublic={() => {
-          const pinned = getDefaultSppDeploymentConfig();
+          const pinned = resolveSppDeploymentConfig({ target: 'nethermind' });
+          if (!pinned) return;
           setSppPoolContract(pinned.xlmPoolContract);
           setSppContractConfigJson(JSON.stringify(pinned.contractConfig, null, 2));
           if (typeof chrome !== 'undefined' && chrome.storage?.local) {

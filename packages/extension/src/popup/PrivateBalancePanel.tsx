@@ -1,6 +1,6 @@
 /**
  * Compact Private Balance card for the popup and webapp.
- * Production stays hidden while SPP_PRIVATE_PAYMENTS_AVAILABLE is false.
+ * Visible on Stellar Testnet when SPP_PRIVATE_PAYMENTS_AVAILABLE is true.
  * Fail-closed unless the active network is Stellar Testnet.
  */
 

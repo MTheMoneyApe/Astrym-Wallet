@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../../src/shared/sppPrivatePayments.js';
 
 vi.mock('webextension-polyfill', () => ({
   default: {
@@ -11,9 +12,14 @@ vi.mock('webextension-polyfill', () => ({
 }));
 
 vi.mock('@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js', () => ({
-  isSppTestnetBroadcastAuthorized: () => {
-    throw new Error('broadcast gate must stay untouched');
-  },
+  isSppTestnetBroadcastAuthorized: () => false,
+}));
+
+vi.mock('../../../src/background/spp/sppBoundAccount.js', () => ({
+  resolveActiveStellarAddress: async () => ({
+    index: 0,
+    address: 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6',
+  }),
 }));
 
 vi.mock('@solanym/wallet-core/src/stellar/spp/sppSignGate.js', () => ({
@@ -23,9 +29,7 @@ vi.mock('@solanym/wallet-core/src/stellar/spp/sppSignGate.js', () => ({
   mintSppSignApproval: () => {
     throw new Error('sign approval must stay untouched');
   },
-  revokeSppSignApprovals: () => {
-    throw new Error('sign revocation must stay untouched');
-  },
+  revokeSppSignApprovals: () => undefined,
 }));
 
 import { createSppPrivatePaymentHandler } from '../../../src/background/handlers/sppPrivatePaymentHandler.js';
@@ -36,7 +40,8 @@ const popup = {
 };
 
 describe('SPP_PRIVATE_PAYMENT availability', () => {
-  it('rejects enabled requests while private payments are off and does not touch gates', async () => {
+  it('enables the Testnet app gate and still fail-closes broadcast without authorization', async () => {
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
     const handler = createSppPrivatePaymentHandler({ keyManager: {} as never });
     await expect(
       handler(
@@ -49,6 +54,6 @@ describe('SPP_PRIVATE_PAYMENT availability', () => {
         },
         popup,
       ),
-    ).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
+    ).rejects.toMatchObject({ code: 'BROADCAST_AWAITING_APPROVAL' });
   });
 });

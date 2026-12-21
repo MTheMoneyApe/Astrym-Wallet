@@ -1042,20 +1042,20 @@ export const messages: Record<string, MessageRow> = {
     'zh-CN': '使用 Nethermind 公共资金池（XLM）',
   },
   'Pool contract (C…)': { en: 'Pool contract (C…)', es: 'Contrato del pool (C…)', 'zh-CN': '资金池合约（C…）' },
-  'Default: {contract} (Nethermind public XLM). Same pool for deposit, transfer, and withdraw.': {
-    en: 'Default: {contract} (Nethermind public XLM). Same pool for deposit, transfer, and withdraw.',
-    es: 'Por defecto: {contract} (Nethermind public XLM). Mismo pool para deposit, transfer y withdraw.',
-    'zh-CN': '默认：{contract}（Nethermind 公共 XLM）。存入、转账和取出使用同一个资金池。',
+  'Default: {contract} (Astrym Testnet XLM). Same pool for deposit, transfer, and withdraw.': {
+    en: 'Default: {contract} (Astrym Testnet XLM). Same pool for deposit, transfer, and withdraw.',
+    es: 'Por defecto: {contract} (Astrym Testnet XLM). Mismo pool para deposit, transfer y withdraw.',
+    'zh-CN': '默认：{contract}（Astrym 测试网 XLM）。存入、转账和取出使用同一个资金池。',
   },
   'ContractConfig (deployments.json)': {
     en: 'ContractConfig (deployments.json)',
     es: 'Configuración del contrato (deployments.json)',
     'zh-CN': '合约配置 ContractConfig（deployments.json）',
   },
-  'Pin the Nethermind public Testnet config or a verified deployments.json': {
-    en: 'Pin the Nethermind public Testnet config or a verified deployments.json',
-    es: 'Fija la config pública de Nethermind Testnet o un deployments.json verificado',
-    'zh-CN': '固定 Nethermind 公共测试网配置，或已验证的 deployments.json',
+  'Pin the Astrym Testnet config or a verified deployments.json': {
+    en: 'Pin the Astrym Testnet config or a verified deployments.json',
+    es: 'Fija la config de Astrym Testnet o un deployments.json verificado',
+    'zh-CN': '固定 Astrym 测试网配置，或已验证的 deployments.json',
   },
   'Official Nethermind source:': {
     en: 'Official Nethermind source:',

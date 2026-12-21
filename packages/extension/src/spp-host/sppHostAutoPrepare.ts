@@ -1,6 +1,6 @@
 /**
  * Host-side auto-prepare: probe + WASM + real circuitLock + verified ContractConfig
- * (defaults to pinned Nethermind public Testnet) + proving-key probe + optional write pool.
+ * (defaults to pinned Astrym Testnet) + proving-key probe + optional write pool.
  * Never marks ready without a verified write_pool_ready registration.
  * Never invents deployments, bootnodes, or labPlaceholder configs.
  * Nym mode stays fail-closed (no clearnet fallback).
@@ -293,7 +293,7 @@ async function runSppHostAutoPrepareForIntent(
     let rawConfig = await readStoredContractConfig();
     let contractConfig: SppContractConfigInput;
     if (!rawConfig) {
-      // Default to pinned Nethermind public Testnet — do not invent Astrym-owned addresses.
+      // Default to the pinned Astrym Testnet deployment.
       contractConfig = getDefaultSppDeploymentConfig().contractConfig;
       if (typeof chrome !== 'undefined' && chrome.storage?.local) {
         await chrome.storage.local.set({ [SPP_CONTRACT_CONFIG_KEY]: contractConfig });

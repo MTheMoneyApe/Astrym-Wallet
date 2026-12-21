@@ -371,7 +371,7 @@ describe('trusted SPP operator approval path', () => {
       keyManager,
     )).rejects.toThrow(/already used/);
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
     expect(sppPaymentIdentityChecksEnabled()).toBe(false);
   });
 
@@ -552,7 +552,7 @@ describe('trusted SPP operator approval path', () => {
       keyManager,
     )).rejects.toThrow(/already used/);
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
   it('rejects verify and consume when the binding account does not match the live session', async () => {
@@ -630,7 +630,7 @@ describe('trusted SPP operator approval path', () => {
         paymentIntent: verified.intent,
       },
       POPUP as never,
-    )).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
+    )).rejects.toMatchObject({ code: 'BROADCAST_AWAITING_APPROVAL' });
     await expect(consumeTrustedSppOperatorApproval(
       minted.approvalId,
       { userConfirmed: true, binding, paymentIntent: intent },
@@ -638,10 +638,10 @@ describe('trusted SPP operator approval path', () => {
       keyManager,
     )).rejects.toThrow(/already used/);
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
-  it('keeps payment broadcast fail-closed while default gates stay off', async () => {
+  it('keeps payment broadcast fail-closed while the broadcast gate stays off', async () => {
     const handler = createSppPrivatePaymentHandler({ keyManager });
     await expect(handler(
       {
@@ -652,8 +652,8 @@ describe('trusted SPP operator approval path', () => {
         authorizationFingerprint: 'transfer|pool|1|',
       },
       POPUP as never,
-    )).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
+    )).rejects.toMatchObject({ code: 'BROADCAST_AWAITING_APPROVAL' });
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 });

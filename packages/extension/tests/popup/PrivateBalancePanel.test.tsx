@@ -80,11 +80,11 @@ describe('PrivateBalancePanel', () => {
     });
   }
 
-  it('keeps the production private-payments gate off', () => {
-    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(false);
+  it('enables the production private-payments gate on this Testnet branch', () => {
+    expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
-  it('renders nothing by default while the gate is off', () => {
+  it('renders the Testnet private balance panel by default', () => {
     const markup = renderToStaticMarkup(
       React.createElement(PrivateBalancePanel, {
         network: 'testnet',
@@ -92,6 +92,23 @@ describe('PrivateBalancePanel', () => {
         nymConnected: true,
         senderAddress: SENDER,
         poolContract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+      }),
+    );
+    expect(markup).toContain('data-testid="private-balance-panel"');
+    expect(markup).toContain('Add to private');
+    expect(markup).toContain('Send privately');
+    expect(markup).toContain('Withdraw');
+  });
+
+  it('hides the panel when the kill-switch prop is off', () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(PrivateBalancePanel, {
+        network: 'testnet',
+        preparePhase: 'ready',
+        nymConnected: true,
+        senderAddress: SENDER,
+        poolContract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+        paymentsAvailable: false,
       }),
     );
     expect(markup).toBe('');
@@ -106,6 +123,16 @@ describe('PrivateBalancePanel', () => {
         }),
       );
       expect(markup, network).toBe('');
+      const productionMarkup = renderToStaticMarkup(
+        React.createElement(PrivateBalancePanel, {
+          network,
+          preparePhase: 'ready',
+          nymConnected: true,
+          senderAddress: SENDER,
+          poolContract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+        }),
+      );
+      expect(productionMarkup, network).toBe('');
     }
   });
 

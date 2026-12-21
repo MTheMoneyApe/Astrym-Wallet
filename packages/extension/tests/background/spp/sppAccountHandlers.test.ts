@@ -3,7 +3,7 @@ import {
   resetSppBroadcastGateForTests,
   setSppTestnetBroadcastAuthorized,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
-import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { getAstrymTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 import * as sppSignGate from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import {
   resetSppSignApprovalsForTests,
@@ -156,7 +156,7 @@ describe('sppAccountHandlers IPC', () => {
   it('holds a Derivation v3 register request at the sign step', async () => {
     resetSppBroadcastGateForTests();
     resetSppSignApprovalsForTests();
-    const domain = getNethermindPublicTestnetContractConfig().kdf_domain;
+    const domain = getAstrymTestnetContractConfig().kdf_domain;
     const fields = panelDerivationFields(domain);
     expect(fields).toEqual(handlerDerivationFields(domain));
     expect(fields.noteKeyHex).toHaveLength(64);
@@ -192,7 +192,7 @@ describe('sppAccountHandlers IPC', () => {
     resetSppSignApprovalsForTests();
     setSppTestnetBroadcastAuthorized(true);
     const bind = vi.spyOn(sppSignGate, 'bindSppRegistrationBeforeMint');
-    const domain = getNethermindPublicTestnetContractConfig().kdf_domain;
+    const domain = getAstrymTestnetContractConfig().kdf_domain;
     const trusted = {
       id: 'test-extension-id',
       url: 'chrome-extension://test-extension-id/popup.html',
@@ -224,7 +224,7 @@ describe('sppAccountHandlers IPC', () => {
     resetSppBroadcastGateForTests();
     resetSppSignApprovalsForTests();
     resetSppOperatorApprovalsForTests();
-    const domain = getNethermindPublicTestnetContractConfig().kdf_domain;
+    const domain = getAstrymTestnetContractConfig().kdf_domain;
     const fields = handlerDerivationFields(domain);
     const address = 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6';
     const approvalId = mintSppOperatorApproval({
@@ -232,7 +232,7 @@ describe('sppAccountHandlers IPC', () => {
       account: address,
       networkPassphrase: Networks.TESTNET,
       generation: 3,
-      registryContractId: getNethermindPublicTestnetContractConfig().public_key_registry,
+      registryContractId: getAstrymTestnetContractConfig().public_key_registry,
       poolContractId: null,
       amountStroops: null,
       recipient: null,

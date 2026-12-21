@@ -30,8 +30,6 @@ import {
   type SppAutoPrepareIntent,
   type SppPrepareStatus,
 } from '../../shared/sppPrepareStatus.js';
-import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../shared/sppPrivatePayments.js';
-
 export type SppPaymentApprovalSender = {
   id?: string | undefined;
   url?: string | undefined;
@@ -48,7 +46,10 @@ function unauthorized(message: string): never {
 }
 
 function assertExecutionGatesRemainOff(): void {
-  if (isSppTestnetBroadcastAuthorized() || SPP_PRIVATE_PAYMENTS_AVAILABLE) {
+  // Minting never authorizes broadcast. The Testnet app gate may be on so the
+  // Private Balance UX can request a single-use approval; Mainnet still fails
+  // closed later in the payment handler and host.
+  if (isSppTestnetBroadcastAuthorized()) {
     unauthorized('SPP execution gates must remain off');
   }
 }
