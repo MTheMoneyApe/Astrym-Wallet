@@ -11,11 +11,10 @@ import {
 import { parseSppContractConfig } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import {
   classifySppDeploymentOwnership,
-  getNethermindPublicTestnetContractConfig,
   NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS_SOURCE,
-  NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
   type SppDeploymentOwnership,
 } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { getDefaultSppDeploymentConfig } from '../shared/sppDeploymentConfig.js';
 import {
   describeSppPreparePhase,
   type SppPrepareStatus,
@@ -124,10 +123,10 @@ export function SppStatusPanel({
   const kdfDomain = useMemo(() => {
     try {
       const trimmed = localConfig.trim();
-      if (!trimmed) return getNethermindPublicTestnetContractConfig().kdf_domain;
+      if (!trimmed) return getDefaultSppDeploymentConfig().kdfDomain;
       return parseSppContractConfig(JSON.parse(trimmed) as unknown).kdf_domain;
     } catch {
-      return getNethermindPublicTestnetContractConfig().kdf_domain;
+      return getDefaultSppDeploymentConfig().kdfDomain;
     }
   }, [localConfig]);
 
@@ -263,13 +262,13 @@ export function SppStatusPanel({
               data-testid="spp-use-nethermind-public"
               style={{ fontSize: '0.75rem' }}
               onClick={() => {
-                const cfg = getNethermindPublicTestnetContractConfig();
-                const json = JSON.stringify(cfg, null, 2);
+                const pinned = getDefaultSppDeploymentConfig();
+                const json = JSON.stringify(pinned.contractConfig, null, 2);
                 setLocalConfig(json);
-                setLocalPool(NETHERMIND_PUBLIC_XLM_POOL_CONTRACT);
+                setLocalPool(pinned.xlmPoolContract);
                 setConfigError(null);
                 onContractConfigJsonChange?.(json);
-                onPoolContractChange?.(NETHERMIND_PUBLIC_XLM_POOL_CONTRACT);
+                onPoolContractChange?.(pinned.xlmPoolContract);
                 onUseNethermindPublic?.();
               }}
             >
@@ -283,7 +282,7 @@ export function SppStatusPanel({
               data-testid="spp-pool-contract"
               style={{ width: '100%' }}
               value={localPool}
-              placeholder={NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}
+              placeholder={getDefaultSppDeploymentConfig().xlmPoolContract}
               onChange={(event) => {
                 setLocalPool(event.target.value);
                 onPoolContractChange?.(event.target.value.trim());
@@ -291,7 +290,7 @@ export function SppStatusPanel({
             />
             <span className="text-secondary" style={{ fontSize: '0.7rem' }}>
               {t('Default: {contract} (Nethermind public XLM). Same pool for deposit, transfer, and withdraw.', {
-                contract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+                contract: getDefaultSppDeploymentConfig().xlmPoolContract,
               })}
             </span>
           </label>

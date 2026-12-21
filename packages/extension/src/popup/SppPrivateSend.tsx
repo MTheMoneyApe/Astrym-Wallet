@@ -15,7 +15,7 @@ import {
   type SppPrivateOperation,
 } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import { tokenContractIdForEnabledPool } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
-import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { resolveSppContractConfigForPool } from '../shared/sppDeploymentConfig.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../shared/sppPrivatePayments.js';
 import { privateBalanceActionLabel } from '../shared/privateBalanceCopy.js';
@@ -54,7 +54,7 @@ function paymentIntentOf(input: {
   poolContract: string;
   account: string;
 }): SppSignIntent {
-  const config = getNethermindPublicTestnetContractConfig();
+  const config = resolveSppContractConfigForPool(input.poolContract);
   return {
     operation: input.operation,
     amountStroops: input.amountStroops,

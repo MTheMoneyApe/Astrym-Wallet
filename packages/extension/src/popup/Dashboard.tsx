@@ -24,9 +24,10 @@ import {
 import { ensureSppAutoPrepareIfNeeded } from '../background/spp/sppAutoPrepare.js';
 import { parseSppContractConfig } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import {
-  getNethermindPublicTestnetContractConfig,
-  NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
-} from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+  getDefaultSppDeploymentConfig,
+  isTestnetPassphrase,
+  validateSppBootnodeUrl,
+} from '../shared/sppDeploymentConfig.js';
 import { isThemePalette, THEME_PRESETS, type ThemePalette } from './App.js';
 import { LOCK_TIMEOUT_OPTIONS_MINUTES, type LockTimeoutMinutes } from '@solanym/wallet-core/src/vault/IAlarmService.js';
 import {
@@ -118,10 +119,10 @@ function coerceNymUiSnapshot(snap: {
 function kdfDomainFromStoredConfig(json: string): string {
   try {
     const trimmed = json.trim();
-    if (!trimmed) return getNethermindPublicTestnetContractConfig().kdf_domain;
+    if (!trimmed) return getDefaultSppDeploymentConfig().kdfDomain;
     return parseSppContractConfig(JSON.parse(trimmed) as unknown).kdf_domain;
   } catch {
-    return getNethermindPublicTestnetContractConfig().kdf_domain;
+    return getDefaultSppDeploymentConfig().kdfDomain;
   }
 }
 
@@ -130,8 +131,9 @@ function stellarPassphraseFromStoredConfig(json: string): string {
     const trimmed = json.trim();
     const config = trimmed
       ? parseSppContractConfig(JSON.parse(trimmed) as unknown)
-      : getNethermindPublicTestnetContractConfig();
-    return config.networkPassphrase ?? '';
+      : getDefaultSppDeploymentConfig().contractConfig;
+    const passphrase = config.networkPassphrase ?? '';
+    return isTestnetPassphrase(passphrase) ? passphrase : '';
   } catch {
     return '';
   }
@@ -1588,23 +1590,26 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
         const prep = res[SPP_PREPARE_STATUS_KEY] as SppPrepareStatus | undefined;
         if (prep?.phase) setSppPrepareStatus(prep);
         const pool = res[SPP_POOL_CONTRACT_KEY];
+        const pinned = getDefaultSppDeploymentConfig();
         if (typeof pool === 'string') setSppPoolContract(pool);
-        else setSppPoolContract(NETHERMIND_PUBLIC_XLM_POOL_CONTRACT);
+        else setSppPoolContract(pinned.xlmPoolContract);
         const cfg = res[SPP_CONTRACT_CONFIG_KEY];
         if (cfg && typeof cfg === 'object') {
           setSppContractConfigJson(JSON.stringify(cfg, null, 2));
         } else if (typeof cfg === 'string') {
           setSppContractConfigJson(cfg);
         } else {
-          const pinned = getNethermindPublicTestnetContractConfig();
-          setSppContractConfigJson(JSON.stringify(pinned, null, 2));
+          setSppContractConfigJson(JSON.stringify(pinned.contractConfig, null, 2));
           void chrome.storage.local.set({
-            [SPP_CONTRACT_CONFIG_KEY]: pinned,
-            [SPP_POOL_CONTRACT_KEY]: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+            [SPP_CONTRACT_CONFIG_KEY]: pinned.contractConfig,
+            [SPP_POOL_CONTRACT_KEY]: pinned.xlmPoolContract,
           });
         }
         const boot = res[SPP_BOOTNODE_URL_KEY];
-        if (typeof boot === 'string') setSppBootnodeUrl(boot);
+        if (typeof boot === 'string') {
+          const validated = validateSppBootnodeUrl(boot);
+          setSppBootnodeUrl(validated ?? '');
+        }
       },
     );
     const onChanged = (
@@ -1626,7 +1631,8 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
         }
       }
       if (typeof changes[SPP_BOOTNODE_URL_KEY]?.newValue === 'string') {
-        setSppBootnodeUrl(changes[SPP_BOOTNODE_URL_KEY].newValue as string);
+        const validated = validateSppBootnodeUrl(changes[SPP_BOOTNODE_URL_KEY].newValue);
+        setSppBootnodeUrl(validated ?? '');
       } else if (
         changes[SPP_BOOTNODE_URL_KEY] &&
         changes[SPP_BOOTNODE_URL_KEY].newValue === undefined
@@ -2388,16 +2394,21 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
             void chrome.storage.local.remove(SPP_BOOTNODE_URL_KEY);
             return;
           }
-          void chrome.storage.local.set({ [SPP_BOOTNODE_URL_KEY]: url });
+          const validated = validateSppBootnodeUrl(url);
+          if (!validated) {
+            void chrome.storage.local.remove(SPP_BOOTNODE_URL_KEY);
+            return;
+          }
+          void chrome.storage.local.set({ [SPP_BOOTNODE_URL_KEY]: validated });
         }}
         onUseNethermindPublic={() => {
-          const pinned = getNethermindPublicTestnetContractConfig();
-          setSppPoolContract(NETHERMIND_PUBLIC_XLM_POOL_CONTRACT);
-          setSppContractConfigJson(JSON.stringify(pinned, null, 2));
+          const pinned = getDefaultSppDeploymentConfig();
+          setSppPoolContract(pinned.xlmPoolContract);
+          setSppContractConfigJson(JSON.stringify(pinned.contractConfig, null, 2));
           if (typeof chrome !== 'undefined' && chrome.storage?.local) {
             void chrome.storage.local.set({
-              [SPP_CONTRACT_CONFIG_KEY]: pinned,
-              [SPP_POOL_CONTRACT_KEY]: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+              [SPP_CONTRACT_CONFIG_KEY]: pinned.contractConfig,
+              [SPP_POOL_CONTRACT_KEY]: pinned.xlmPoolContract,
             });
           }
         }}

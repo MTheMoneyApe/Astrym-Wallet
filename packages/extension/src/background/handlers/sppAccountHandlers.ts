@@ -19,7 +19,12 @@ import {
   assertSppOperatorApprovalTestnetOnly,
   type SppOperatorApprovalBinding,
 } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
-import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { SPP_CONTRACT_CONFIG_KEY } from '../../shared/sppPrepareStatus.js';
+import {
+  isPinnedSppTestnetConfig,
+  isTestnetPassphrase,
+  resolveStoredSppContractConfig,
+} from '../../shared/sppDeploymentConfig.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import type { ValidatedRequestPayload, ValidatedResponsePayload } from '../../shared/ipcTypes.js';
@@ -279,7 +284,24 @@ export function createSppRegisterPublicKeysHandler(deps: {
     const address = deps.resolveAccount
       ? await deps.resolveAccount()
       : (await resolveActiveStellarAddress(requiredKeyManager(deps.keyManager))).address;
-    const config = getNethermindPublicTestnetContractConfig();
+    let storedConfig: unknown = null;
+    try {
+      const stored = await browser.storage.local.get(SPP_CONTRACT_CONFIG_KEY);
+      storedConfig = stored[SPP_CONTRACT_CONFIG_KEY] ?? null;
+    } catch {
+      storedConfig = null;
+    }
+    const config = resolveStoredSppContractConfig(storedConfig);
+    if (
+      !config ||
+      !isPinnedSppTestnetConfig(config) ||
+      !isTestnetPassphrase(config.networkPassphrase)
+    ) {
+      throw Object.assign(
+        new Error('SPP registration requires a pinned Testnet ContractConfig (fail-closed).'),
+        { name: 'INVALID_REQUEST' },
+      );
+    }
     assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
     const released = tryReleaseRegistrationHold(
       payload,
