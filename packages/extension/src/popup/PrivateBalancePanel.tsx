@@ -158,7 +158,7 @@ export function PrivateBalancePanel({
       {selectedOperation ? (
         <SppPrivateSend
           key={JSON.stringify([selectedOperation, senderAddress, prepareGeneration, poolContract])}
-          senderAddress={senderAddress}
+          {...(senderAddress !== undefined ? { senderAddress } : {})}
           poolContract={poolContract}
           preparePhase={preparePhase}
           prepareGeneration={prepareGeneration}
