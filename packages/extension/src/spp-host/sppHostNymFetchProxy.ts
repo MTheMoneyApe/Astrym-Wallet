@@ -29,6 +29,15 @@ function sameOrigin(url: string, rpcUrl: string): boolean {
   return new URL(url, globalThis.location?.href).origin === new URL(rpcUrl).origin;
 }
 
+let active: { rpcUrl: string; send: SppHostNymFetchSender; count: number; restore: () => void } | undefined;
+
+function releaseProxy() {
+  if (active && --active.count === 0) {
+    active.restore();
+    active = undefined;
+  }
+}
+
 /**
  * Run `fn` while same-origin Soroban requests use the SW Nym fetch proxy.
  * Restores globalThis.fetch in finally. Does not mutate fetch for other origins.
@@ -38,6 +47,11 @@ export async function withSppHostNymFetchProxy<T>(
   fn: () => Promise<T>,
   send: SppHostNymFetchSender = defaultSend,
 ): Promise<T> {
+  if (active) {
+    if (active.rpcUrl !== rpcUrl || active.send !== send) throw new Error('Conflicting Nym proxy scope');
+    active.count++;
+    try { return await fn(); } finally { releaseProxy(); }
+  }
   const previous = globalThis.fetch;
   const routed: typeof fetch = async (input, init) => {
     const url = asUrl(input);
@@ -89,10 +103,11 @@ export async function withSppHostNymFetchProxy<T>(
     });
   };
 
+  active = { rpcUrl, send, count: 1, restore: () => { globalThis.fetch = previous; } };
   globalThis.fetch = routed;
   try {
     return await fn();
   } finally {
-    globalThis.fetch = previous;
+    releaseProxy();
   }
 }

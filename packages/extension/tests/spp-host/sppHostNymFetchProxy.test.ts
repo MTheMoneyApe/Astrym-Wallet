@@ -5,6 +5,21 @@ import { SPP_HOST_BRIDGE_CHANNEL } from '../../src/shared/sppHostBridge.js';
 describe('withSppHostNymFetchProxy', () => {
   const originalFetch = globalThis.fetch;
 
+  it('keeps Nym active until the last overlapping operation finishes', async () => {
+    const url = 'https://rpc.example.test';
+    const send = vi.fn();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const first = withSppHostNymFetchProxy(url, async () => {}, send);
+    const second = withSppHostNymFetchProxy(url, () => pending, send);
+    await first;
+    expect(globalThis.fetch).not.toBe(originalFetch);
+    await expect(withSppHostNymFetchProxy(url, async () => {}, vi.fn())).rejects.toThrow(/Conflicting/);
+    finish();
+    await second;
+    expect(globalThis.fetch).toBe(originalFetch);
+  });
+
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });

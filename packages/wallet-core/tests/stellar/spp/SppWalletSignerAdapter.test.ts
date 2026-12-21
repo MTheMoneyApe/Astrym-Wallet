@@ -1,5 +1,5 @@
 import { mintSppOperatorApproval, consumeSppOperatorApproval, revokeSppOperatorApprovals } from '../../../src/stellar/spp/sppOperatorApproval.js';
-import { openRegistrationPermit, closeRegistrationPermit } from '../../../src/stellar/spp/SppWalletSignerAdapter.js';
+import { claimSignedRegistration, openRegistrationPermit, closeRegistrationPermit } from '../../../src/stellar/spp/SppWalletSignerAdapter.js';
 /**
  * Offline hardening tests for SppWalletSignerAdapter — no Horizon / Soroban RPC / Friendbot.
  */
@@ -572,6 +572,10 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
         await expect(scoped.signTransaction(buildTransactXdr())).rejects.toThrow();
         const signedEnvelope = await scoped.signTransaction(tx.toXDR());
         expect(signedEnvelope).toEqual(result);
+        const exact = typeof signedEnvelope === 'string' ? signedEnvelope : signedEnvelope.signedTxXdr;
+        expect(() => claimSignedRegistration(registrationPermit, SEP0005_TV1_G, tx.toXDR())).toThrow();
+        claimSignedRegistration(registrationPermit, SEP0005_TV1_G, exact);
+        expect(() => claimSignedRegistration(registrationPermit, SEP0005_TV1_G, exact)).toThrow();
         await expect(scoped.signTransaction(tx.toXDR())).rejects.toThrow();
         revokeSppOperatorApprovals(SEP0005_TV1_G);
         await expect(scoped.signTransaction(tx.toXDR())).rejects.toThrow(/revoked/);

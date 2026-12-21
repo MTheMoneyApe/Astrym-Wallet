@@ -79,7 +79,16 @@ export function openRegistrationPermit(view: SppOperatorApprovalView): Registrat
   return permit;
 }
 
+const signedRegistrations = new WeakMap<RegistrationPermit, string>();
+
+export function claimSignedRegistration(permit: RegistrationPermit, account: string, envelope: string) {
+  assertRegistrationPermit(permit, account);
+  if (!envelope || signedRegistrations.get(permit) !== envelope) throw new SppSignerError('Unexpected signed registration');
+  signedRegistrations.delete(permit);
+}
+
 export function closeRegistrationPermit(permit: RegistrationPermit): void {
+  signedRegistrations.delete(permit);
   registrations.delete(permit);
 }
 
@@ -276,8 +285,13 @@ export class SppWalletSignerAdapter implements WalletSigner {
         throw new SppSignerError('Fee-bump transactions are not supported by this adapter');
       }
       parsed.addSignature(this._stellarAddress, uint8ArrayToBase64(signature));
+      const signedTxXdr = parsed.toXDR();
+      if (this._registration) {
+        assertRegistrationPermit(this._registration, this._stellarAddress);
+        signedRegistrations.set(this._registration, signedTxXdr);
+      }
       return {
-        signedTxXdr: parsed.toXDR(),
+        signedTxXdr,
         signerAddress: this._stellarAddress,
       };
     });
