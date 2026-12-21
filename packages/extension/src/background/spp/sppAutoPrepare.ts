@@ -17,6 +17,7 @@ import { sppStatus } from '../../shared/sppStatusText.js';
 import { openSppHostInternal } from '../../spp-host/openSppHost.js';
 import { revokeSppSignApprovals } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
+import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { revokeSppStorageUnlockApprovals } from '@solanym/wallet-core/src/stellar/spp/sppStorageUnlockGate.js';
 
 /** Phases that mean prepare is already running — do not start a duplicate. */
@@ -161,6 +162,7 @@ export async function startSppAutoPrepareAfterNymConnect(): Promise<void> {
   // approvals synchronously before publishing or opening the next host intent.
   revokeSppSignApprovals();
   revokeSppPaymentApprovals();
+  revokeSppOperatorApprovals();
   revokeSppStorageUnlockApprovals();
   const poolContract = await readStoredPoolContract();
   const openingStatus = await publishSppPrepareStatus({

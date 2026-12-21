@@ -12,7 +12,13 @@ import {
   sppKeyDerivationMessage,
   sppRegistrationDigest,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
+import { Networks } from '@stellar/stellar-sdk';
 import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  consumeSppOperatorApproval,
+  assertSppOperatorApprovalTestnetOnly,
+  type SppOperatorApprovalBinding,
+} from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
@@ -24,6 +30,8 @@ import { sppStatus } from '../../shared/sppStatusText.js';
 import { isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
 import { resolveActiveStellarAddress } from '../spp/sppBoundAccount.js';
 import { confirmationFromAllowlistedGetTransaction } from '../spp/sppSubmissionReconcile.js';
+import { stateCoordinator } from '../StateCoordinator.js';
+import { assertTrustedSppOperatorApprovalSender } from '../spp/sppOperatorApprovalMint.js';
 
 function requireNymAndWritePool(): { nymMode: 'direct' | 'nym'; nymConnected: boolean } {
   const snap = getNymRuntimeController().getSnapshot();
@@ -112,6 +120,67 @@ function heldAtSign(): never {
     name: 'UNAUTHORIZED',
     code: 'BROADCAST_AWAITING_APPROVAL',
   });
+}
+
+function registrationOperatorBinding(
+  address: string,
+  registryContractId: string,
+  payload: ValidatedRequestPayload<'SPP_REGISTER_PUBLIC_KEYS'>,
+): SppOperatorApprovalBinding {
+  return {
+    action: 'register_public_keys',
+    account: address,
+    networkPassphrase: Networks.TESTNET,
+    generation: payload.prepareGeneration ?? 0,
+    registryContractId,
+    poolContractId: null,
+    amountStroops: null,
+    recipient: null,
+    maxFeeStroops: maxFeeStroopsForOperation('register_public_keys'),
+    paymentApprovalId: null,
+    economicsDigestHex: null,
+    registerNoteKeyHex: payload.noteKeyHex,
+    registerEncryptionKeyHex: payload.encryptionKeyHex,
+  };
+}
+
+/**
+ * B4 release: a valid single-use Testnet operator approval may lift the hold
+ * only while the broadcast gate is on. Default gates stay OFF, so this returns
+ * false and registration remains held. Mainnet is rejected before consume.
+ */
+function tryReleaseRegistrationHold(
+  payload: ValidatedRequestPayload<'SPP_REGISTER_PUBLIC_KEYS'>,
+  sender: browser.Runtime.MessageSender | undefined,
+  address: string,
+  registryContractId: string,
+): boolean {
+  assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
+  if (!payload.operatorApprovalId || payload.prepareGeneration == null) {
+    return false;
+  }
+  if (!isSppTestnetBroadcastAuthorized()) {
+    return false;
+  }
+  assertTrustedSppOperatorApprovalSender(sender);
+  if (stateCoordinator.state !== 'READY') {
+    throw Object.assign(new Error('SPP operator approval requires an unlocked vault'), {
+      name: 'UNAUTHORIZED',
+      code: 'UNAUTHORIZED',
+    });
+  }
+  const nym = getNymRuntimeController().getSnapshot();
+  if (nym.mode !== 'nym' || !nym.connected) {
+    throw Object.assign(new Error('SPP operator approval requires a live Nym session'), {
+      name: 'UNAUTHORIZED',
+      code: 'UNAUTHORIZED',
+    });
+  }
+  consumeSppOperatorApproval(
+    payload.operatorApprovalId,
+    registrationOperatorBinding(address, registryContractId, payload),
+  );
+  return true;
 }
 
 /**
@@ -211,13 +280,26 @@ export function createSppRegisterPublicKeysHandler(deps: {
       ? await deps.resolveAccount()
       : (await resolveActiveStellarAddress(requiredKeyManager(deps.keyManager))).address;
     const config = getNethermindPublicTestnetContractConfig();
-    if (isSppDerivationV3Register(payload, config.kdf_domain)) {
+    assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
+    const released = tryReleaseRegistrationHold(
+      payload,
+      sender,
+      address,
+      config.public_key_registry,
+    );
+    if (isSppDerivationV3Register(payload, config.kdf_domain) && !released) {
       refuseSppDerivationV3RegisterAtSign(address, config.public_key_registry, config.kdf_domain);
     }
-    if (!isSppTestnetBroadcastAuthorized()) {
-      revokeSppSignApprovals(address);
+    if (!released) {
+      if (!isSppTestnetBroadcastAuthorized()) {
+        revokeSppSignApprovals(address);
+        throw Object.assign(
+          new Error('SPP_BROADCAST_AWAITING_APPROVAL: registration is disabled. No approval was minted.'),
+          { name: 'UNAUTHORIZED', code: 'BROADCAST_AWAITING_APPROVAL' },
+        );
+      }
       throw Object.assign(
-        new Error('SPP_BROADCAST_AWAITING_APPROVAL: registration is disabled. No approval was minted.'),
+        new Error('SPP_OPERATOR_APPROVAL_REQUIRED: registration requires a single-use Testnet operator approval.'),
         { name: 'UNAUTHORIZED', code: 'BROADCAST_AWAITING_APPROVAL' },
       );
     }

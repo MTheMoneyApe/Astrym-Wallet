@@ -15,6 +15,7 @@ import { activeAccountManager, type ActiveAccountManager } from '../accounts/Act
 import browser from 'webextension-polyfill';
 import { isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
 import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
+import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 
 type ActiveAccountIndexWriter = Pick<ActiveAccountManager, 'setActiveAccountIndex'>;
 
@@ -174,6 +175,7 @@ export function createResetWalletHandler(vaultService: VaultService) {
       // 3. Setup barrier
       stateCoordinator.beginReset();
       revokeSppPaymentApprovals();
+      revokeSppOperatorApprovals();
 
       // 4. Write marker (Must happen before ANY destructive operation)
       try {

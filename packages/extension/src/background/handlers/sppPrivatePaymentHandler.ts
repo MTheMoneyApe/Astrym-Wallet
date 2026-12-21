@@ -11,6 +11,7 @@ import {
   revokeSppSignApprovals,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import { assertSppOperatorApprovalTestnetOnly } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { tokenContractIdForEnabledPool } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
@@ -43,6 +44,7 @@ export function createSppPrivatePaymentHandler(deps: { keyManager: KeyManager })
         code: 'PAYMENTS_UNAVAILABLE',
       });
     }
+    assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
     const { address } = await resolveActiveStellarAddress(deps.keyManager);
     if (!isSppTestnetBroadcastAuthorized()) {
       revokeSppSignApprovals(address);
@@ -51,6 +53,12 @@ export function createSppPrivatePaymentHandler(deps: { keyManager: KeyManager })
           'SPP_BROADCAST_AWAITING_APPROVAL: private payment is disabled. No approval was minted.',
         ),
         { name: 'BROADCAST_AWAITING_APPROVAL', code: 'BROADCAST_AWAITING_APPROVAL' },
+      );
+    }
+    if (!payload.operatorApprovalId) {
+      throw Object.assign(
+        new Error('SPP_OPERATOR_APPROVAL_REQUIRED: private payment requires a single-use Testnet operator approval.'),
+        { name: 'UNAUTHORIZED', code: 'BROADCAST_AWAITING_APPROVAL' },
       );
     }
     // BLOCKED: this throws for deposit, transfer, and withdraw. The mint below
