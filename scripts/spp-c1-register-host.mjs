@@ -80,14 +80,20 @@ async function main() {
     });
 
     setStatus('creating-client');
-    client = await sdk.Client.new({
+    const bootnodeUrl =
+      typeof config.bootnodeUrl === 'string' && config.bootnodeUrl.length > 0
+        ? config.bootnodeUrl
+        : null;
+    const clientOptions = {
       rpcUrl: config.rpcUrl,
       storage,
       contractConfig: config.contractConfig,
       circuitLock: config.circuitLock,
       circuitsBaseUrl: new URL('/runtime/dist/circuits/', window.location.origin).href,
       proverWorkerUrl: new URL('/runtime/dist/workers/prover-worker.js', window.location.origin).href,
-    });
+    };
+    if (bootnodeUrl) clientOptions.bootnodeUrl = bootnodeUrl;
+    client = await sdk.Client.new(clientOptions);
 
     const signer = createRemoteSigner(config.userAddress);
     const account = await client.account(
@@ -100,9 +106,16 @@ async function main() {
 
     setStatus('deriving-keys');
     await account.derivePrivacyKeys();
-    await client.sync();
 
-    const registered = await account.isRegistered();
+    // register_public_keys talks to the Registry contract directly and does not
+    // need historical event sync. isRegistered() and client.sync() do.
+    const needsEventSync = config.operation === 'status' || Boolean(bootnodeUrl);
+    let registered = false;
+    if (needsEventSync) {
+      await client.sync();
+      registered = await account.isRegistered();
+    }
+
     if (config.operation === 'status') {
       await postJson('/result', {
         ok: true,

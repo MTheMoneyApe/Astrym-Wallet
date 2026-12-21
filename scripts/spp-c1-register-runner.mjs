@@ -34,13 +34,20 @@ export const C1_MAX_MESSAGE_SIGNATURES = 4;
 export const C1_MAX_AUTH_SIGNATURES = 4;
 export const C1_RUN_TOKEN_HEADER = 'x-c1-run-token';
 export const C1_MAX_BODY_BYTES = 256 * 1024;
+export const C1_DEFAULT_CONNECT_SRC = "connect-src 'self' https://soroban-testnet.stellar.org";
 export const C1_SECURITY_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://soroban-testnet.stellar.org; img-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; ${C1_DEFAULT_CONNECT_SRC}; img-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   'X-Content-Type-Options': 'nosniff',
   'Cache-Control': 'no-store',
   'X-Frame-Options': 'DENY',
 };
+const C1_MAINNET_HOSTS = new Set([
+  'soroban.stellar.org',
+  'horizon.stellar.org',
+  'mainnet.stellar.org',
+]);
+const C1_WHITESPACE_OR_CONTROL = /[\s\u0000-\u001F\u007F]/;
 const C1_KDF_MESSAGE =
   'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.';
 
@@ -137,6 +144,66 @@ export function assertTestnetRpcUrl(rpcUrl) {
 }
 
 /**
+ * Fail-closed bootnode URL check. Never invents or defaults a URL.
+ * @param {unknown} bootnodeUrl
+ * @returns {string | null}
+ */
+export function assertC1BootnodeUrl(bootnodeUrl) {
+  if (bootnodeUrl == null) return null;
+  if (typeof bootnodeUrl !== 'string' || bootnodeUrl.length === 0) {
+    throw new C1RunnerError('bootnode URL is required when --bootnode is set');
+  }
+  if (C1_WHITESPACE_OR_CONTROL.test(bootnodeUrl)) {
+    throw new C1RunnerError('bootnode URL must not include whitespace or control characters');
+  }
+  let parsed;
+  try {
+    parsed = new URL(bootnodeUrl);
+  } catch {
+    throw new C1RunnerError('bootnode URL is not a valid URL');
+  }
+  if (parsed.username || parsed.password) {
+    throw new C1RunnerError('bootnode URL must not include credentials');
+  }
+  if (parsed.search || parsed.hash) {
+    throw new C1RunnerError('bootnode URL must not include query or hash');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host) {
+    throw new C1RunnerError('bootnode URL is not a valid URL');
+  }
+  const loopbackHttp = parsed.protocol === 'http:' && (host === '127.0.0.1' || host === 'localhost');
+  if (parsed.protocol !== 'https:' && !loopbackHttp) {
+    throw new C1RunnerError('bootnode URL must be https or loopback http');
+  }
+  if (host.includes('mainnet') || C1_MAINNET_HOSTS.has(host)) {
+    throw new C1RunnerError('bootnode URL must not target a mainnet host');
+  }
+  return parsed.href;
+}
+
+/**
+ * @param {string | null} [bootnodeUrl]
+ */
+export function c1ConnectSrc(bootnodeUrl = null) {
+  if (!bootnodeUrl) return C1_DEFAULT_CONNECT_SRC;
+  const origin = new URL(bootnodeUrl).origin;
+  if (origin === 'https://soroban-testnet.stellar.org') return C1_DEFAULT_CONNECT_SRC;
+  return `${C1_DEFAULT_CONNECT_SRC} ${origin}`;
+}
+
+/**
+ * @param {string | null} [bootnodeUrl]
+ */
+export function c1SecurityHeaders(bootnodeUrl = null) {
+  return {
+    ...C1_SECURITY_HEADERS,
+    'Content-Security-Policy':
+      `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; ${c1ConnectSrc(bootnodeUrl)}; img-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  };
+}
+
+/**
  * @param {string} passphrase
  */
 export function assertTestnetPassphrase(passphrase) {
@@ -188,6 +255,7 @@ export function parseArgs(argv) {
     address: '',
     walletFile: '',
     sdkRoot: process.env['SPP_SDK_ROOT']?.trim() ?? '',
+    bootnodeUrl: null,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -227,6 +295,10 @@ export function parseArgs(argv) {
     }
     if (arg === '--spp-sdk-root') {
       out.sdkRoot = argv[++i] ?? '';
+      continue;
+    }
+    if (arg === '--bootnode') {
+      out.bootnodeUrl = argv[++i] ?? '';
       continue;
     }
     if (arg === '--help' || arg === '-h') {
@@ -753,8 +825,8 @@ export async function readBody(req, maxBytes = C1_MAX_BODY_BYTES) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function writeC1Response(res, status, headers, body) {
-  res.writeHead(status, { ...C1_SECURITY_HEADERS, ...headers });
+function writeC1Response(res, status, headers, body, securityHeaders = C1_SECURITY_HEADERS) {
+  res.writeHead(status, { ...securityHeaders, ...headers });
   res.end(body);
 }
 
@@ -828,16 +900,18 @@ async function runBrowserHost(input) {
   let port = 0;
   const runToken = createC1RunToken();
   const signSession = createC1SignSession();
+  const bootnodeUrl = input.bootnodeUrl ?? null;
+  const securityHeaders = c1SecurityHeaders(bootnodeUrl);
   const server = createServer(async (req, res) => {
     try {
       assertC1LocalRequest(req.headers, port);
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/') {
-        writeC1Response(res, 200, { 'content-type': MIME['.html'] }, readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.html')));
+        writeC1Response(res, 200, { 'content-type': MIME['.html'] }, readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.html')), securityHeaders);
         return;
       }
       if (req.method === 'GET' && url.pathname === '/host.mjs') {
-        writeC1Response(res, 200, { 'content-type': MIME['.mjs'] }, readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.mjs')));
+        writeC1Response(res, 200, { 'content-type': MIME['.mjs'] }, readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.mjs')), securityHeaders);
         return;
       }
       if (req.method === 'GET' && url.pathname === '/config') {
@@ -850,7 +924,8 @@ async function runBrowserHost(input) {
           contractConfig,
           circuitLock,
           runToken,
-        }));
+          bootnodeUrl,
+        }), securityHeaders);
         return;
       }
       if (req.method === 'POST' && url.pathname === '/sign') {
@@ -861,28 +936,28 @@ async function runBrowserHost(input) {
         }
         const body = JSON.parse(await readBody(req));
         const signed = await signRequest(sdk, keypair, body, input.passphrase, signSession);
-        writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify(signed));
+        writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify(signed), securityHeaders);
         return;
       }
       if (req.method === 'POST' && url.pathname === '/result') {
         assertC1JsonContentType(req.headers['content-type']);
         assertC1BearerToken(req.headers[C1_RUN_TOKEN_HEADER], runToken);
         resultPayload = JSON.parse(await readBody(req));
-        writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify({ ok: true }));
+        writeC1Response(res, 200, { 'content-type': MIME['.json'] }, JSON.stringify({ ok: true }), securityHeaders);
         return;
       }
       if (req.method === 'GET' && url.pathname.startsWith('/runtime/')) {
         const rel = url.pathname.slice('/runtime/'.length);
         const filePath = resolveC1RuntimeFile(input.sdkRoot, rel);
         if (!filePath) {
-          writeC1Response(res, 404, { 'content-type': 'text/plain; charset=utf-8' }, 'missing');
+          writeC1Response(res, 404, { 'content-type': 'text/plain; charset=utf-8' }, 'missing', securityHeaders);
           return;
         }
-        res.writeHead(200, { ...C1_SECURITY_HEADERS, 'content-type': contentType(filePath) });
+        res.writeHead(200, { ...securityHeaders, 'content-type': contentType(filePath) });
         createReadStream(filePath).pipe(res);
         return;
       }
-      writeC1Response(res, 404, { 'content-type': 'text/plain; charset=utf-8' }, 'missing');
+      writeC1Response(res, 404, { 'content-type': 'text/plain; charset=utf-8' }, 'missing', securityHeaders);
     } catch (error) {
       const status = error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 413
         ? 413
@@ -892,6 +967,7 @@ async function runBrowserHost(input) {
         status,
         { 'content-type': MIME['.json'] },
         JSON.stringify({ error: sanitizeText(error instanceof Error ? error.message : error) }),
+        securityHeaders,
       );
     }
   });
@@ -970,6 +1046,7 @@ export async function runC1Register(argv, env = process.env) {
   const rpcUrl = assertTestnetRpcUrl(args.rpcUrl);
   const passphrase = assertTestnetPassphrase(args.passphrase);
   const registry = assertRegistryContractId(args.registry);
+  const bootnodeUrl = args.bootnodeUrl == null ? null : assertC1BootnodeUrl(args.bootnodeUrl);
   if (args.address && !G_ADDRESS.test(args.address)) {
     throw new C1RunnerError('address must be a Stellar G… public key');
   }
@@ -1018,6 +1095,7 @@ export async function runC1Register(argv, env = process.env) {
       rpcUrl,
       passphrase,
       registry,
+      bootnodeUrl,
     });
 
     let ledger = null;
