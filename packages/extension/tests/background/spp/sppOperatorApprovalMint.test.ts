@@ -26,6 +26,7 @@ import {
 import {
   mintSppPaymentApproval,
   resetSppPaymentApprovalsForTests,
+  verifySppPaymentApproval,
 } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import {
   mintSppOperatorApproval,
@@ -411,7 +412,7 @@ describe('trusted SPP operator approval path', () => {
       { userConfirmed: true, binding: registerBinding({ networkPassphrase: Networks.PUBLIC }) },
       POPUP,
       keyManager,
-    )).rejects.toThrow(/Testnet-only|Mainnet/);
+    )).rejects.toThrow(/Testnet-only|Public network/);
 
     (stateCoordinator as unknown as { _state: string })._state = 'LOCKED';
     await expect(mintTrustedSppOperatorApproval(
@@ -508,11 +509,13 @@ describe('trusted SPP operator approval path', () => {
 
   it('mints and consumes a payment operator approval bound to a live E2 approval', async () => {
     const intent = transferIntent();
-    const paymentApprovalId = mintSppPaymentApproval(intent, {
+    const session = {
       generation: GENERATION,
       account: ACCOUNT,
       networkPassphrase: Networks.TESTNET,
-    });
+    };
+    const paymentApprovalId = mintSppPaymentApproval(intent, session);
+    const verified = verifySppPaymentApproval(paymentApprovalId, { intent, session });
     const binding: SppOperatorApprovalBinding = {
       action: 'transfer',
       account: ACCOUNT,
@@ -524,7 +527,7 @@ describe('trusted SPP operator approval path', () => {
       recipient: OTHER,
       maxFeeStroops: '8000000',
       paymentApprovalId,
-      economicsDigestHex: null,
+      economicsDigestHex: verified.intent.economicsDigestHex ?? null,
       registerNoteKeyHex: null,
       registerEncryptionKeyHex: null,
     };

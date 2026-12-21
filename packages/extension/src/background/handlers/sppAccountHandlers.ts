@@ -147,7 +147,7 @@ function registrationOperatorBinding(
 /**
  * B4 release: a valid single-use Testnet operator approval may lift the hold
  * only while the broadcast gate is on. Default gates stay OFF, so this returns
- * false and registration remains held. Mainnet is rejected before consume.
+ * false and registration remains held. The Public network is rejected before consume.
  */
 function tryReleaseRegistrationHold(
   payload: ValidatedRequestPayload<'SPP_REGISTER_PUBLIC_KEYS'>,

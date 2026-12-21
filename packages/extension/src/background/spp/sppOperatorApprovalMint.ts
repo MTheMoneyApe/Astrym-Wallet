@@ -3,7 +3,7 @@
  *
  * Trusted wallet UI may mint, verify, and consume a Testnet-only per-tx
  * approval after explicit confirmation. This path never signs, broadcasts,
- * or opens Testnet/Mainnet execution gates.
+ * or opens Testnet/Public network execution gates.
  */
 
 import { Networks } from '@stellar/stellar-sdk';
@@ -11,6 +11,7 @@ import browser from 'webextension-polyfill';
 import {
   consumeSppOperatorApproval,
   mintSppOperatorApproval,
+  sppOperatorApprovalAccountEpoch,
   sppOperatorApprovalEpoch,
   verifySppOperatorApproval,
   type SppOperatorApprovalBinding,
@@ -68,11 +69,26 @@ function assertLiveNymConnected(): void {
   }
 }
 
-function assertLiveApprovalLease(startedEpoch: number): void {
+type OperatorApprovalLease = {
+  global: number;
+  account: number;
+};
+
+function captureOperatorApprovalLease(account: string): OperatorApprovalLease {
+  return {
+    global: sppOperatorApprovalEpoch(),
+    account: sppOperatorApprovalAccountEpoch(account),
+  };
+}
+
+function assertLiveApprovalLease(started: OperatorApprovalLease, account: string): void {
   assertVaultReady();
   assertLiveNymConnected();
   assertExecutionGatesRemainOff();
-  if (sppOperatorApprovalEpoch() !== startedEpoch) {
+  if (
+    sppOperatorApprovalEpoch() !== started.global
+    || sppOperatorApprovalAccountEpoch(account) !== started.account
+  ) {
     unauthorized('SPP operator approval was revoked before mint');
   }
 }
@@ -165,20 +181,21 @@ export async function mintTrustedSppOperatorApproval(
   assertTrustedSppOperatorApprovalSender(sender);
   assertExplicitConfirmation(request);
   assertExecutionGatesRemainOff();
-  const startedEpoch = sppOperatorApprovalEpoch();
+  const startedEpoch = captureOperatorApprovalLease(request.binding.account);
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
   if (request.binding.account !== session.account) {
     unauthorized('SPP operator approval account does not match the live session');
   }
   if (request.binding.networkPassphrase !== Networks.TESTNET) {
-    unauthorized('SPP operator approval is Testnet-only; Mainnet is rejected');
+    unauthorized('SPP operator approval is Testnet-only; Public network is rejected');
   }
-  assertLiveApprovalLease(startedEpoch);
+  assertLiveApprovalLease(startedEpoch, session.account);
   const approvalId = mintSppOperatorApproval(
     { ...request.binding, account: session.account, networkPassphrase: Networks.TESTNET },
     nowMs,
-    startedEpoch,
+    startedEpoch.global,
     paymentPresentationOf(request, session.account),
+    startedEpoch.account,
   );
   const view = verifySppOperatorApproval(
     approvalId,
@@ -204,9 +221,9 @@ export async function verifyTrustedSppOperatorApproval(
 ): Promise<SppOperatorApprovalView> {
   assertTrustedSppOperatorApprovalSender(sender);
   assertExecutionGatesRemainOff();
-  const startedEpoch = sppOperatorApprovalEpoch();
+  const startedEpoch = captureOperatorApprovalLease(request.binding.account);
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
-  assertLiveApprovalLease(startedEpoch);
+  assertLiveApprovalLease(startedEpoch, session.account);
   return verifySppOperatorApproval(
     approvalId,
     { ...request.binding, account: session.account },
@@ -224,9 +241,9 @@ export async function consumeTrustedSppOperatorApproval(
 ): Promise<SppOperatorApprovalView> {
   assertTrustedSppOperatorApprovalSender(sender);
   assertExecutionGatesRemainOff();
-  const startedEpoch = sppOperatorApprovalEpoch();
+  const startedEpoch = captureOperatorApprovalLease(request.binding.account);
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
-  assertLiveApprovalLease(startedEpoch);
+  assertLiveApprovalLease(startedEpoch, session.account);
   return consumeSppOperatorApproval(
     approvalId,
     { ...request.binding, account: session.account },

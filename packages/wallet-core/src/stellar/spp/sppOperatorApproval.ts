@@ -3,7 +3,7 @@
  *
  * Each approval is a single-use, 120s challenge bound to one action, account,
  * and live prepare generation. Minting never opens broadcast, signing,
- * private-payment, or Mainnet gates. Mainnet is rejected unconditionally.
+ * private-payment, or Public network gates. The Public network is rejected unconditionally.
  */
 
 import { Networks } from '@stellar/stellar-sdk';
@@ -60,21 +60,32 @@ type StoredOperatorApproval = {
   mintedAtMs: number;
   expiresAtMs: number;
   consumed: boolean;
-  epoch: number;
+  globalEpoch: number;
+  accountEpoch: number;
 };
 
 const pending: StoredOperatorApproval[] = [];
-let revokeEpoch = 0;
+let globalEpoch = 0;
+const accountEpochs = new Map<string, number>();
 
 export function sppOperatorApprovalEpoch(): number {
-  return revokeEpoch;
+  return globalEpoch;
 }
 
-/** Mainnet, Futurenet, and every non-Testnet passphrase fail. There is no override. */
+export function sppOperatorApprovalAccountEpoch(account: string): number {
+  return accountEpochs.get(account) ?? 0;
+}
+
+function rowRevoked(row: StoredOperatorApproval): boolean {
+  return row.globalEpoch !== globalEpoch
+    || row.accountEpoch !== sppOperatorApprovalAccountEpoch(row.binding.account);
+}
+
+/** Public network, Futurenet, and every non-Testnet passphrase fail. There is no override. */
 export function assertSppOperatorApprovalTestnetOnly(passphrase: string): void {
   if (passphrase !== Networks.TESTNET) {
     throw new SppSignerError(
-      'SPP operator approval is Testnet-only; Mainnet is rejected',
+      'SPP operator approval is Testnet-only; Public network is rejected',
       'UNAUTHORIZED',
     );
   }
@@ -215,6 +226,20 @@ function normalizePayment(
       'INVALID_REQUEST',
     );
   }
+  const presentedDigest = binding.economicsDigestHex?.toLowerCase() ?? null;
+  const frozenDigest = frozen.economicsDigestHex.toLowerCase();
+  if (
+    binding.poolContractId !== frozen.poolContractId
+    || binding.amountStroops !== frozen.amountStroops
+    || binding.recipient !== frozen.recipient
+    || binding.maxFeeStroops !== frozen.maxFeeStroops
+    || presentedDigest !== frozenDigest
+  ) {
+    throw new SppSignerError(
+      'SPP operator approval payment fields do not match the E2 payment approval',
+      'UNAUTHORIZED',
+    );
+  }
   return freezeBinding({
     action: frozen.operation,
     account: frozen.account,
@@ -278,7 +303,7 @@ function bindingsEqual(
 
 function dropExpired(nowMs: number): void {
   for (let i = pending.length - 1; i >= 0; i -= 1) {
-    if (pending[i]!.expiresAtMs <= nowMs || pending[i]!.epoch !== revokeEpoch) {
+    if (pending[i]!.expiresAtMs <= nowMs || rowRevoked(pending[i]!)) {
       pending.splice(i, 1);
     }
   }
@@ -298,7 +323,7 @@ function assertLiveMatch(
   payment: SppPaymentApprovalPresentation | undefined,
   nowMs: number,
 ): SppOperatorApprovalBinding {
-  if (row.epoch !== revokeEpoch) {
+  if (rowRevoked(row)) {
     throw new SppSignerError('SPP operator approval was revoked', 'UNAUTHORIZED');
   }
   if (row.consumed) {
@@ -335,10 +360,14 @@ function viewOf(row: StoredOperatorApproval): SppOperatorApprovalView {
 export function mintSppOperatorApproval(
   binding: SppOperatorApprovalBinding,
   nowMs: number = Date.now(),
-  expectedEpoch: number = revokeEpoch,
+  expectedEpoch: number = globalEpoch,
   payment?: SppPaymentApprovalPresentation,
+  expectedAccountEpoch: number = sppOperatorApprovalAccountEpoch(binding.account),
 ): string {
-  if (expectedEpoch !== revokeEpoch) {
+  if (
+    expectedEpoch !== globalEpoch
+    || expectedAccountEpoch !== sppOperatorApprovalAccountEpoch(binding.account)
+  ) {
     throw new SppSignerError('SPP operator approval was revoked before mint', 'UNAUTHORIZED');
   }
   const frozen = normalizeBinding(binding, payment, nowMs);
@@ -357,7 +386,8 @@ export function mintSppOperatorApproval(
     mintedAtMs: nowMs,
     expiresAtMs: nowMs + SPP_OPERATOR_APPROVAL_TTL_MS,
     consumed: false,
-    epoch: revokeEpoch,
+    globalEpoch,
+    accountEpoch: sppOperatorApprovalAccountEpoch(frozen.account),
   });
   return id;
 }
@@ -392,12 +422,14 @@ export function sppOperatorApprovalCount(): number {
 }
 
 export function revokeSppOperatorApprovals(account?: string): number {
-  revokeEpoch += 1;
   if (account === undefined) {
+    globalEpoch += 1;
+    accountEpochs.clear();
     const removed = pending.length;
     pending.length = 0;
     return removed;
   }
+  accountEpochs.set(account, sppOperatorApprovalAccountEpoch(account) + 1);
   const kept = pending.filter((row) => row.binding.account !== account);
   const removed = pending.length - kept.length;
   pending.length = 0;
@@ -408,5 +440,6 @@ export function revokeSppOperatorApprovals(account?: string): number {
 /** Test-only. Production has no message that clears used operator approvals. */
 export function resetSppOperatorApprovalsForTests(): void {
   pending.length = 0;
-  revokeEpoch = 0;
+  globalEpoch = 0;
+  accountEpochs.clear();
 }
