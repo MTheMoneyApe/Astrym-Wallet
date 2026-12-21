@@ -743,20 +743,20 @@ describe('Phase C · C1 bootnode flag and direct register', () => {
     const sdk = await import('@stellar/stellar-sdk');
     const keypair = Keypair.random();
 
-    expect(runner.C1_MAX_FEE_STROOPS).toBe(50_000_000);
+    expect(runner.C1_MAX_FEE_STROOPS).toBe(150_000_000);
 
     await runner.signRequest(sdk, keypair, {
       kind: 'transaction',
-      input: buildRegisterXdr(keypair, { fee: '10000000' }),
+      input: buildRegisterXdr(keypair, { fee: '100000000' }),
       opts: { networkPassphrase: TESTNET_PASSPHRASE },
     }, TESTNET_PASSPHRASE, runner.createC1SignSession());
 
     await expect(runner.signRequest(sdk, keypair, {
       kind: 'transaction',
-      input: buildRegisterXdr(keypair, { fee: '50000001' }),
+      input: buildRegisterXdr(keypair, { fee: '150000001' }),
       opts: { networkPassphrase: TESTNET_PASSPHRASE },
     }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(
-      /transaction fee \(50000001 stroops\) exceeds the C1 ceiling of 50000000 stroops/,
+      /transaction fee \(150000001 stroops\) exceeds the C1 ceiling of 150000000 stroops/,
     );
   });
 
