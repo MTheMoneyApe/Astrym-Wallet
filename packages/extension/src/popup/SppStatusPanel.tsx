@@ -199,7 +199,7 @@ export function SppStatusPanel({
       </p>
       <p style={{ margin: '0 0 8px', fontSize: '0.72rem', color: 'var(--muted, #888)' }}>
         {ownership.ownership === 'nethermind_public'
-          ? t('Nethermind public pool (not Astrym-owned). Admin, ASP, fees, and KDF belong to Nethermind. Deposit, transfer, and withdraw use the same shared pool.')
+          ? t('This setup uses a public Testnet pool that Astrym does not own. Add to private, send privately, and withdraw all use that same pool.')
           : ownership.ownership === 'astrym_owned'
             ? t('Astrym-owned deployment (future / our own). Different from the public Nethermind pin.')
             : t(explainSppStatus(ownership.detail).key, explainSppStatus(ownership.detail).vars)}

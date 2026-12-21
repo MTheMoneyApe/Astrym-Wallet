@@ -1907,6 +1907,69 @@ export const messages: Record<string, MessageRow> = {
     es: 'Faltan algunos archivos del envío privado.',
     'zh-CN': '缺少部分隐私发送文件。',
   },
+  'Add to private': { en: 'Add to private', es: 'Añadir a privado', 'zh-CN': '加入隐私余额' },
+  Withdraw: { en: 'Withdraw', es: 'Retirar', 'zh-CN': '取出' },
+  'Setting up privacy…': {
+    en: 'Setting up privacy…',
+    es: 'Preparando la privacidad…',
+    'zh-CN': '正在设置隐私…',
+  },
+  'Connect Nym to use your private balance.': {
+    en: 'Connect Nym to use your private balance.',
+    es: 'Conecta Nym para usar tu saldo privado.',
+    'zh-CN': '连接 Nym 才能使用隐私余额。',
+  },
+  'Review this private payment before it is sent.': {
+    en: 'Review this private payment before it is sent.',
+    es: 'Revisa este pago privado antes de enviarlo.',
+    'zh-CN': '发送前请核对这笔隐私付款。',
+  },
+  'Sending privately…': {
+    en: 'Sending privately…',
+    es: 'Enviando en privado…',
+    'zh-CN': '正在隐私发送…',
+  },
+  'Sent. Waiting for confirmation.': {
+    en: 'Sent. Waiting for confirmation.',
+    es: 'Enviado. Esperando confirmación.',
+    'zh-CN': '已发送。正在等待确认。',
+  },
+  'Confirmed.': { en: 'Confirmed.', es: 'Confirmado.', 'zh-CN': '已确认。' },
+  'Could not complete this private payment. Try again.': {
+    en: 'Could not complete this private payment. Try again.',
+    es: 'No se pudo completar este pago privado. Inténtalo de nuevo.',
+    'zh-CN': '无法完成这笔隐私付款。请重试。',
+  },
+  'Check the result before trying again.': {
+    en: 'Check the result before trying again.',
+    es: 'Comprueba el resultado antes de volver a intentarlo.',
+    'zh-CN': '请先核对结果，然后再试。',
+  },
+  'Finish setting up privacy before continuing.': {
+    en: 'Finish setting up privacy before continuing.',
+    es: 'Termina de preparar la privacidad antes de continuar.',
+    'zh-CN': '请先完成隐私设置。',
+  },
+  'Enter a valid amount and recipient.': {
+    en: 'Enter a valid amount and recipient.',
+    es: 'Introduce un importe y un destinatario válidos.',
+    'zh-CN': '请输入有效的金额和收款人。',
+  },
+  'No private balance yet.': {
+    en: 'No private balance yet.',
+    es: 'Todavía no hay saldo privado.',
+    'zh-CN': '还没有隐私余额。',
+  },
+  'Reading private balance…': {
+    en: 'Reading private balance…',
+    es: 'Leyendo el saldo privado…',
+    'zh-CN': '正在读取隐私余额…',
+  },
+  'This setup uses a public Testnet pool that Astrym does not own. Add to private, send privately, and withdraw all use that same pool.': {
+    en: 'This setup uses a public Testnet pool that Astrym does not own. Add to private, send privately, and withdraw all use that same pool.',
+    es: 'Esta configuración usa un pool público de Testnet que Astrym no posee. Añadir a privado, enviar en privado y retirar usan el mismo pool.',
+    'zh-CN': '此设置使用 Astrym 并不拥有的公共测试网资金池。加入隐私余额、隐私发送和取出都使用同一个资金池。',
+  },
 };
 
 export function hasUiMessage(key: string): boolean {
