@@ -1,0 +1,724 @@
+#!/usr/bin/env node
+/**
+ * Phase C · C1 — scoped Testnet-only register_public_keys runner.
+ *
+ * Default mode is offline dry-run. Signing and broadcast require BOTH
+ * --execute and SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED=1.
+ * Deposit, transfer, and withdraw are out of scope.
+ * Secrets are never printed. The default wallets path is never read
+ * unless that exact path is passed with --wallet-file.
+ */
+
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { verifyCanonicalArtifact } from './verify-spp-canonical-artifact.mjs';
+
+export const C1_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
+export const C1_DEFAULT_RPC_URL = 'https://soroban-testnet.stellar.org';
+export const C1_REGISTRY_CONTRACT_ID =
+  'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E';
+export const C1_KDF_DOMAIN = 'Nethermind';
+export const C1_AUTH_ENV = 'SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED';
+export const C1_DEFAULT_WALLETS_PATH = '/tmp/spp-e2e-test-wallets.json';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const MANIFEST_PATH = join(
+  REPO_ROOT,
+  'packages/wallet-core/src/stellar/spp/nethermind/spp-runtime-manifest.json',
+);
+const DEPLOYMENTS_PATH = join(
+  REPO_ROOT,
+  'packages/wallet-core/src/stellar/spp/nethermind/testnet-deployments.json',
+);
+const WASM_MAGIC = Buffer.from([0x00, 0x61, 0x73, 0x6d]);
+const BUILT_WASM = [
+  'dist/stellar_private_payments_web_bg.wasm',
+  'dist/workers/prover-worker-module_bg.wasm',
+  'dist/workers/storage-worker-module_bg.wasm',
+];
+const KEY_OWNERSHIP_FILES = [
+  'dist/circuits/circuits.json',
+  'dist/circuits/keyOwnership.r1cs',
+  'dist/circuits/keyOwnership.graph.bin',
+  'dist/circuits/keyOwnership_proving_key.bin',
+];
+const FORBIDDEN_OPS = new Set(['deposit', 'transfer', 'withdraw']);
+const G_ADDRESS = /^G[A-Z2-7]{55}$/;
+const SECRET_SEED = /\bS[A-Z2-7]{55}\b/g;
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.bin': 'application/octet-stream',
+  '.r1cs': 'application/octet-stream',
+};
+
+export class C1RunnerError extends Error {
+  /**
+   * @param {string} message
+   */
+  constructor(message) {
+    super(sanitizeText(message));
+    this.name = 'C1RunnerError';
+  }
+}
+
+/**
+ * @param {unknown} value
+ */
+export function sanitizeText(value) {
+  let text = String(value ?? '');
+  text = text.replace(SECRET_SEED, '[redacted-secret]');
+  text = text.replace(
+    /("?(?:secret(?:Key|Seed)?|seed|mnemonic|spendingKey|privateKey)"?\s*[:=]\s*")([^"]+)(")/gi,
+    '$1[redacted]$3',
+  );
+  return text;
+}
+
+/**
+ * @param {string} rpcUrl
+ */
+export function assertTestnetRpcUrl(rpcUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rpcUrl);
+  } catch {
+    throw new C1RunnerError('RPC URL is not a valid URL');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new C1RunnerError('RPC URL must be https Testnet');
+  }
+  if (parsed.hostname !== 'soroban-testnet.stellar.org') {
+    throw new C1RunnerError('RPC URL is not the Stellar Testnet Soroban endpoint');
+  }
+  if (parsed.pathname !== '/' && parsed.pathname !== '') {
+    throw new C1RunnerError('RPC URL path is not allowed');
+  }
+  if (parsed.search || parsed.hash || parsed.username || parsed.password) {
+    throw new C1RunnerError('RPC URL must not include credentials, query, or hash');
+  }
+  return C1_DEFAULT_RPC_URL;
+}
+
+/**
+ * @param {string} passphrase
+ */
+export function assertTestnetPassphrase(passphrase) {
+  if (passphrase !== C1_TESTNET_PASSPHRASE) {
+    throw new C1RunnerError('Network passphrase is not Stellar Testnet');
+  }
+  return C1_TESTNET_PASSPHRASE;
+}
+
+/**
+ * @param {string} registry
+ */
+export function assertRegistryContractId(registry) {
+  if (registry !== C1_REGISTRY_CONTRACT_ID) {
+    throw new C1RunnerError('Registry contract ID is not the pinned Testnet public_key_registry');
+  }
+  return C1_REGISTRY_CONTRACT_ID;
+}
+
+/**
+ * @param {{ execute: boolean, env?: NodeJS.ProcessEnv }} input
+ */
+export function resolveAuthorization(input) {
+  const envAuthorized = (input.env ?? process.env)[C1_AUTH_ENV] === '1';
+  if (input.execute && !envAuthorized) {
+    throw new C1RunnerError(
+      `--execute requires ${C1_AUTH_ENV}=1; refusing to sign or broadcast`,
+    );
+  }
+  if (!input.execute && envAuthorized) {
+    throw new C1RunnerError(
+      `${C1_AUTH_ENV}=1 requires --execute; refusing to sign or broadcast`,
+    );
+  }
+  return input.execute && envAuthorized;
+}
+
+/**
+ * @param {string[]} argv
+ */
+export function parseArgs(argv) {
+  const out = {
+    dryRun: true,
+    execute: false,
+    status: false,
+    rpcUrl: C1_DEFAULT_RPC_URL,
+    passphrase: C1_TESTNET_PASSPHRASE,
+    registry: C1_REGISTRY_CONTRACT_ID,
+    address: '',
+    walletFile: '',
+    sdkRoot: process.env['SPP_SDK_ROOT']?.trim() ?? '',
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--dry-run') {
+      out.dryRun = true;
+      continue;
+    }
+    if (arg === '--execute') {
+      out.execute = true;
+      out.dryRun = false;
+      continue;
+    }
+    if (arg === '--status') {
+      out.status = true;
+      continue;
+    }
+    if (arg === '--rpc' || arg === '--rpc-url') {
+      out.rpcUrl = argv[++i] ?? '';
+      continue;
+    }
+    if (arg === '--passphrase' || arg === '--network-passphrase') {
+      out.passphrase = argv[++i] ?? '';
+      continue;
+    }
+    if (arg === '--registry' || arg === '--registry-contract') {
+      out.registry = argv[++i] ?? '';
+      continue;
+    }
+    if (arg === '--address') {
+      out.address = argv[++i] ?? '';
+      continue;
+    }
+    if (arg === '--wallet-file') {
+      out.walletFile = argv[++i] ?? '';
+      continue;
+    }
+    if (arg === '--spp-sdk-root') {
+      out.sdkRoot = argv[++i] ?? '';
+      continue;
+    }
+    if (arg === '--help' || arg === '-h') {
+      out.help = true;
+      continue;
+    }
+    if (FORBIDDEN_OPS.has(String(arg).replace(/^--/, ''))) {
+      throw new C1RunnerError(`C1 runner supports register_public_keys only; refused ${arg}`);
+    }
+    throw new C1RunnerError(`unknown argument ${arg}`);
+  }
+
+  if (out.execute && out.dryRun) {
+    throw new C1RunnerError('cannot combine --execute with dry-run');
+  }
+  return out;
+}
+
+function readJson(path, label) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new C1RunnerError(`${label} is unreadable (${detail})`);
+  }
+}
+
+function sha256File(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+function verifyPinnedFile(root, rel, pin) {
+  const path = join(root, rel);
+  if (!existsSync(path) || !statSync(path).isFile()) {
+    throw new C1RunnerError(`SPP runtime is missing ${rel}`);
+  }
+  const bytes = readFileSync(path);
+  if (rel.endsWith('.wasm') && !bytes.subarray(0, 4).equals(WASM_MAGIC)) {
+    throw new C1RunnerError(`${rel} is not a WASM module`);
+  }
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  if (digest !== pin.sha256 || bytes.length !== pin.size) {
+    throw new C1RunnerError(`${rel} does not match the versioned manifest pin`);
+  }
+}
+
+/**
+ * @param {{ sdkRoot?: string, requireCircuits?: boolean }} [input]
+ */
+export function verifySppWasmIntegrity(input = {}) {
+  const manifest = readJson(MANIFEST_PATH, 'SPP runtime manifest');
+  if (!manifest?.files || typeof manifest.files !== 'object') {
+    throw new C1RunnerError('SPP runtime manifest has no file pins');
+  }
+  const sdkRoot = input.sdkRoot?.trim() ?? '';
+  if (sdkRoot) {
+    for (const rel of BUILT_WASM) {
+      const pin = manifest.files[rel];
+      if (!pin) throw new C1RunnerError(`manifest is missing pin for ${rel}`);
+      verifyPinnedFile(sdkRoot, rel, pin);
+    }
+    for (const rel of ['dist/stellar_private_payments_web.js', 'js/index.js']) {
+      const pin = manifest.files[rel];
+      if (!pin) throw new C1RunnerError(`manifest is missing pin for ${rel}`);
+      verifyPinnedFile(sdkRoot, rel, pin);
+    }
+    if (input.requireCircuits) {
+      for (const rel of KEY_OWNERSHIP_FILES) {
+        const pin = manifest.files[rel];
+        if (!pin) throw new C1RunnerError(`manifest is missing pin for ${rel}`);
+        verifyPinnedFile(sdkRoot, rel, pin);
+      }
+      const lock = readJson(join(sdkRoot, 'dist/circuits/circuits.json'), 'circuits lock');
+      if (!lock?.keyOwnership) {
+        throw new C1RunnerError('circuits lock is missing keyOwnership');
+      }
+    }
+    return { source: 'spp-sdk-root', root: sdkRoot, wasmSha256: manifest.files[BUILT_WASM[0]].sha256 };
+  }
+
+  const wasmPin = manifest.files['dist/stellar_private_payments_web_bg.wasm']?.sha256;
+  if (typeof wasmPin !== 'string' || wasmPin.length !== 64) {
+    throw new C1RunnerError('WASM pin is missing from the versioned manifest');
+  }
+  const artifact = join(REPO_ROOT, 'vendor/spp-canonical', wasmPin);
+  verifyCanonicalArtifact(artifact, manifest);
+  if (input.requireCircuits) {
+    throw new C1RunnerError(
+      'execute requires SPP_SDK_ROOT with pin-matched WASM and keyOwnership circuits',
+    );
+  }
+  return { source: 'canonical-artifact', root: artifact, wasmSha256: wasmPin };
+}
+
+/**
+ * @param {string} walletFile
+ */
+export function loadWalletPublicView(walletFile) {
+  if (!walletFile) {
+    throw new C1RunnerError('wallet file path is required');
+  }
+  const resolved = resolve(walletFile);
+  if (!existsSync(resolved) || !statSync(resolved).isFile()) {
+    throw new C1RunnerError('wallet file is missing');
+  }
+  const parsed = readJson(resolved, 'wallet file');
+  const records = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.wallets)
+      ? parsed.wallets
+      : [parsed];
+  const wallets = [];
+  for (const record of records) {
+    if (!record || typeof record !== 'object') continue;
+    const address = String(
+      record.publicKey ?? record.publicAddress ?? record.address ?? record.account ?? '',
+    ).trim();
+    const secret = String(
+      record.secretKey ?? record.secret ?? record.secretSeed ?? record.seed ?? '',
+    ).trim();
+    if (!G_ADDRESS.test(address)) {
+      throw new C1RunnerError('wallet file does not contain a valid G… public address');
+    }
+    wallets.push({ address, secret });
+  }
+  if (wallets.length === 0) {
+    throw new C1RunnerError('wallet file contains no usable public address');
+  }
+  return wallets;
+}
+
+function usage() {
+  return [
+    'Phase C · C1 Testnet-only register_public_keys runner',
+    'Dry-run (default, offline):',
+    '  node scripts/spp-c1-register-runner.mjs --dry-run',
+    'Execute (requires both flags; not run by CI):',
+    `  ${C1_AUTH_ENV}=1 node scripts/spp-c1-register-runner.mjs --execute --wallet-file PATH --spp-sdk-root SDK_WEB`,
+  ].join('\n');
+}
+
+function printPlan(plan) {
+  const lines = [
+    'mode=dry-run',
+    'signed=false',
+    'broadcast=false',
+    'network=offline-preflight',
+    `operation=${plan.operation}`,
+    `networkPassphrase=${plan.passphrase}`,
+    `rpcUrl=${plan.rpcUrl}`,
+    `registryContractId=${plan.registry}`,
+    `kdfDomain=${C1_KDF_DOMAIN}`,
+    `wasmSource=${plan.wasm.source}`,
+    `wasmSha256=${plan.wasm.wasmSha256}`,
+    `userAddress=${plan.address || 'unset'}`,
+    `statusCheck=${plan.status ? 'planned-read-only' : 'skipped'}`,
+    'writeTx=none',
+    'result=PASS',
+  ];
+  process.stdout.write(`${lines.join('\n')}\n`);
+}
+
+async function loadStellarSdk() {
+  const require = createRequire(join(REPO_ROOT, 'packages/wallet-core/package.json'));
+  const cjsPath = require.resolve('@stellar/stellar-sdk');
+  const esmPath = cjsPath.replace(`${join('lib', 'cjs')}`, `${join('lib', 'esm')}`);
+  return import(pathToFileURL(esmPath).href);
+}
+
+function sep53Digest(message) {
+  return createHash('sha256')
+    .update(Buffer.concat([Buffer.from('Stellar Signed Message:\n', 'utf8'), Buffer.from(message, 'utf8')]))
+    .digest();
+}
+
+async function signRequest(sdk, keypair, body, passphrase) {
+  const kind = body?.kind;
+  const input = body?.input;
+  if (typeof input !== 'string' || input.length === 0) {
+    throw new C1RunnerError('sign request is missing input');
+  }
+  const optsPassphrase = body?.opts?.networkPassphrase;
+  if (optsPassphrase && optsPassphrase !== passphrase) {
+    throw new C1RunnerError('signer refused a non-Testnet passphrase');
+  }
+  if (kind === 'message') {
+    const signature = keypair.sign(sep53Digest(input));
+    return {
+      signedMessage: Buffer.from(signature).toString('base64'),
+      signerAddress: keypair.publicKey(),
+    };
+  }
+  if (kind === 'transaction') {
+    const parsed = sdk.TransactionBuilder.fromXDR(input, passphrase);
+    parsed.sign(keypair);
+    return {
+      signedTxXdr: parsed.toXDR(),
+      signerAddress: keypair.publicKey(),
+    };
+  }
+  if (kind === 'auth_entry') {
+    const preimage = sdk.xdr.HashIdPreimage.fromXDR(input, 'base64');
+    const digest = sdk.hash(preimage.toXDR());
+    const signature = keypair.sign(digest);
+    return {
+      signedAuthEntry: Buffer.from(signature).toString('base64'),
+      signerAddress: keypair.publicKey(),
+    };
+  }
+  throw new C1RunnerError('signer refused an unknown signature kind');
+}
+
+function contentType(filePath) {
+  return MIME[extname(filePath)] ?? 'application/octet-stream';
+}
+
+function safeJoin(root, rel) {
+  const resolved = resolve(root, rel);
+  if (!resolved.startsWith(resolve(root))) {
+    throw new C1RunnerError('refusing to serve a path outside the runtime root');
+  }
+  return resolved;
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function findChrome() {
+  const candidates = [
+    process.env['CHROME_PATH'],
+    '/usr/local/bin/google-chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new C1RunnerError('headless Chrome is required for C1 execute and was not found');
+}
+
+async function waitForDebugger(child) {
+  let stderr = '';
+  const port = await new Promise((resolvePort, reject) => {
+    const timer = setTimeout(() => reject(new C1RunnerError('Chrome debugger did not start')), 15000);
+    child.stderr.on('data', (chunk) => {
+      stderr += String(chunk);
+      const match = stderr.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
+      if (match) {
+        clearTimeout(timer);
+        resolvePort(Number(match[1]));
+      }
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new C1RunnerError(`Chrome exited before debugger start (${code ?? 'null'})`));
+    });
+  });
+  return port;
+}
+
+async function cdpNavigate(port, url) {
+  const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
+  const page = Array.isArray(list) ? list.find((entry) => entry.type === 'page') ?? list[0] : null;
+  if (!page?.webSocketDebuggerUrl) {
+    throw new C1RunnerError('Chrome page target is unavailable');
+  }
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolveOpen, reject) => {
+    ws.addEventListener('open', resolveOpen);
+    ws.addEventListener('error', () => reject(new C1RunnerError('Chrome CDP socket failed')));
+  });
+  ws.send(JSON.stringify({ id: 1, method: 'Page.enable' }));
+  ws.send(JSON.stringify({ id: 2, method: 'Page.navigate', params: { url } }));
+  return ws;
+}
+
+async function runBrowserHost(input) {
+  const sdk = await loadStellarSdk();
+  const keypair = sdk.Keypair.fromSecret(input.secret);
+  if (keypair.publicKey() !== input.address) {
+    throw new C1RunnerError('wallet public address does not match the loaded key');
+  }
+
+  const contractConfig = readJson(DEPLOYMENTS_PATH, 'Testnet deployments');
+  if (contractConfig.public_key_registry !== C1_REGISTRY_CONTRACT_ID) {
+    throw new C1RunnerError('pinned deployments registry does not match C1 lock');
+  }
+  if (contractConfig.kdf_domain !== C1_KDF_DOMAIN) {
+    throw new C1RunnerError('pinned deployments KDF domain is not Nethermind');
+  }
+  const circuitLock = readJson(join(input.sdkRoot, 'dist/circuits/circuits.json'), 'circuits lock');
+
+  let resultPayload = null;
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (req.method === 'GET' && url.pathname === '/') {
+        res.writeHead(200, { 'content-type': MIME['.html'] });
+        res.end(readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.html')));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/host.mjs') {
+        res.writeHead(200, { 'content-type': MIME['.mjs'] });
+        res.end(readFileSync(join(REPO_ROOT, 'scripts/spp-c1-register-host.mjs')));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/config') {
+        res.writeHead(200, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({
+          operation: input.operation,
+          userAddress: input.address,
+          rpcUrl: input.rpcUrl,
+          networkPassphrase: input.passphrase,
+          registryContractId: input.registry,
+          contractConfig,
+          circuitLock,
+        }));
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/sign') {
+        if (input.operation !== 'register_public_keys') {
+          throw new C1RunnerError('status mode refused a signature request');
+        }
+        const body = JSON.parse(await readBody(req));
+        const signed = await signRequest(sdk, keypair, body, input.passphrase);
+        res.writeHead(200, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify(signed));
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/result') {
+        resultPayload = JSON.parse(await readBody(req));
+        res.writeHead(200, { 'content-type': MIME['.json'] });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/runtime/')) {
+        const rel = url.pathname.slice('/runtime/'.length);
+        const filePath = safeJoin(input.sdkRoot, rel);
+        if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+          res.writeHead(404);
+          res.end('missing');
+          return;
+        }
+        res.writeHead(200, { 'content-type': contentType(filePath) });
+        createReadStream(filePath).pipe(res);
+        return;
+      }
+      res.writeHead(404);
+      res.end('missing');
+    } catch (error) {
+      res.writeHead(400, { 'content-type': MIME['.json'] });
+      res.end(JSON.stringify({ error: sanitizeText(error instanceof Error ? error.message : error) }));
+    }
+  });
+
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  const addressInfo = server.address();
+  const port = typeof addressInfo === 'object' && addressInfo ? addressInfo.port : 0;
+  const userData = mkdtempSync(join(tmpdir(), 'spp-c1-chrome-'));
+  const chrome = spawn(findChrome(), [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--user-data-dir=${userData}`,
+    '--remote-debugging-port=0',
+    'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+  let ws;
+  try {
+    const debugPort = await waitForDebugger(chrome);
+    ws = await cdpNavigate(debugPort, `http://127.0.0.1:${port}/`);
+    const started = Date.now();
+    while (!resultPayload && Date.now() - started < 180000) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+    }
+    if (!resultPayload) {
+      throw new C1RunnerError('C1 host timed out before reporting a result');
+    }
+    if (!resultPayload.ok) {
+      throw new C1RunnerError(resultPayload.error || 'C1 host failed');
+    }
+    return resultPayload;
+  } finally {
+    try { ws?.close(); } catch { /* ignore */ }
+    chrome.kill('SIGKILL');
+    server.close();
+    rmSync(userData, { recursive: true, force: true });
+    try {
+      const raw = keypair.rawSecretKey();
+      if (raw && typeof raw.fill === 'function') raw.fill(0);
+    } catch {
+      // Best-effort wipe; never print key material.
+    }
+  }
+}
+
+async function confirmTx(sdk, rpcUrl, txHash) {
+  const server = new sdk.rpc.Server(rpcUrl, { allowHttp: false });
+  const started = Date.now();
+  while (Date.now() - started < 60000) {
+    const tx = await server.getTransaction(txHash);
+    if (tx.status === 'SUCCESS') {
+      return { ledger: tx.ledger ?? null, status: 'SUCCESS' };
+    }
+    if (tx.status === 'FAILED') {
+      throw new C1RunnerError(`register_public_keys failed on ledger ${tx.ledger ?? 'unknown'}`);
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 1500));
+  }
+  return { ledger: null, status: 'SUBMITTED' };
+}
+
+/**
+ * @param {string[]} argv
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export async function runC1Register(argv, env = process.env) {
+  const args = parseArgs(argv);
+  if (args.help) {
+    process.stdout.write(`${usage()}\n`);
+    return 0;
+  }
+
+  const authorized = resolveAuthorization({ execute: args.execute, env });
+  const rpcUrl = assertTestnetRpcUrl(args.rpcUrl);
+  const passphrase = assertTestnetPassphrase(args.passphrase);
+  const registry = assertRegistryContractId(args.registry);
+  if (args.address && !G_ADDRESS.test(args.address)) {
+    throw new C1RunnerError('address must be a Stellar G… public key');
+  }
+
+  if (!authorized) {
+    const wasm = verifySppWasmIntegrity({ sdkRoot: args.sdkRoot, requireCircuits: false });
+    let address = args.address;
+    if (args.walletFile) {
+      const wallets = loadWalletPublicView(args.walletFile);
+      address = wallets[0].address;
+      for (const wallet of wallets) wallet.secret = '';
+    }
+    printPlan({
+      operation: 'register_public_keys',
+      passphrase,
+      rpcUrl,
+      registry,
+      wasm,
+      address,
+      status: args.status,
+    });
+    return 0;
+  }
+
+  if (!args.walletFile) {
+    throw new C1RunnerError('execute requires --wallet-file with an explicit path');
+  }
+  const wasm = verifySppWasmIntegrity({ sdkRoot: args.sdkRoot, requireCircuits: true });
+  const wallets = loadWalletPublicView(args.walletFile);
+  const selected = args.address
+    ? wallets.find((wallet) => wallet.address === args.address)
+    : wallets[0];
+  if (!selected) {
+    throw new C1RunnerError('requested address is not present in the wallet file');
+  }
+  if (!selected.secret) {
+    throw new C1RunnerError('wallet file is missing signing material for the selected address');
+  }
+
+  const hostResult = await runBrowserHost({
+    operation: 'register_public_keys',
+    address: selected.address,
+    secret: selected.secret,
+    sdkRoot: wasm.root,
+    rpcUrl,
+    passphrase,
+    registry,
+  });
+  selected.secret = '';
+
+  let ledger = null;
+  let confirmation = hostResult.alreadyRegistered ? 'ALREADY_REGISTERED' : 'SUBMITTED';
+  if (hostResult.txHash) {
+    const sdk = await loadStellarSdk();
+    const confirmed = await confirmTx(sdk, rpcUrl, hostResult.txHash);
+    ledger = confirmed.ledger;
+    confirmation = confirmed.status;
+  }
+
+  const lines = [
+    'mode=execute',
+    'operation=register_public_keys',
+    `userAddress=${selected.address}`,
+    `registryContractId=${registry}`,
+    `networkPassphrase=${passphrase}`,
+    `rpcUrl=${rpcUrl}`,
+    `txHash=${hostResult.txHash ?? 'none'}`,
+    `ledger=${ledger ?? 'n/a'}`,
+    `confirmation=${confirmation}`,
+    `result=${hostResult.ok ? 'PASS' : 'FAIL'}`,
+  ];
+  process.stdout.write(`${sanitizeText(lines.join('\n'))}\n`);
+  return hostResult.ok ? 0 : 1;
+}
+
+const entry = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
+if (entry && import.meta.url === entry) {
+  runC1Register(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`${sanitizeText(message)}\n`);
+      process.stderr.write('result=FAIL\n');
+      process.exitCode = 1;
+    },
+  );
+}
