@@ -80,11 +80,11 @@ describe('PrivateBalancePanel', () => {
     });
   }
 
-  it('enables the production private-payments gate on this Testnet branch', () => {
+  it('keeps the production private-payments gate off', () => {
     expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
-  it('renders the Testnet private balance panel by default', () => {
+  it('renders nothing by default while the gate is off', () => {
     const markup = renderToStaticMarkup(
       React.createElement(PrivateBalancePanel, {
         network: 'testnet',

@@ -641,7 +641,7 @@ describe('trusted SPP operator approval path', () => {
     expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
-  it('keeps payment broadcast fail-closed while the broadcast gate stays off', async () => {
+  it('keeps payment broadcast fail-closed while default gates stay off', async () => {
     const handler = createSppPrivatePaymentHandler({ keyManager });
     await expect(handler(
       {

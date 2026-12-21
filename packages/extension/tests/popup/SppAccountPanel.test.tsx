@@ -94,7 +94,7 @@ describe('SppAccountPanel register', () => {
     expect(host.querySelector('[data-testid="spp-register-testnet-badge"]')?.textContent).toContain('Testnet');
   });
 
-  it('explains registration and does not start a request when the kill-switch is off', async () => {
+  it('explains registration and does not start a request', async () => {
     await renderKillSwitch();
     const button = host.querySelector('[data-testid="spp-account-register"]') as HTMLButtonElement;
     expect(button.disabled).toBe(false);

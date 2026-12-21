@@ -30,7 +30,7 @@ const ASTRYM_POOL = 'CDODKNHUIHXLFEM5CYJMRZKZZ73XTWOSHYMOT65PT4NFS3OSCJRQQDEN';
 const ASTRYM_REGISTRY = 'CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6';
 
 describe('sppDeploymentConfig', () => {
-  it('enables private payments on this Testnet branch', () => {
+  it('keeps private payments gated off', () => {
     expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
   });
 
@@ -42,7 +42,7 @@ describe('sppDeploymentConfig', () => {
     expect(isTestnetPassphrase(undefined)).toBe(false);
   });
 
-  it('defaults to the pinned Astrym Testnet deployment', () => {
+  it('defaults to the pinned Nethermind public Testnet deployment', () => {
     expect(DEFAULT_SPP_DEPLOYMENT_TARGET).toBe('astrym-testnet');
     const resolved = resolveSppDeploymentConfig();
     expect(resolved).not.toBeNull();

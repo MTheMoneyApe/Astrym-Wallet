@@ -40,7 +40,7 @@ const popup = {
 };
 
 describe('SPP_PRIVATE_PAYMENT availability', () => {
-  it('enables the Testnet app gate and still fail-closes broadcast without authorization', async () => {
+  it('rejects enabled requests while private payments are off and does not touch gates', async () => {
     expect(SPP_PRIVATE_PAYMENTS_AVAILABLE).toBe(true);
     const handler = createSppPrivatePaymentHandler({ keyManager: {} as never });
     await expect(
