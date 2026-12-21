@@ -3,6 +3,8 @@ import { toDataURL } from 'qrcode';
 import { sendIpcMessage } from './ipc.js';
 import { Send } from './Send.js';
 import { SppStatusPanel } from './SppStatusPanel.js';
+import { PrivateBalancePanel } from './PrivateBalancePanel.js';
+import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../shared/sppPrivatePayments.js';
 import { NymTransportPanel } from './NymTransportPanel.js';
 import {
   SPP_BOOTNODE_URL_KEY,
@@ -2615,6 +2617,19 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
               </div>
             )}
           </div>
+
+          {SPP_PRIVATE_PAYMENTS_AVAILABLE ? (
+            <PrivateBalancePanel
+              network={account.address.startsWith('G') && account.address.length === 56 ? 'testnet' : ''}
+              preparePhase={sppPrepareStatus?.phase ?? 'idle'}
+              prepareGeneration={sppPrepareStatus?.generation ?? 0}
+              prepareMessage={sppPrepareStatus?.message ?? null}
+              prepareUpdatedAt={sppPrepareStatus?.updatedAt ?? null}
+              nymConnected={nymReadyForSpp}
+              senderAddress={account.address}
+              poolContract={sppPoolContract}
+            />
+          ) : null}
 
           <div className="action-grid">
             <button onClick={() => setView('receive')} className="btn-secondary">{t('Receive')}</button>

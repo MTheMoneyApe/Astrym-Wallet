@@ -1270,6 +1270,57 @@ html.astrym-webapp .android-webapp-bar__logo {
   margin-bottom: 0;
 }
 
+.private-balance-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.private-balance-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.private-balance-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.private-balance-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-sec);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color);
+}
+
+.private-balance-amount {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.private-balance-copy {
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.private-balance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.private-balance-actions .btn-primary,
+.private-balance-actions .btn-secondary {
+  flex: 1 1 7rem;
+}
+
 .spp-stack {
   display: grid;
   gap: 10px;

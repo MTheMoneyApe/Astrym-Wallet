@@ -18,6 +18,7 @@ import { tokenContractIdForEnabledPool } from '@solanym/wallet-core/src/stellar/
 import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../shared/sppPrivatePayments.js';
+import { privateBalanceActionLabel } from '../shared/privateBalanceCopy.js';
 import {
   explainSppStatus,
   sppSendSteps,
@@ -36,18 +37,7 @@ const STELLAR_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 export { SPP_PRIVATE_PAYMENTS_AVAILABLE };
 
 function operationLabel(operation: SppPrivateOperation): string {
-  switch (operation) {
-    case 'deposit':
-      return 'Deposit to the pool';
-    case 'transfer':
-      return 'Transfer privately';
-    case 'withdraw':
-      return 'Withdraw from the pool';
-    default: {
-      const unexpected: never = operation;
-      return unexpected;
-    }
-  }
+  return privateBalanceActionLabel(operation);
 }
 
 function errorCodeOf(cause: unknown): string | null {
@@ -139,6 +129,11 @@ export type SppPrivateSendProps = {
    */
   paymentsAvailable?: boolean;
   onRetryPrepare?: () => void;
+  /** Optional controlled operation from PrivateBalancePanel. */
+  operation?: SppPrivateOperation;
+  initialOperation?: SppPrivateOperation;
+  onOperationChange?: (operation: SppPrivateOperation) => void;
+  onBusyChange?: (busy: boolean) => void;
 };
 
 export function SppPrivateSend({
@@ -155,13 +150,20 @@ export function SppPrivateSend({
   onAmountChange,
   paymentsAvailable: paymentsAvailableProp,
   onRetryPrepare,
+  operation: operationProp,
+  initialOperation,
+  onOperationChange,
+  onBusyChange,
 }: SppPrivateSendProps) {
   useI18n();
   const paymentsAvailable = import.meta.env['MODE'] === 'test'
     ? (paymentsAvailableProp ?? SPP_PRIVATE_PAYMENTS_AVAILABLE)
     : SPP_PRIVATE_PAYMENTS_AVAILABLE;
   const reconcile = useSppSubmissionReconcile();
-  const [operation, setOperation] = useState<SppPrivateOperation>('transfer');
+  const [uncontrolledOperation, setUncontrolledOperation] = useState<SppPrivateOperation>(
+    initialOperation ?? 'transfer',
+  );
+  const operation = operationProp ?? uncontrolledOperation;
   const [localAmount, setLocalAmount] = useState(amount);
   const [localRecipient, setLocalRecipient] = useState(destination);
   const [authorized, setAuthorized] = useState(false);
@@ -180,6 +182,10 @@ export function SppPrivateSend({
   const recipientValue = onDestinationChange ? destination : localRecipient;
   const reconciling = reconcile.reconciling;
   const inFlight = busy || reconciling;
+
+  useEffect(() => {
+    onBusyChange?.(inFlight);
+  }, [inFlight, onBusyChange]);
   const steps = sppSendSteps({ preparePhase, proving: busy });
   const spinning = steps.preparing === 'current' || steps.proving === 'current' || reconciling;
 
@@ -493,7 +499,9 @@ export function SppPrivateSend({
           data-testid="spp-private-operation"
           disabled={!paymentsAvailable || busy || reconciling || route.status === 'confirmed' || route.status === 'submitted' || route.status === 'unknown'}
           onChange={(event) => {
-            setOperation(event.target.value as SppPrivateOperation);
+            const next = event.target.value as SppPrivateOperation;
+            if (operationProp === undefined) setUncontrolledOperation(next);
+            onOperationChange?.(next);
             clearOutcome();
           }}
         >
