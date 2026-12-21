@@ -57,8 +57,30 @@ async function main() {
   if (config.networkPassphrase !== 'Test SDF Network ; September 2015') {
     throw new Error('C1 host refused a non-Testnet passphrase');
   }
-  if (config.registryContractId !== 'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E') {
+  const deployment = config.deployment ?? 'nethermind';
+  const expectedRegistry =
+    deployment === 'astrym-testnet'
+      ? 'CDROQD5VTGVB2RHMQNCVFQZV64TXCJJ2UEWCZTOYXZOSL35DUTGD6QW6'
+      : deployment === 'nethermind'
+        ? 'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E'
+        : null;
+  if (!expectedRegistry || config.registryContractId !== expectedRegistry) {
     throw new Error('C1 host refused an unexpected registry contract');
+  }
+  if (config.contractConfig && typeof config.contractConfig === 'object') {
+    if (
+      typeof config.contractConfig.public_key_registry === 'string' &&
+      config.contractConfig.public_key_registry !== expectedRegistry
+    ) {
+      throw new Error('C1 host refused an unexpected registry contract');
+    }
+    const expectedKdf = deployment === 'astrym-testnet' ? 'Astrym' : 'Nethermind';
+    if (
+      typeof config.contractConfig.kdf_domain === 'string' &&
+      config.contractConfig.kdf_domain !== expectedKdf
+    ) {
+      throw new Error('C1 host refused an unexpected KDF domain');
+    }
   }
   if (typeof config.runToken !== 'string' || config.runToken.length !== 64) {
     throw new Error('C1 host refused a missing run token');
