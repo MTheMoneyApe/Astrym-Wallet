@@ -28,7 +28,7 @@ export const C1_AUTH_ENV = 'SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED';
 export const C1_DEFAULT_WALLETS_PATH = '/tmp/spp-e2e-test-wallets.json';
 /** On-chain registry ABI name for the register_public_keys operation. */
 export const C1_REGISTER_FUNCTION = 'register';
-export const C1_MAX_FEE_STROOPS = 50_000_000;
+export const C1_MAX_FEE_STROOPS = 150_000_000;
 export const C1_MAX_TX_SIGNATURES = 1;
 export const C1_MAX_MESSAGE_SIGNATURES = 4;
 export const C1_MAX_AUTH_SIGNATURES = 4;
