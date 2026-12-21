@@ -13,7 +13,7 @@ import {
 import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { assertSppOperatorApprovalTestnetOnly } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { tokenContractIdForEnabledPool } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
-import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { resolveSppContractConfigForPool } from '../../shared/sppDeploymentConfig.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import type { ValidatedRequestPayload, ValidatedResponsePayload } from '../../shared/ipcTypes.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
@@ -106,7 +106,7 @@ export function createSppPrivatePaymentHandler(deps: { keyManager: KeyManager })
     assertSppPoolPaymentEconomicsBound(payload.operation);
     const maxFeeStroops = payload.maxFeeStroops ?? maxFeeStroopsForOperation(payload.operation);
     const tokenContractId = tokenContractIdForEnabledPool(
-      getNethermindPublicTestnetContractConfig(),
+      resolveSppContractConfigForPool(payload.poolContract),
       payload.poolContract,
     );
     mintSppSignApproval({

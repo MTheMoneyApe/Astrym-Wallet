@@ -9,11 +9,9 @@ import {
   approveSppKeyDerivationRequest,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import {
-  getNethermindPublicTestnetContractConfig,
-} from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
-import {
   parseSppContractConfig,
 } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
+import { getDefaultSppDeploymentConfig } from '../../shared/sppDeploymentConfig.js';
 import {
   SPP_AUTO_PREPARE_INTENT_KEY,
   SPP_CONTRACT_CONFIG_KEY,
@@ -79,7 +77,7 @@ export function createSppKeyDerivationApprovalHandler(deps: {
     const rawConfig = storedConfig[SPP_CONTRACT_CONFIG_KEY];
     const config = rawConfig
       ? parseSppContractConfig(rawConfig)
-      : getNethermindPublicTestnetContractConfig();
+      : getDefaultSppDeploymentConfig().contractConfig;
     const kdfDomain = config.kdf_domain;
     if (payload.kdfDomain !== kdfDomain) {
       throw Object.assign(

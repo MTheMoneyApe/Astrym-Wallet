@@ -20,6 +20,7 @@ import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/
 import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { ASTRYM_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import {
   SPP_HOST_BRIDGE_CHANNEL,
@@ -65,6 +66,10 @@ const RPC_ENTRY_KEYS = new Set(['jsonrpc', 'id', 'method', 'params']);
 const SIMULATE_CONTRACT_IDS: ReadonlySet<string> = new Set<string>([
   NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS.public_key_registry,
   ...NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS.pools
+    .filter((pool) => pool.enabled)
+    .map((pool) => pool.poolContractId),
+  ASTRYM_TESTNET_DEPLOYMENTS.public_key_registry,
+  ...ASTRYM_TESTNET_DEPLOYMENTS.pools
     .filter((pool) => pool.enabled)
     .map((pool) => pool.poolContractId),
 ]);

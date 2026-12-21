@@ -25,12 +25,14 @@ import {
   parseSppContractConfig,
   type SppContractConfigInput,
 } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
+import { classifySppDeploymentOwnership } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import {
-  classifySppDeploymentOwnership,
-  getNethermindPublicTestnetContractConfig,
-  NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
-  resolveNethermindPublicXlmPool,
-} from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+  getDefaultSppDeploymentConfig,
+  isTestnetPassphrase,
+  resolveSppXlmPoolForConfig,
+  SPP_TESTNET_PASSPHRASE,
+  validateSppBootnodeUrl,
+} from '../shared/sppDeploymentConfig.js';
 import {
   loadCircuitLockFromBaseUrl,
   probeSppProvingKeys,
@@ -292,7 +294,7 @@ async function runSppHostAutoPrepareForIntent(
     let contractConfig: SppContractConfigInput;
     if (!rawConfig) {
       // Default to pinned Nethermind public Testnet — do not invent Astrym-owned addresses.
-      contractConfig = getNethermindPublicTestnetContractConfig();
+      contractConfig = getDefaultSppDeploymentConfig().contractConfig;
       if (typeof chrome !== 'undefined' && chrome.storage?.local) {
         await chrome.storage.local.set({ [SPP_CONTRACT_CONFIG_KEY]: contractConfig });
       }
@@ -310,9 +312,10 @@ async function runSppHostAutoPrepareForIntent(
       }
     }
 
+    const preferredPool = resolveSppXlmPoolForConfig(contractConfig);
     const ownershipForPreferred = ownershipFields(
       contractConfig,
-      storedPool && storedPool.length === 56 ? storedPool : NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
+      storedPool && storedPool.length === 56 ? storedPool : preferredPool,
     );
 
     const poolContract =
@@ -320,7 +323,7 @@ async function runSppHostAutoPrepareForIntent(
         contractConfig,
         storedPool && storedPool.length === 56
           ? storedPool
-          : resolveNethermindPublicXlmPool(contractConfig),
+          : preferredPool,
       ) ?? findEnabledPoolContract(contractConfig);
 
     if (!poolContract) {
@@ -345,8 +348,30 @@ async function runSppHostAutoPrepareForIntent(
     const networkPassphrase =
       (typeof contractConfig.networkPassphrase === 'string' &&
         contractConfig.networkPassphrase.trim()) ||
-      'Test SDF Network ; September 2015';
-    const bootnodeUrl = await readStoredBootnodeUrl();
+      SPP_TESTNET_PASSPHRASE;
+    if (!isTestnetPassphrase(networkPassphrase)) {
+      await publish({
+        ...base(poolContract, ownership),
+        phase: 'failed',
+        message: sppStatus('SETUP_INCOMPLETE'),
+        updatedAt: Date.now(),
+      });
+      return;
+    }
+    const storedBootnodeUrl = await readStoredBootnodeUrl();
+    let bootnodeUrl: string | null = null;
+    if (storedBootnodeUrl) {
+      bootnodeUrl = validateSppBootnodeUrl(storedBootnodeUrl);
+      if (!bootnodeUrl) {
+        await publish({
+          ...base(poolContract, ownership),
+          phase: 'failed',
+          message: sppStatus('SETUP_INCOMPLETE'),
+          updatedAt: Date.now(),
+        });
+        return;
+      }
+    }
     const userAddress = await resolveActiveStellarAddress();
     if (!userAddress) {
       await publish({

@@ -9,7 +9,12 @@ import type { Client } from './sppSdkTypes.js';
 import { assertSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { Networks } from '@stellar/stellar-sdk';
 import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
-import { NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import { SPP_CONTRACT_CONFIG_KEY } from '../shared/sppPrepareStatus.js';
+import {
+  getDefaultSppDeploymentConfig,
+  isTestnetPassphrase,
+  resolveStoredSppContractConfig,
+} from '../shared/sppDeploymentConfig.js';
 import { runWithSppHostFeeScope } from './sppHostFeeScope.js';
 import { withSppHostNymFetchProxy } from './sppHostNymFetchProxy.js';
 
@@ -108,6 +113,9 @@ async function requireBound(): Promise<{
   ) {
     throw new Error('SPP account surface not bound (write pool / Client missing).');
   }
+  if (!isTestnetPassphrase(boundNetworkPassphrase)) {
+    throw new Error('SPP account surface is Testnet-only (fail-closed).');
+  }
   return {
     client: boundClient,
     account: boundAccount,
@@ -116,6 +124,18 @@ async function requireBound(): Promise<{
     rpcUrl: boundRpcUrl,
     networkPassphrase: boundNetworkPassphrase,
   };
+}
+
+async function resolveBoundRegistryContractId(): Promise<string> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+    return getDefaultSppDeploymentConfig().publicKeyRegistry;
+  }
+  const raw = await chrome.storage.local.get(SPP_CONTRACT_CONFIG_KEY);
+  const config = resolveStoredSppContractConfig(raw[SPP_CONTRACT_CONFIG_KEY] ?? null);
+  if (!config) {
+    throw new Error('SPP registry config is not a Testnet deployment (fail-closed).');
+  }
+  return config.public_key_registry;
 }
 
 export async function syncSppHostAccountIndexer(): Promise<void> {
@@ -230,6 +250,7 @@ export async function lookupSppRecipient(address: string): Promise<SppRecipientL
  */
 export async function registerSppHostPublicKeys(): Promise<{ txHash: string }> {
   const { account, userAddress, poolContract, rpcUrl } = await requireBound();
+  const allowedContractId = await resolveBoundRegistryContractId();
   const maxFeeStroops = maxFeeStroopsForOperation('register_public_keys');
   assertSppTestnetBroadcastAuthorized({
     network: 'testnet',
@@ -250,7 +271,7 @@ export async function registerSppHostPublicKeys(): Promise<{ txHash: string }> {
       operation: 'register_public_keys',
       approvedMaxFeeStroops: maxFeeStroops,
       minResourceFeeStroops: null,
-      allowedContractId: NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS.public_key_registry,
+      allowedContractId,
       networkPassphrase: Networks.TESTNET,
     },
     () => withSppHostNymFetchProxy(rpcUrl, async () => {

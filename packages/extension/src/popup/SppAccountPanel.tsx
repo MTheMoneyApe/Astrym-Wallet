@@ -6,7 +6,10 @@
 import React, { useEffect, useState } from 'react';
 import { StrKey } from '@solanym/wallet-core';
 import { sppKeyDerivationMessage, sppRegistrationDigest } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
-import { getNethermindPublicTestnetContractConfig } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import {
+  getDefaultSppDeploymentConfig,
+  resolveSppRegistryForKdfDomain,
+} from '../shared/sppDeploymentConfig.js';
 import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
 import { sendIpcMessage } from './ipc.js';
 import { explainSppStatus } from '../shared/sppStatusText.js';
@@ -95,7 +98,7 @@ export function SppAccountPanel({
   nymConnected,
   senderAddress,
   poolContract = '',
-  kdfDomain = getNethermindPublicTestnetContractConfig().kdf_domain,
+  kdfDomain = getDefaultSppDeploymentConfig().kdfDomain,
   defaultLookupAddress = '',
   registrationAvailable: registrationAvailableProp,
 }: SppAccountPanelProps) {
@@ -191,7 +194,7 @@ export function SppAccountPanel({
       return;
     }
     const fields = sppDerivationV3RegisterFields(kdfDomain);
-    const config = getNethermindPublicTestnetContractConfig();
+    const registryContractId = resolveSppRegistryForKdfDomain(kdfDomain);
     setBusy('register');
     void sendIpcMessage('SPP_MINT_OPERATOR_APPROVAL', {
       userConfirmed: true,
@@ -200,7 +203,7 @@ export function SppAccountPanel({
       account,
       networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
       maxFeeStroops: maxFeeStroopsForOperation('register_public_keys'),
-      registryContractId: config.public_key_registry,
+      registryContractId,
       registerNoteKeyHex: fields.noteKeyHex,
       registerEncryptionKeyHex: fields.encryptionKeyHex,
     })
@@ -371,7 +374,7 @@ export function SppAccountPanel({
           <span data-testid="spp-register-testnet-badge">{t('Testnet')}</span>
           <span>{t('Operation: {value}', { value: t('Register public keys') })}</span>
           <span>{t('Network fee cap: {value}', { value: maxFeeStroopsForOperation('register_public_keys') })}</span>
-          <span className="address-wrap">{t('Registry: {value}', { value: getNethermindPublicTestnetContractConfig().public_key_registry })}</span>
+          <span className="address-wrap">{t('Registry: {value}', { value: resolveSppRegistryForKdfDomain(kdfDomain) })}</span>
         </div>
       ) : null}
 
