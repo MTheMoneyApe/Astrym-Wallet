@@ -64,13 +64,32 @@ function createRemoteSigner(address) {
   };
 }
 
+function sanitizeHostText(value) {
+  let text = String(value ?? '');
+  text = text.replace(/\bS[A-Z2-7]{55}\b/g, '[redacted-secret]');
+  text = text.replace(
+    /((?:secret(?:Key|Seed)?|seed|mnemonic|spendingKey|privateKey)\s*[:=]\s*)(['"]?)([^'"\s,}]+)(\2)/gi,
+    '$1$2[redacted]$2',
+  );
+  text = text.replace(/\b[0-9a-fA-F]{64}\b/g, '[redacted-hex]');
+  if (text.length > 240) text = `${text.slice(0, 240)}…`;
+  return text;
+}
+
 function hashesOf(result, label) {
   if (!result || typeof result !== 'object') {
     throw new Error(`${label} returned no result`);
   }
   const status = typeof result.status === 'string' && result.status.length > 0 ? result.status : 'ok';
   if (status !== 'ok') {
-    throw new Error(`${label} status=${status}`);
+    const parts = [`${label} status=${sanitizeHostText(status)}`];
+    if (result.code !== undefined && result.code !== null && result.code !== '') {
+      parts.push(`code=${sanitizeHostText(result.code)}`);
+    }
+    if (typeof result.message === 'string' && result.message.length > 0) {
+      parts.push(`message=${sanitizeHostText(result.message)}`);
+    }
+    throw new Error(parts.join(' '));
   }
   const hashes = Array.isArray(result.hashes) ? result.hashes : [];
   if (hashes.length === 0) {
@@ -152,6 +171,18 @@ async function main() {
   if (typeof config.amountStroops !== 'string' || !/^[1-9][0-9]*$/.test(config.amountStroops)) {
     throw new Error('C2 host refused an invalid amount');
   }
+  const poolFeeStroops =
+    typeof config.poolFeeStroops === 'string' && /^[1-9][0-9]*$/.test(config.poolFeeStroops)
+      ? BigInt(config.poolFeeStroops)
+      : 1_000_000n;
+  const maxAmountStroops = 100_000_000n;
+  const baseAmount = BigInt(config.amountStroops);
+  const depositAmount = config.step === 'all' ? baseAmount + 2n * poolFeeStroops : baseAmount;
+  const transferAmount = config.step === 'all' ? baseAmount + poolFeeStroops : baseAmount;
+  const withdrawAmount = baseAmount;
+  if (depositAmount > maxAmountStroops || transferAmount > maxAmountStroops || withdrawAmount > maxAmountStroops) {
+    throw new Error('C2 host refused an amount above the C2 ceiling');
+  }
   runToken = config.runToken;
   currentStep = config.step === 'all' ? 'deposit' : config.step;
 
@@ -188,7 +219,6 @@ async function main() {
     setStatus('syncing');
     await client.sync();
 
-    const amount = BigInt(config.amountStroops);
     const steps = config.step === 'all' ? ['deposit', 'transfer', 'withdraw'] : [config.step];
     const txHashes = [];
 
@@ -204,7 +234,7 @@ async function main() {
       if (step === 'deposit') {
         setStatus('deposit');
         const pool = await accountA.pool({ poolContract: config.poolContractId });
-        txHashes.push(...hashesOf(await pool.deposit(amount), 'deposit'));
+        txHashes.push(...hashesOf(await pool.deposit(depositAmount), 'deposit'));
       } else if (step === 'transfer') {
         setStatus('transfer');
         if (!accountA) {
@@ -213,7 +243,7 @@ async function main() {
         const pool = await accountA.pool({ poolContract: config.poolContractId });
         // Recipient is wallet B's public G-address only. Transfer must not open
         // wallet B or request a wallet B KDF/signature.
-        txHashes.push(...hashesOf(await pool.transfer(config.walletB, amount), 'transfer'));
+        txHashes.push(...hashesOf(await pool.transfer(config.walletB, transferAmount), 'transfer'));
       } else if (step === 'withdraw') {
         setStatus('withdraw');
         if (!accountB) {
@@ -221,7 +251,7 @@ async function main() {
         }
         const pool = await accountB.pool({ poolContract: config.poolContractId });
         txHashes.push(
-          ...hashesOf(await pool.withdraw(amount, config.withdrawTo ?? config.walletB), 'withdraw'),
+          ...hashesOf(await pool.withdraw(withdrawAmount, config.withdrawTo ?? config.walletB), 'withdraw'),
         );
       } else {
         throw new Error('C2 host refused an unexpected step');
