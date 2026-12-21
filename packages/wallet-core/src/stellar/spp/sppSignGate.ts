@@ -1015,6 +1015,42 @@ export function readSppPaymentEconomicsQuote(
   }
 }
 
+/**
+ * Freeze a payment intent only after E1 economics, openings, and Testnet
+ * checks pass. Does not mint a sign approval and does not sign.
+ */
+export function verifySppPaymentEconomicsIntent(intent: SppSignIntent): SppSignIntent {
+  switch (intent.operation) {
+    case 'deposit':
+    case 'transfer':
+    case 'withdraw':
+      break;
+    case 'register_public_keys':
+      throw new SppSignerError(
+        'SPP_POOL_ECONOMICS_NOT_VERIFIED: register is not a pool payment',
+        'INVALID_REQUEST',
+      );
+    default: {
+      const unexpected: never = intent.operation;
+      throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
+    }
+  }
+  if (!intent.economics) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: payment approval requires verified E1 economics',
+      'INVALID_REQUEST',
+    );
+  }
+  const frozen = freezeIntent(intent);
+  if (!frozen.economics || !frozen.economicsDigestHex) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: payment approval requires verified E1 economics',
+      'INVALID_REQUEST',
+    );
+  }
+  return frozen;
+}
+
 export function mintSppSignApproval(intent: SppSignIntent, nowMs: number = Date.now()): string {
   if (
     !sppPaymentIdentityChecksEnabled()

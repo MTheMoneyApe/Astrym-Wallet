@@ -1,0 +1,149 @@
+/**
+ * Internal E2 payment-approval path.
+ *
+ * Trusted wallet UI may mint, verify, and consume a session-bound approval
+ * after E1 economics pass. This path never signs, broadcasts, or opens
+ * Testnet/Mainnet execution gates.
+ */
+
+import { Networks } from '@stellar/stellar-sdk';
+import browser from 'webextension-polyfill';
+import {
+  consumeSppPaymentApproval,
+  mintSppPaymentApproval,
+  verifySppPaymentApproval,
+  type SppPaymentApprovalPresentation,
+  type SppPaymentApprovalSession,
+  type SppPaymentApprovalView,
+} from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
+import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
+import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
+import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
+import { isSppHostDocumentSender, isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
+import { resolveActiveStellarAddress } from './sppBoundAccount.js';
+import {
+  SPP_AUTO_PREPARE_INTENT_KEY,
+  SPP_PREPARE_STATUS_KEY,
+  type SppAutoPrepareIntent,
+  type SppPrepareStatus,
+} from '../../shared/sppPrepareStatus.js';
+import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../shared/sppPrivatePayments.js';
+
+export type SppPaymentApprovalSender = {
+  id?: string | undefined;
+  url?: string | undefined;
+};
+
+export type SppPaymentApprovalMintRequest = {
+  intent: SppSignIntent;
+  prepareGeneration: number;
+};
+
+function unauthorized(message: string): never {
+  throw Object.assign(new Error(message), { name: 'UNAUTHORIZED', code: 'UNAUTHORIZED' });
+}
+
+function assertExecutionGatesRemainOff(): void {
+  if (isSppTestnetBroadcastAuthorized() || SPP_PRIVATE_PAYMENTS_AVAILABLE) {
+    unauthorized('SPP execution gates must remain off');
+  }
+}
+
+export function assertTrustedSppPaymentApprovalSender(
+  sender: SppPaymentApprovalSender | undefined,
+): void {
+  if (!sender || sender.id !== browser.runtime.id || !isTrustedWalletPageUrl(sender.url)) {
+    unauthorized('SPP payment approval must originate from trusted wallet UI');
+  }
+  if (isSppHostDocumentSender(sender)) {
+    unauthorized('SPP payment approval cannot originate from the SPP host');
+  }
+}
+
+async function readLivePaymentSession(
+  keyManager: KeyManager,
+  prepareGeneration: number,
+): Promise<SppPaymentApprovalSession> {
+  const snap = getNymRuntimeController().getSnapshot();
+  if (snap.mode !== 'nym' || !snap.connected) {
+    unauthorized('SPP payment approval requires a live Nym session');
+  }
+  const { address } = await resolveActiveStellarAddress(keyManager);
+  const [statusRaw, intentRaw] = await Promise.all([
+    browser.storage.local.get(SPP_PREPARE_STATUS_KEY),
+    browser.storage.local.get(SPP_AUTO_PREPARE_INTENT_KEY),
+  ]);
+  const status = statusRaw[SPP_PREPARE_STATUS_KEY] as SppPrepareStatus | undefined;
+  const intent = intentRaw[SPP_AUTO_PREPARE_INTENT_KEY] as SppAutoPrepareIntent | undefined;
+  if (
+    status?.phase !== 'ready'
+    || status.generation !== prepareGeneration
+    || intent?.autoRun !== true
+    || intent.generation !== prepareGeneration
+  ) {
+    unauthorized('SPP payment approval session expired or disconnected');
+  }
+  return {
+    generation: prepareGeneration,
+    account: address,
+    networkPassphrase: Networks.TESTNET,
+  };
+}
+
+function presentationOf(
+  intent: SppSignIntent,
+  session: SppPaymentApprovalSession,
+): SppPaymentApprovalPresentation {
+  return { intent, session };
+}
+
+export async function mintTrustedSppPaymentApproval(
+  request: SppPaymentApprovalMintRequest,
+  sender: SppPaymentApprovalSender | undefined,
+  keyManager: KeyManager,
+  nowMs: number = Date.now(),
+): Promise<{ approvalId: string; broadcastAuthorized: false; paymentsAvailable: false }> {
+  assertTrustedSppPaymentApprovalSender(sender);
+  assertExecutionGatesRemainOff();
+  const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
+  if (request.intent.account !== session.account) {
+    unauthorized('SPP payment approval account does not match the live session');
+  }
+  const approvalId = mintSppPaymentApproval(request.intent, session, nowMs);
+  return {
+    approvalId,
+    broadcastAuthorized: false,
+    paymentsAvailable: false,
+  };
+}
+
+export async function verifyTrustedSppPaymentApproval(
+  approvalId: string,
+  request: SppPaymentApprovalMintRequest,
+  sender: SppPaymentApprovalSender | undefined,
+  keyManager: KeyManager,
+  nowMs: number = Date.now(),
+): Promise<SppPaymentApprovalView> {
+  assertTrustedSppPaymentApprovalSender(sender);
+  assertExecutionGatesRemainOff();
+  const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
+  return verifySppPaymentApproval(approvalId, presentationOf(request.intent, session), nowMs);
+}
+
+export async function consumeTrustedSppPaymentApproval(
+  approvalId: string,
+  request: SppPaymentApprovalMintRequest,
+  sender: SppPaymentApprovalSender | undefined,
+  keyManager: KeyManager,
+  nowMs: number = Date.now(),
+): Promise<SppPaymentApprovalView> {
+  assertTrustedSppPaymentApprovalSender(sender);
+  assertExecutionGatesRemainOff();
+  const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
+  return consumeSppPaymentApproval(
+    approvalId,
+    presentationOf(request.intent, session),
+    nowMs,
+  );
+}
