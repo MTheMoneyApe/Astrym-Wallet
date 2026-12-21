@@ -3,7 +3,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -489,5 +489,167 @@ describe('Phase C · C1 runner Marco hardening', () => {
       input: wrongContract,
       opts: { networkPassphrase: TESTNET_PASSPHRASE },
     }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/pinned public_key_registry/);
+  });
+});
+
+const HOST = join(REPO_ROOT, 'scripts/spp-c1-register-host.mjs');
+const HOST_ORIGIN = 'http://127.0.0.1:4173';
+const HOST_TOKEN = 'ab'.repeat(32);
+
+type HostStorageOpen = {
+  workerUrl: string;
+  createNew: boolean;
+  keyProvider: () => Promise<Uint8Array>;
+};
+
+async function runHostWithMockSdk(input: {
+  failClient?: boolean;
+}): Promise<{
+  storageOpen: HostStorageOpen | null;
+  clientNew: Record<string, unknown> | null;
+  providedKey: Uint8Array | null;
+  ephemeralKey: Uint8Array | null;
+  disposed: boolean;
+  postedBodies: string[];
+  result: { ok?: boolean; error?: string } | null;
+}> {
+  const dir = mkdtempSync(join(tmpdir(), 'spp-c1-host-'));
+  const hostPath = join(dir, 'host.mjs');
+  const source = readFileSync(HOST, 'utf8').replace(
+    "await import('/runtime/js/index.js')",
+    'globalThis.__C1_TEST_SDK',
+  );
+  writeFileSync(hostPath, source);
+
+  const trackedKeys: Uint8Array[] = [];
+  const originalGetRandomValues = crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = ((array: ArrayBufferView) => {
+    const filled = originalGetRandomValues(array as never);
+    if (array instanceof Uint8Array && array.byteLength === 32) trackedKeys.push(array);
+    return filled;
+  }) as typeof crypto.getRandomValues;
+
+  let storageOpen: HostStorageOpen | null = null;
+  let clientNew: Record<string, unknown> | null = null;
+  let providedKey: Uint8Array | null = null;
+  let disposed = false;
+  const postedBodies: string[] = [];
+  let result: { ok?: boolean; error?: string } | null = null;
+
+  const hostGlobals = globalThis as unknown as {
+    document: unknown;
+    window: unknown;
+    __C1_TEST_SDK?: unknown;
+  };
+  const previous = {
+    document: hostGlobals.document,
+    window: hostGlobals.window,
+    fetch: globalThis.fetch,
+    sdk: hostGlobals.__C1_TEST_SDK,
+  };
+
+  hostGlobals.document = {
+    getElementById: () => ({ textContent: '' }),
+  };
+  hostGlobals.window = {
+    location: { origin: HOST_ORIGIN },
+  };
+  hostGlobals.__C1_TEST_SDK = {
+    default: async () => undefined,
+    Storage: {
+      open: async (options: HostStorageOpen) => {
+        storageOpen = options;
+        providedKey = await options.keyProvider();
+        return {};
+      },
+    },
+    Client: {
+      new: async (options: Record<string, unknown>) => {
+        clientNew = options;
+        if (input.failClient) throw new Error('client boom');
+        return {
+          account: async () => ({
+            derivePrivacyKeys: async () => undefined,
+            isRegistered: async () => true,
+          }),
+          sync: async () => undefined,
+          dispose: () => {
+            disposed = true;
+          },
+        };
+      },
+    },
+  };
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    const path = String(url);
+    if (path === '/config') {
+      return {
+        ok: true,
+        json: async () => ({
+          operation: 'status',
+          userAddress: FAKE_ADDRESS,
+          rpcUrl: 'https://soroban-testnet.stellar.org',
+          networkPassphrase: TESTNET_PASSPHRASE,
+          registryContractId: REGISTRY,
+          contractConfig: {},
+          circuitLock: {},
+          runToken: HOST_TOKEN,
+        }),
+      };
+    }
+    const body = typeof init?.body === 'string' ? init.body : '';
+    postedBodies.push(body);
+    if (path === '/result') result = JSON.parse(body) as { ok?: boolean; error?: string };
+    return { ok: true, json: async () => ({ ok: true }) };
+  }) as typeof fetch;
+
+  try {
+    await import(`${pathToFileURL(hostPath).href}?t=${Date.now()}-${Math.random()}`);
+    const started = Date.now();
+    while (!result && Date.now() - started < 2000) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 10));
+    }
+    return {
+      storageOpen,
+      clientNew,
+      providedKey,
+      ephemeralKey: trackedKeys[0] ?? null,
+      disposed,
+      postedBodies,
+      result,
+    };
+  } finally {
+    crypto.getRandomValues = originalGetRandomValues;
+    globalThis.fetch = previous.fetch;
+    hostGlobals.document = previous.document;
+    hostGlobals.window = previous.window;
+    hostGlobals.__C1_TEST_SDK = previous.sdk;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('Phase C · C1 register host Storage.open', () => {
+  it('passes a 32-byte keyProvider and createNew to Storage.open, then zeroes the ephemeral key', async () => {
+    const run = await runHostWithMockSdk({});
+    expect(run.result?.ok).toBe(true);
+    expect(run.storageOpen?.createNew).toBe(true);
+    expect(typeof run.storageOpen?.keyProvider).toBe('function');
+    expect(run.providedKey).toBeInstanceOf(Uint8Array);
+    expect(run.providedKey?.byteLength).toBe(32);
+    expect(ArrayBuffer.isView(run.providedKey)).toBe(true);
+    expect(Object.prototype.toString.call(run.providedKey)).toBe('[object Uint8Array]');
+    expect(run.storageOpen?.workerUrl).toBe(`${HOST_ORIGIN}/runtime/dist/workers/storage-worker.js`);
+    expect(run.clientNew?.['proverWorkerUrl']).toBe(`${HOST_ORIGIN}/runtime/dist/workers/prover-worker.js`);
+    expect(run.clientNew?.['circuitsBaseUrl']).toBe(`${HOST_ORIGIN}/runtime/dist/circuits/`);
+    expect(run.ephemeralKey).toBeInstanceOf(Uint8Array);
+    expect(run.ephemeralKey?.every((byte) => byte === 0)).toBe(true);
+    expect(run.disposed).toBe(true);
+    expect(run.postedBodies.join('\n')).not.toMatch(/[0-9a-f]{64}/);
+  });
+
+  it('zeroes the ephemeral storage key in finally when Client.new fails', async () => {
+    const run = await runHostWithMockSdk({ failClient: true });
+    expect(run.result?.ok).toBe(false);
+    expect(run.ephemeralKey?.every((byte) => byte === 0)).toBe(true);
   });
 });
