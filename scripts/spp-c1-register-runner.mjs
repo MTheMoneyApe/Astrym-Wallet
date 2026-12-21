@@ -36,7 +36,7 @@ export const C1_RUN_TOKEN_HEADER = 'x-c1-run-token';
 export const C1_MAX_BODY_BYTES = 256 * 1024;
 export const C1_SECURITY_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://soroban-testnet.stellar.org; img-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Cache-Control': 'no-store',
   'X-Frame-Options': 'DENY',
@@ -524,7 +524,38 @@ export function assertC1RegisterTransaction(sdk, input, passphrase, boundAccount
   }
   assertRegisterContract(contractIdOf(sdk, invoke.contractAddress));
   assertRegisterFunction(String(invoke.functionName));
+  assertC1EmbeddedRegisterAuth(sdk, op.auth);
   return parsed;
+}
+
+/**
+ * @param {any} sdk
+ * @param {unknown} auth
+ */
+function assertC1EmbeddedRegisterAuth(sdk, auth) {
+  if (auth == null) return;
+  if (!Array.isArray(auth)) {
+    throw new C1RunnerError('transaction auth is not a SorobanAuthorizationEntry list');
+  }
+  if (auth.length === 0) return;
+  for (const entry of auth) {
+    const root = entry?.rootInvocation;
+    const fn = root?.function ?? root?.function_;
+    const typeName = String(fn?.type ?? fn?.switch?.()?.name ?? '');
+    if (typeName !== 'sorobanAuthorizedFunctionTypeContractFn') {
+      throw new C1RunnerError('embedded auth invocation is not a contract function');
+    }
+    const contractFn = fn?.contractFn ?? fn?.contractFn?.();
+    if (!contractFn) {
+      throw new C1RunnerError('embedded auth invocation is not a contract function');
+    }
+    assertRegisterContract(contractIdOf(sdk, contractFn.contractAddress));
+    assertRegisterFunction(String(contractFn.functionName));
+    const subs = root?.subInvocations ?? [];
+    if (!Array.isArray(subs) || subs.length !== 0) {
+      throw new C1RunnerError('register auth entry must not carry sub-invocations');
+    }
+  }
 }
 
 /**

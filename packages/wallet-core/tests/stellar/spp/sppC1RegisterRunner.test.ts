@@ -197,9 +197,32 @@ async function loadRunner(): Promise<C1RunnerModule> {
   return import(pathToFileURL(RUNNER).href) as Promise<C1RunnerModule>;
 }
 
+function buildAuthInvocation(
+  contract: string,
+  fn: string,
+  subInvocations: xdr.SorobanAuthorizedInvocation[] = [],
+): xdr.SorobanAuthorizedInvocation {
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(contract).toScAddress(),
+        functionName: fn,
+        args: [],
+      }),
+    ),
+    subInvocations,
+  });
+}
+
 function buildRegisterXdr(
   keypair: Keypair,
-  opts: { fee?: string; contract?: string; fn?: string; extraOp?: boolean } = {},
+  opts: {
+    fee?: string;
+    contract?: string;
+    fn?: string;
+    extraOp?: boolean;
+    auth?: xdr.SorobanAuthorizationEntry[];
+  } = {},
 ): string {
   const builder = new TransactionBuilder(new Account(keypair.publicKey(), '10'), {
     fee: opts.fee ?? '100',
@@ -208,6 +231,7 @@ function buildRegisterXdr(
     contract: opts.contract ?? REGISTRY,
     function: opts.fn ?? 'register',
     args: [],
+    ...(opts.auth ? { auth: opts.auth } : {}),
   }));
   if (opts.extraOp) {
     builder.addOperation(Operation.invokeContractFunction({
@@ -371,6 +395,10 @@ describe('Phase C · C1 runner Marco hardening', () => {
     expect(runner.C1_SECURITY_HEADERS['Cache-Control']).toBe('no-store');
     expect(runner.C1_SECURITY_HEADERS['X-Frame-Options']).toBe('DENY');
     expect(runner.C1_SECURITY_HEADERS['Content-Security-Policy']).toContain("default-src 'none'");
+    const csp = runner.C1_SECURITY_HEADERS['Content-Security-Policy'] ?? '';
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    const connectSrc = csp.split(';').map((part) => part.trim()).find((part) => part.startsWith('connect-src '));
+    expect(connectSrc).toBe("connect-src 'self' https://soroban-testnet.stellar.org");
   });
 
   it('rejects non-allowlisted runtime paths and symlink escapes', async () => {
@@ -428,5 +456,38 @@ describe('Phase C · C1 runner Marco hardening', () => {
       input: feeBump.toXDR(),
       opts: { networkPassphrase: TESTNET_PASSPHRASE },
     }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/fee-bump|invalid/);
+  });
+
+  it('rejects register txs whose embedded auth has a sub-invocation or wrong contract', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const keypair = Keypair.random();
+    const token = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+
+    const withSub = buildRegisterXdr(keypair, {
+      auth: [new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+        rootInvocation: buildAuthInvocation(REGISTRY, 'register', [
+          buildAuthInvocation(token, 'transfer'),
+        ]),
+      })],
+    });
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: withSub,
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/sub-invocations/);
+
+    const wrongContract = buildRegisterXdr(keypair, {
+      auth: [new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+        rootInvocation: buildAuthInvocation(token, 'transfer'),
+      })],
+    });
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: wrongContract,
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/pinned public_key_registry/);
   });
 });
