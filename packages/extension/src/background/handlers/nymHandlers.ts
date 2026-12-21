@@ -8,6 +8,7 @@ import {
 import { clearSppAutoPrepareOnNymDisconnect } from '../spp/sppAutoPrepare.js';
 import { clearSppPrivatePool } from '../spp/sppPrivatePoolRegistry.js';
 import { revokeSppSignApprovals } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
+import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import { revokeSppStorageUnlockApprovals } from '@solanym/wallet-core/src/stellar/spp/sppStorageUnlockGate.js';
 import { sendSppInternal } from '../../shared/sppEmbeddedTransport.js';
 
@@ -77,6 +78,7 @@ export function createNymDisconnectHandler() {
   ): Promise<ValidatedResponsePayload<'NYM_DISCONNECT'>> => {
     // Revoke one-shot SPP/KDF permits synchronously before async Nym teardown.
     revokeSppSignApprovals();
+    revokeSppPaymentApprovals();
     revokeSppStorageUnlockApprovals();
     clearSppPrivatePool();
     await clearSppAutoPrepareOnNymDisconnect();
@@ -105,6 +107,7 @@ export function createNymSetModeHandler() {
     // Leaving Nym invalidates approvals and clears both the SW registry and host pool.
     if (payload.mode !== 'nym') {
       revokeSppSignApprovals();
+      revokeSppPaymentApprovals();
       revokeSppStorageUnlockApprovals();
       clearSppPrivatePool();
       await clearSppAutoPrepareOnNymDisconnect();
