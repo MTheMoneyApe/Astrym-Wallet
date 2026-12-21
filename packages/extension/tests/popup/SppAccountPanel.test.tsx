@@ -80,20 +80,6 @@ describe('SppAccountPanel register', () => {
     });
   }
 
-  it('enables Testnet registration review by default on this branch', async () => {
-    await render();
-    const button = host.querySelector('[data-testid="spp-account-register"]') as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
-    expect(button.textContent).toContain('Review registration');
-    expect(host.querySelector('[data-testid="spp-register-soon"]')).toBeNull();
-    await act(async () => {
-      button.click();
-    });
-    expect(registrationCalls()).toEqual([]);
-    expect(host.querySelector('[data-testid="spp-register-review"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="spp-register-testnet-badge"]')?.textContent).toContain('Testnet');
-  });
-
   it('explains registration and does not start a request', async () => {
     await renderKillSwitch();
     const button = host.querySelector('[data-testid="spp-account-register"]') as HTMLButtonElement;
@@ -113,6 +99,20 @@ describe('SppAccountPanel register', () => {
     expect(host.querySelector('[data-testid="spp-register-blocked"]')?.textContent).toContain(
       'Nothing was signed or sent',
     );
+  });
+
+  it('enables Testnet registration review by default on this branch', async () => {
+    await render();
+    const button = host.querySelector('[data-testid="spp-account-register"]') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain('Review registration');
+    expect(host.querySelector('[data-testid="spp-register-soon"]')).toBeNull();
+    await act(async () => {
+      button.click();
+    });
+    expect(registrationCalls()).toEqual([]);
+    expect(host.querySelector('[data-testid="spp-register-review"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="spp-register-testnet-badge"]')?.textContent).toContain('Testnet');
   });
 
   it('still builds the same registration fields the handler expects', () => {
