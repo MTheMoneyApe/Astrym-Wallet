@@ -1,3 +1,4 @@
+import { embeddedRole } from '../shared/sppEmbeddedTransport.js';
 import browser from 'webextension-polyfill';
 
 const TRUSTED_WALLET_PAGES = ['/popup.html', '/webapp.html'] as const;
@@ -21,7 +22,7 @@ export function isInternalWalletSender(
 ): boolean {
   if (!sender?.id || !sender.url || sender.id !== browser.runtime.id) return false;
   if (sender.url.startsWith(`chrome-extension://${browser.runtime.id}/`)) return true;
-  return isTrustedWalletPageUrl(sender.url);
+  return embeddedRole(sender) === 'host' || isTrustedWalletPageUrl(sender.url);
 }
 
 /**
@@ -32,6 +33,7 @@ export function isSppHostDocumentSender(
   sender: { id?: string | undefined; url?: string | undefined } | undefined,
 ): boolean {
   if (!sender?.id || !sender.url || sender.id !== browser.runtime.id) return false;
+  if (sender.id === 'astrym-android-webapp') return embeddedRole(sender) === 'host';
   return sameDocumentUrl(sender.url, browser.runtime.getURL('spp-host.html'));
 }
 

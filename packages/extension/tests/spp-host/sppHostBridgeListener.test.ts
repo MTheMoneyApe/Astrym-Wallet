@@ -15,6 +15,7 @@ vi.mock('../../src/spp-host/sppHostAccountQuery.js', () => ({
 }));
 
 import { SPP_HOST_BRIDGE_CHANNEL } from '../../src/shared/sppHostBridge.js';
+import { installEmbeddedReceiver, sendSppInternal } from '../../src/shared/sppEmbeddedTransport.js';
 import {
   installSppHostBridgeListener,
   isSppServiceWorkerSender,
@@ -143,5 +144,89 @@ describe('spp-host bridge listener sender', () => {
       listener(cleared, worker, () => undefined);
     }
     expect(clearPool).toHaveBeenCalledOnce();
+  });
+});
+
+const WEB_ID = 'astrym-android-webapp';
+const WEB_URL = 'https://astrym-wallet.vercel.app/webapp.html';
+
+function stubProductionWallet() {
+  const page = { location: { href: WEB_URL }, isSecureContext: true, top: {} as unknown };
+  page.top = page;
+  vi.stubGlobal('window', page);
+  const listeners: Listener[] = [];
+  const sendMessage = vi.fn();
+  vi.stubGlobal('chrome', {
+    runtime: {
+      id: WEB_ID,
+      sendMessage,
+      onMessage: {
+        addListener(fn: Listener) {
+          listeners.push(fn);
+        },
+        removeListener(fn: Listener) {
+          const index = listeners.indexOf(fn);
+          if (index >= 0) listeners.splice(index, 1);
+        },
+      },
+    },
+  });
+  return { listeners, sendMessage };
+}
+
+describe('embedded spp-host lifecycle clear', () => {
+  afterEach(() => {
+    executePayment.mockClear();
+    executeQuery.mockClear();
+    clearPool.mockClear();
+    vi.unstubAllGlobals();
+  });
+
+  it('clears the write pool when the embedded worker sends lifecycle cleared', async () => {
+    stubProductionWallet();
+    const handles = installSppHostBridgeListener();
+    try {
+      await expect(sendSppInternal('worker', {
+        channel: SPP_HOST_BRIDGE_CHANNEL,
+        type: 'SPP_HOST_POOL_LIFECYCLE',
+        generation: 1,
+        state: 'cleared',
+      })).resolves.toEqual({ ok: true });
+      expect(clearPool).toHaveBeenCalledWith('background cleared lifecycle');
+    } finally {
+      handles.dispose();
+    }
+  });
+
+  it('rejects spoofed senders and invalid lifecycle states without clearing', async () => {
+    const { listeners } = stubProductionWallet();
+    const handles = installSppHostBridgeListener();
+    const disposeWorker = installEmbeddedReceiver('worker', () => ({ ok: true }));
+    const spoofed = {
+      channel: SPP_HOST_BRIDGE_CHANNEL,
+      type: 'SPP_HOST_POOL_LIFECYCLE',
+      generation: 1,
+      state: 'cleared',
+    };
+    try {
+      expect(isSppServiceWorkerSender({ id: WEB_ID, url: WEB_URL }, WEB_ID)).toBe(false);
+      expect(isSppServiceWorkerSender({ id: WEB_ID, url: '/webapp.html' }, WEB_ID)).toBe(false);
+      for (const listener of listeners) {
+        listener(spoofed, { id: WEB_ID, url: WEB_URL }, () => undefined);
+        listener(spoofed, { id: WEB_ID, url: '/webapp.html' }, () => undefined);
+      }
+      await expect(sendSppInternal('worker', {
+        ...spoofed,
+        state: 'session_ready_readonly',
+      })).rejects.toThrow(/BRIDGE/);
+      await expect(sendSppInternal('worker', {
+        ...spoofed,
+        state: 'error',
+      })).rejects.toThrow(/BRIDGE/);
+      expect(clearPool).not.toHaveBeenCalled();
+    } finally {
+      disposeWorker();
+      handles.dispose();
+    }
   });
 });

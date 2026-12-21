@@ -45,6 +45,11 @@ function prepareFailureMessage(cause: unknown): string {
   if (code === 'unlock-cancelled' || /storage unlock cancelled/i.test(raw)) {
     return sppStatus('UNLOCK_CANCELLED');
   }
+  if (/SPPMSG:WEB_ORIGIN|storage unlock is restricted to the exact/i.test(raw)) return sppStatus('WEB_ORIGIN');
+  if (/SPPMSG:BRIDGE_UNAVAILABLE/.test(raw)) return sppStatus('BRIDGE_UNAVAILABLE');
+  if (/requires Web Locks/.test(raw)) return sppStatus('LOCKS_REQUIRED');
+  if (/Switch to the Stellar account originally used/.test(raw)) return sppStatus('STORAGE_OWNER');
+  if (/SPP registry sync failed/.test(raw)) return sppStatus('REGISTRY_SYNC_FAILED');
   if (raw.startsWith('SPPMSG:')) return raw;
   return sppStatus('SETUP_FAILED');
 }

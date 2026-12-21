@@ -129,6 +129,16 @@ describe('ensureSppAutoPrepareIfNeeded', () => {
     });
   });
 
+  it('does not reopen a failed or cancelled consent on a Nym status update', async () => {
+    storage.set('astrym_spp_prepare_status', {
+      phase: 'failed', message: 'SPPMSG:UNLOCK_CANCELLED',
+      poolContract: null, updatedAt: Date.now(), generation: 9,
+    });
+    const status = await ensureSppAutoPrepareIfNeeded({ nymConnected: true, nymMode: 'nym' });
+    expect(status?.generation).toBe(9);
+    expect(openSppHostInternal).not.toHaveBeenCalled();
+  });
+
   it('skips duplicate start while prepare is in flight', async () => {
     storage.set('astrym_spp_prepare_status', {
       phase: 'probing_assets',

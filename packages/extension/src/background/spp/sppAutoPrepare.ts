@@ -145,7 +145,10 @@ function shouldStartPrepare(status: SppPrepareStatus | null): boolean {
     return age > OPENING_HOST_STALL_MS;
   }
   if (IN_FLIGHT_PHASES.has(status.phase)) return false;
-  // idle | failed | missing_* | awaiting_pool_config → retry when Nym is up
+  // A failure or cancellation needs explicit action. Repeated Nym status
+  // events must not reopen the consent dialog or replace its generation.
+  if (status.phase === 'failed') return false;
+  // idle | missing_* | awaiting_pool_config → retry when Nym is up
   return true;
 }
 

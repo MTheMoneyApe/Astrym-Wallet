@@ -1,3 +1,4 @@
+import { sendSppInternal } from '../shared/sppEmbeddedTransport.js';
 /**
  * Host-page WalletSigner that RPCs signing to the service worker vault.
  * Never holds seeds or private keys in the spp-host realm.
@@ -38,7 +39,7 @@ async function defaultSend(message: SppHostSignRequest): Promise<unknown> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
     throw new Error('chrome.runtime.sendMessage unavailable for SPP remote signer');
   }
-  return chrome.runtime.sendMessage(message);
+  return sendSppInternal('host', message);
 }
 
 export class SppHostRemoteSigner implements WalletSigner {

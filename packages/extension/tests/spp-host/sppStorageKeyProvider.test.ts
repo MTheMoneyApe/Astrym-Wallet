@@ -1,3 +1,4 @@
+import { embeddedRole, installEmbeddedReceiver } from '../../src/shared/sppEmbeddedTransport.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Keypair } from '@stellar/stellar-sdk';
 import { hashSep53Message } from '@solanym/wallet-core/src/stellar/spp/sep53.js';
@@ -106,6 +107,36 @@ afterEach(() => {
 });
 
 describe('openSppEncryptedStorage', () => {
+  it('wraps and reopens the HTTPS wallet key through private consent without public IPC', async () => {
+    const f = fixture();
+    const origin = 'https://astrym-wallet.vercel.app';
+    const location = { origin, href: origin + '/webapp.html' };
+    const page = { location, isSecureContext: true, top: {} };
+    page.top = page;
+    vi.stubGlobal('window', page);
+    vi.stubGlobal('location', location);
+    vi.stubGlobal('chrome', { runtime: { id: 'astrym-android-webapp', sendMessage: f.sendMessage } });
+    const dispose = installEmbeddedReceiver('worker', (message, sender) => {
+      expect(embeddedRole(sender)).toBe('host');
+      expect(message).toMatchObject({ type: 'SPP_AUTHORIZE_STORAGE_UNLOCK' });
+      return { payload: { approved: true, approvalToken: APPROVAL } };
+    });
+    try {
+      for (const prepareGeneration of [10, 11]) {
+        await openSppEncryptedStorage({
+          storageOpen: f.storageOpen as never, workerUrl: origin + '/spp/dist/workers/storage-worker.js',
+          signer: f.signer, activeStellarAddress: ACCOUNT, prepareGeneration, confirmUnlock: f.confirmUnlock,
+        });
+      }
+      expect(f.confirmUnlock).toHaveBeenCalledTimes(2);
+      expect(f.sendMessage).not.toHaveBeenCalled();
+      expect(f.opened.map(row => row.createNew)).toEqual([true, false]);
+      expect(f.opened[1]!.key).toEqual(f.opened[0]!.key);
+      expect(f.signatures).toHaveLength(3);
+      expect(f.signatures.every(m => m.includes('Origin: ' + origin))).toBe(true);
+    } finally { dispose(); }
+  });
+
   it('creates a random encrypted envelope, opens once and reopens with the same key', async () => {
     const f = fixture();
     const first = await openSppEncryptedStorage({

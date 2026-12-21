@@ -155,7 +155,7 @@ export function SppPrivateSend({
   }, [error, errorCode, paymentsAvailable, prepareMessage, preparePhase, route.message]);
 
   const showRetry =
-    preparePhase === 'failed' ||
+    (preparePhase === 'failed' && !/^SPPMSG:(WEB_ORIGIN|LOCKS_REQUIRED|STORAGE_OWNER|BRIDGE_UNAVAILABLE)$/.test(prepareMessage ?? '')) ||
     sppStatusLooksCancelled(prepareMessage, errorCode) ||
     sppStatusLooksCancelled(error, errorCode);
 

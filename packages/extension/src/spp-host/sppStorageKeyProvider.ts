@@ -1,3 +1,4 @@
+import { sendSppInternal, isProductionWallet } from '../shared/sppEmbeddedTransport.js';
 import { StrKey } from '@stellar/stellar-sdk';
 import type {
   SppEncryptedStorageOpenOptions,
@@ -6,6 +7,7 @@ import type {
 import { hashSep53Message } from '@solanym/wallet-core/src/stellar/spp/sep53.js';
 import {
   createSppStorageUnlockMessage,
+  SPP_WEB_ORIGIN,
   SPP_STORAGE_DATABASE_ID,
   SPP_STORAGE_UNLOCK_RECORD_KEY,
   SPP_STORAGE_UNLOCK_TTL_MS,
@@ -93,7 +95,7 @@ async function obtainApproval(input: {
   prepareGeneration: number;
   uses: 1 | 2;
 }): Promise<string> {
-  const response = await chrome.runtime.sendMessage({
+  const response = await sendSppInternal('host', {
     id: crypto.randomUUID(),
     type: 'SPP_AUTHORIZE_STORAGE_UNLOCK',
     payload: input,
@@ -274,7 +276,8 @@ export async function openSppEncryptedStorage(input: {
   }
   return navigator.locks.request(SPP_STORAGE_UNLOCK_RECORD_KEY, { mode: 'exclusive' }, async () => {
     const origin = sppStorageUnlockOriginFromUrl(location.href);
-    if (!/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) {
+    if (origin === SPP_WEB_ORIGIN && !isProductionWallet()) throw new Error('SPPMSG:WEB_ORIGIN');
+    if (origin !== SPP_WEB_ORIGIN && !/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) {
       throw new Error('SPP storage unlock requires the exact packaged extension origin.');
     }
     if (!StrKey.isValidEd25519PublicKey(input.activeStellarAddress)) {

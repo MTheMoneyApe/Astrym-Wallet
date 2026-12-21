@@ -1,3 +1,4 @@
+import { sendSppInternal } from '../shared/sppEmbeddedTransport.js';
 /**
  * Temporarily route same-origin Soroban RPC fetch through the SW Nym transport.
  * Fail-closed: non-Soroban origins keep the previous fetch; Nym failures propagate.
@@ -15,7 +16,7 @@ async function defaultSend(message: SppHostNymFetchRequest): Promise<unknown> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
     throw new Error('chrome.runtime.sendMessage unavailable for SPP Nym fetch proxy');
   }
-  return chrome.runtime.sendMessage(message);
+  return sendSppInternal('host', message);
 }
 
 function asUrl(input: RequestInfo | URL): string {

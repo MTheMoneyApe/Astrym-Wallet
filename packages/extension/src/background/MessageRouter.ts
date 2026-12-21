@@ -23,8 +23,8 @@ const SPP_HOST_INTERNAL_ROUTES = new Set<string>([
 const NYM_OFFSCREEN_INTERNAL_ROUTES = new Set<string>([]);
 
 function senderMayCallInternalRoute(type: string, sender: browser.Runtime.MessageSender): boolean {
-  if (isTrustedWalletPageUrl(sender.url)) return true;
   if (isSppHostDocumentSender(sender)) return SPP_HOST_INTERNAL_ROUTES.has(type);
+  if (isTrustedWalletPageUrl(sender.url)) return true;
   if (isNymOffscreenDocumentSender(sender)) return NYM_OFFSCREEN_INTERNAL_ROUTES.has(type);
   return false;
 }
@@ -94,7 +94,7 @@ export class MessageRouter {
         };
       }
     } else if (envelope.type === 'REVEAL_RECOVERY_PHRASE') {
-      if (!isInternalSender || !isTrustedWalletPageUrl(sender.url)) {
+      if (!isInternalSender || isSppHostDocumentSender(sender) || !isTrustedWalletPageUrl(sender.url)) {
         return {
           id: envelope.id,
           type: 'ERROR',
