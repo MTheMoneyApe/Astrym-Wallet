@@ -14,16 +14,23 @@ export type PrivateBalanceCopy = {
   vars?: Record<string, string | number>;
 };
 
-const JARGON = /KDF|nullifier|UTXO|Merkle|pool contract/i;
+const JARGON = /ZK|XDR|Soroban|stroops|ASP|relayer|prover|WASM|KDF|nullifier|UTXO|Merkle|pool contract/i;
+
+/** Stellar Testnet passphrase. Any other value fails closed. */
+export const STELLAR_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
+
+export function resolveSppPanelNetwork(passphrase: string | null | undefined): 'testnet' | '' {
+  return passphrase === STELLAR_TESTNET_PASSPHRASE ? 'testnet' : '';
+}
 
 export function privateBalanceActionLabel(operation: SppPrivateOperation): string {
   switch (operation) {
     case 'deposit':
-      return 'Shield';
+      return 'Add to private';
     case 'transfer':
       return 'Send privately';
     case 'withdraw':
-      return 'Unshield';
+      return 'Withdraw';
     default: {
       const unexpected: never = operation;
       return unexpected;

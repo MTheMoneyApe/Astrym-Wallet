@@ -5,6 +5,7 @@ import { Send } from './Send.js';
 import { SppStatusPanel } from './SppStatusPanel.js';
 import { PrivateBalancePanel } from './PrivateBalancePanel.js';
 import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../shared/sppPrivatePayments.js';
+import { resolveSppPanelNetwork } from '../shared/privateBalanceCopy.js';
 import { NymTransportPanel } from './NymTransportPanel.js';
 import {
   SPP_BOOTNODE_URL_KEY,
@@ -121,6 +122,18 @@ function kdfDomainFromStoredConfig(json: string): string {
     return parseSppContractConfig(JSON.parse(trimmed) as unknown).kdf_domain;
   } catch {
     return getNethermindPublicTestnetContractConfig().kdf_domain;
+  }
+}
+
+function stellarPassphraseFromStoredConfig(json: string): string {
+  try {
+    const trimmed = json.trim();
+    const config = trimmed
+      ? parseSppContractConfig(JSON.parse(trimmed) as unknown)
+      : getNethermindPublicTestnetContractConfig();
+    return config.networkPassphrase ?? '';
+  } catch {
+    return '';
   }
 }
 
@@ -2620,7 +2633,7 @@ export function Dashboard({ onLock }: { onLock: () => void }) {
 
           {SPP_PRIVATE_PAYMENTS_AVAILABLE ? (
             <PrivateBalancePanel
-              network={account.address.startsWith('G') && account.address.length === 56 ? 'testnet' : ''}
+              network={resolveSppPanelNetwork(stellarPassphraseFromStoredConfig(sppContractConfigJson))}
               preparePhase={sppPrepareStatus?.phase ?? 'idle'}
               prepareGeneration={sppPrepareStatus?.generation ?? 0}
               prepareMessage={sppPrepareStatus?.message ?? null}

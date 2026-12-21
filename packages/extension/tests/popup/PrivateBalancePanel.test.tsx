@@ -14,6 +14,8 @@ import {
   privateBalanceErrorCopy,
   privateBalanceReadinessLabel,
   privateBalanceRouteCopy,
+  resolveSppPanelNetwork,
+  STELLAR_TESTNET_PASSPHRASE,
 } from '../../src/shared/privateBalanceCopy.js';
 
 const sendIpcMessage = vi.hoisted(() => vi.fn());
@@ -107,23 +109,37 @@ describe('PrivateBalancePanel', () => {
     }
   });
 
-  it('shows the private balance, Ready status, and Shield / Send privately / Unshield on Testnet', async () => {
+  it('resolves the panel network only from the Testnet passphrase', () => {
+    expect(resolveSppPanelNetwork(STELLAR_TESTNET_PASSPHRASE)).toBe('testnet');
+    for (const passphrase of ['', 'unknown', 'Public Global Stellar Network ; September 2015', null, undefined]) {
+      expect(resolveSppPanelNetwork(passphrase), String(passphrase)).toBe('');
+      const markup = renderToStaticMarkup(
+        React.createElement(PrivateBalancePanel, {
+          ...readyProps,
+          network: resolveSppPanelNetwork(passphrase),
+        }),
+      );
+      expect(markup, String(passphrase)).toBe('');
+    }
+  });
+
+  it('shows the private balance, Ready status, and Add to private / Send privately / Withdraw on Testnet', async () => {
     await render();
     expect(host.querySelector('[data-testid="private-balance-panel"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="private-balance-status"]')?.textContent).toContain('Ready');
     expect(host.querySelector('[data-testid="private-balance-amount"]')?.textContent).toContain('2.5 XLM');
-    expect(host.querySelector('[data-testid="private-balance-deposit"]')?.textContent).toContain('Shield');
+    expect(host.querySelector('[data-testid="private-balance-deposit"]')?.textContent).toContain('Add to private');
     expect(host.querySelector('[data-testid="private-balance-transfer"]')?.textContent).toContain('Send privately');
-    expect(host.querySelector('[data-testid="private-balance-withdraw"]')?.textContent).toContain('Unshield');
-    expect(host.textContent).not.toMatch(/KDF|nullifier|UTXO|Merkle/i);
+    expect(host.querySelector('[data-testid="private-balance-withdraw"]')?.textContent).toContain('Withdraw');
+    expect(host.textContent).not.toMatch(/ZK|XDR|Soroban|stroops|ASP|relayer|prover|WASM|KDF|nullifier|UTXO|Merkle/i);
   });
 
   it('opens the matching private operation without a public-send fallback', async () => {
     await render();
     const cases: Array<{ testId: string; operation: string; label: string }> = [
-      { testId: 'private-balance-deposit', operation: 'deposit', label: 'Shield' },
+      { testId: 'private-balance-deposit', operation: 'deposit', label: 'Add to private' },
       { testId: 'private-balance-transfer', operation: 'transfer', label: 'Send privately' },
-      { testId: 'private-balance-withdraw', operation: 'withdraw', label: 'Unshield' },
+      { testId: 'private-balance-withdraw', operation: 'withdraw', label: 'Withdraw' },
     ];
     for (const item of cases) {
       await act(async () => {
@@ -210,9 +226,9 @@ describe('PrivateBalancePanel', () => {
   });
 
   it('keeps privateBalanceCopy free of protocol jargon', () => {
-    expect(privateBalanceActionLabel('deposit')).toBe('Shield');
+    expect(privateBalanceActionLabel('deposit')).toBe('Add to private');
     expect(privateBalanceActionLabel('transfer')).toBe('Send privately');
-    expect(privateBalanceActionLabel('withdraw')).toBe('Unshield');
+    expect(privateBalanceActionLabel('withdraw')).toBe('Withdraw');
     expect(privateBalanceReadinessLabel('setting_up')).toBe('Setting up privacy…');
     for (const key of privateBalanceCopyKeys()) {
       expect(privateBalanceCopyContainsJargon(key), key).toBe(false);

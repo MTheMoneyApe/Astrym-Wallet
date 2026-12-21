@@ -1907,8 +1907,8 @@ export const messages: Record<string, MessageRow> = {
     es: 'Faltan algunos archivos del envío privado.',
     'zh-CN': '缺少部分隐私发送文件。',
   },
-  Shield: { en: 'Shield', es: 'Proteger', 'zh-CN': '保护' },
-  Unshield: { en: 'Unshield', es: 'Retirar', 'zh-CN': '取出' },
+  'Add to private': { en: 'Add to private', es: 'Añadir a privado', 'zh-CN': '加入隐私余额' },
+  Withdraw: { en: 'Withdraw', es: 'Retirar', 'zh-CN': '取出' },
   'Setting up privacy…': {
     en: 'Setting up privacy…',
     es: 'Preparando la privacidad…',
@@ -1965,10 +1965,10 @@ export const messages: Record<string, MessageRow> = {
     es: 'Leyendo el saldo privado…',
     'zh-CN': '正在读取隐私余额…',
   },
-  'This setup uses a public Testnet pool that Astrym does not own. Shield, send privately, and unshield all use that same pool.': {
-    en: 'This setup uses a public Testnet pool that Astrym does not own. Shield, send privately, and unshield all use that same pool.',
-    es: 'Esta configuración usa un pool público de Testnet que Astrym no posee. Proteger, enviar en privado y retirar usan el mismo pool.',
-    'zh-CN': '此设置使用 Astrym 并不拥有的公共测试网资金池。保护、隐私发送和取出都使用同一个资金池。',
+  'This setup uses a public Testnet pool that Astrym does not own. Add to private, send privately, and withdraw all use that same pool.': {
+    en: 'This setup uses a public Testnet pool that Astrym does not own. Add to private, send privately, and withdraw all use that same pool.',
+    es: 'Esta configuración usa un pool público de Testnet que Astrym no posee. Añadir a privado, enviar en privado y retirar usan el mismo pool.',
+    'zh-CN': '此设置使用 Astrym 并不拥有的公共测试网资金池。加入隐私余额、隐私发送和取出都使用同一个资金池。',
   },
 };
 
