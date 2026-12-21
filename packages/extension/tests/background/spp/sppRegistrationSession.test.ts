@@ -1,3 +1,4 @@
+import { Buffer } from 'buffer';
 import { describe, expect, it, vi } from 'vitest';
 import { Account, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
 import {
@@ -31,7 +32,7 @@ describe('registration submission reservation', () => {
       expect(await takeRegistrationSubmission('[' + body + ']')).toBeNull();
       expect(await Promise.all([takeRegistrationSubmission(body), takeRegistrationSubmission(body)]))
         .toEqual([body, null]);
-      expect(session.hash).toEqual(tx.hash().toString('hex'));
+      expect(session.hash).toEqual(Buffer.from(tx.hash()).toString('hex'));
     });
     expect(await takeRegistrationSubmission(body)).toBeNull();
   });
