@@ -22,15 +22,15 @@ import { getSppHostWritePoolStatus } from './sppHostWritePool.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import {
   findEnabledPoolContract,
-  parseSppContractConfig,
   type SppContractConfigInput,
 } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import { classifySppDeploymentOwnership } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import {
   getDefaultSppDeploymentConfig,
+  isPinnedSppTestnetConfig,
   isTestnetPassphrase,
   resolveSppXlmPoolForConfig,
-  SPP_TESTNET_PASSPHRASE,
+  resolveStoredSppContractConfig,
   validateSppBootnodeUrl,
 } from '../shared/sppDeploymentConfig.js';
 import {
@@ -299,9 +299,12 @@ async function runSppHostAutoPrepareForIntent(
         await chrome.storage.local.set({ [SPP_CONTRACT_CONFIG_KEY]: contractConfig });
       }
     } else {
-      try {
-        contractConfig = parseSppContractConfig(rawConfig);
-      } catch {
+      const pinned = resolveStoredSppContractConfig(rawConfig);
+      if (
+        !pinned ||
+        !isPinnedSppTestnetConfig(pinned) ||
+        !isTestnetPassphrase(pinned.networkPassphrase)
+      ) {
         await publish({
           ...base(),
           phase: 'missing_configuration',
@@ -310,6 +313,7 @@ async function runSppHostAutoPrepareForIntent(
         });
         return;
       }
+      contractConfig = pinned;
     }
 
     const preferredPool = resolveSppXlmPoolForConfig(contractConfig);
@@ -345,10 +349,7 @@ async function runSppHostAutoPrepareForIntent(
     const rpcUrl =
       (typeof contractConfig.rpcUrl === 'string' && contractConfig.rpcUrl.trim()) ||
       STELLAR_SOROBAN_TESTNET_RPC;
-    const networkPassphrase =
-      (typeof contractConfig.networkPassphrase === 'string' &&
-        contractConfig.networkPassphrase.trim()) ||
-      SPP_TESTNET_PASSPHRASE;
+    const networkPassphrase = contractConfig.networkPassphrase;
     if (!isTestnetPassphrase(networkPassphrase)) {
       await publish({
         ...base(poolContract, ownership),

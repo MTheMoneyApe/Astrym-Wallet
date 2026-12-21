@@ -9,9 +9,10 @@ import {
   approveSppKeyDerivationRequest,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import {
-  parseSppContractConfig,
-} from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
-import { getDefaultSppDeploymentConfig } from '../../shared/sppDeploymentConfig.js';
+  isPinnedSppTestnetConfig,
+  isTestnetPassphrase,
+  resolveStoredSppContractConfig,
+} from '../../shared/sppDeploymentConfig.js';
 import {
   SPP_AUTO_PREPARE_INTENT_KEY,
   SPP_CONTRACT_CONFIG_KEY,
@@ -75,9 +76,17 @@ export function createSppKeyDerivationApprovalHandler(deps: {
 
     const storedConfig = await browser.storage.local.get(SPP_CONTRACT_CONFIG_KEY);
     const rawConfig = storedConfig[SPP_CONTRACT_CONFIG_KEY];
-    const config = rawConfig
-      ? parseSppContractConfig(rawConfig)
-      : getDefaultSppDeploymentConfig().contractConfig;
+    const config = resolveStoredSppContractConfig(rawConfig ?? null);
+    if (
+      !config ||
+      !isPinnedSppTestnetConfig(config) ||
+      !isTestnetPassphrase(config.networkPassphrase)
+    ) {
+      throw Object.assign(
+        new Error('KDF approval requires a pinned Testnet ContractConfig (fail-closed).'),
+        { name: 'INVALID_REQUEST' },
+      );
+    }
     const kdfDomain = config.kdf_domain;
     if (payload.kdfDomain !== kdfDomain) {
       throw Object.assign(

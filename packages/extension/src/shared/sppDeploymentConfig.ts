@@ -52,7 +52,9 @@ export function isSppDeploymentTarget(value: unknown): value is SppDeploymentTar
 }
 
 /** True only for the exact Stellar Testnet passphrase. */
-export function isTestnetPassphrase(passphrase: unknown): boolean {
+export function isTestnetPassphrase(
+  passphrase: unknown,
+): passphrase is typeof SPP_TESTNET_PASSPHRASE {
   return passphrase === SPP_TESTNET_PASSPHRASE;
 }
 
@@ -62,6 +64,33 @@ function isLoopbackHostname(hostname: string): boolean {
 
 function stripTrailingSlashes(url: string): string {
   return url.replace(/\/+$/, '');
+}
+
+function hostnameWithoutBrackets(hostname: string): string {
+  return hostname.toLowerCase().replace(/^\[|\]$/g, '');
+}
+
+/** Private, link-local, or unspecified IP literals are not allowed on https bootnodes. */
+function isBlockedHttpsIpLiteral(hostname: string): boolean {
+  const host = hostnameWithoutBrackets(hostname);
+  if (host === '0.0.0.0' || host === '::' || host === '::0') return true;
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!ipv4) return false;
+  const octets = ipv4.slice(1).map((part) => Number(part));
+  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
+    return true;
+  }
+  const a = octets[0]!;
+  const b = octets[1]!;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+function hasQueryOrFragment(url: URL): boolean {
+  return url.search !== '' || url.hash !== '';
 }
 
 /**
@@ -82,9 +111,10 @@ export function validateSppBootnodeUrl(rawUrl: unknown): string | null {
 
   if (parsed.username !== '' || parsed.password !== '') return null;
   if (!parsed.hostname) return null;
+  if (hasQueryOrFragment(parsed)) return null;
 
   if (parsed.protocol === 'https:') {
-    // https with a hostname is allowed
+    if (isBlockedHttpsIpLiteral(parsed.hostname)) return null;
   } else if (parsed.protocol === 'http:') {
     if (!isLoopbackHostname(parsed.hostname)) return null;
   } else {
@@ -97,6 +127,8 @@ export function validateSppBootnodeUrl(rawUrl: unknown): string | null {
     const again = new URL(normalized);
     if (again.username !== '' || again.password !== '' || !again.hostname) return null;
     if (again.protocol !== parsed.protocol) return null;
+    if (hasQueryOrFragment(again)) return null;
+    if (again.protocol === 'https:' && isBlockedHttpsIpLiteral(again.hostname)) return null;
   } catch {
     return null;
   }
@@ -225,9 +257,14 @@ export function resolveSppRegistryForKdfDomain(kdfDomain: string): string {
   return getDefaultSppDeploymentConfig().publicKeyRegistry;
 }
 
+export function isPinnedSppTestnetConfig(config: SppContractConfigInput): boolean {
+  return isNethermindPublicTestnetConfig(config) || isAstrymTestnetConfig(config);
+}
+
 /**
  * Parse a stored ContractConfig. Returns the default Nethermind pin when empty.
- * Returns null when the stored value is present but invalid or not Testnet.
+ * Returns null when the stored value is present but unpinned, missing an
+ * explicit Testnet passphrase, or otherwise invalid.
  */
 export function resolveStoredSppContractConfig(
   raw: unknown,
@@ -240,14 +277,10 @@ export function resolveStoredSppContractConfig(
       typeof raw === 'string'
         ? parseSppContractConfig(JSON.parse(raw) as unknown)
         : parseSppContractConfig(raw);
-    const passphrase = parsed.networkPassphrase ?? SPP_TESTNET_PASSPHRASE;
-    if (!isTestnetPassphrase(passphrase)) return null;
+    if (!isTestnetPassphrase(parsed.networkPassphrase)) return null;
+    if (!isPinnedSppTestnetConfig(parsed)) return null;
     return parsed;
   } catch {
     return null;
   }
-}
-
-export function isPinnedSppTestnetConfig(config: SppContractConfigInput): boolean {
-  return isNethermindPublicTestnetConfig(config) || isAstrymTestnetConfig(config);
 }

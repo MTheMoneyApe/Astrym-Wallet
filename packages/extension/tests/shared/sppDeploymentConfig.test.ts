@@ -7,6 +7,8 @@ import {
   getNethermindPublicTestnetContractConfig,
   NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
   resolveNethermindPublicXlmPool,
+  STALE_NETHERMIND_PUBLIC_KEY_REGISTRY,
+  STALE_NETHERMIND_PUBLIC_XLM_POOL_CONTRACT,
 } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../../src/shared/sppPrivatePayments.js';
 import {
@@ -17,6 +19,7 @@ import {
   resolveSppContractConfigForPool,
   resolveSppDeploymentConfig,
   resolveSppXlmPoolForConfig,
+  isPinnedSppTestnetConfig,
   resolveStoredSppContractConfig,
   SPP_TESTNET_PASSPHRASE,
   validateSppBootnodeUrl,
@@ -118,6 +121,14 @@ describe('sppDeploymentConfig', () => {
     expect(validateSppBootnodeUrl('not a url')).toBeNull();
     expect(validateSppBootnodeUrl(' https://bootnode.astrym.xyz')).toBeNull();
     expect(validateSppBootnodeUrl(null)).toBeNull();
+    expect(validateSppBootnodeUrl('https://bootnode.astrym.xyz/?x=1')).toBeNull();
+    expect(validateSppBootnodeUrl('https://bootnode.astrym.xyz/#frag')).toBeNull();
+    expect(validateSppBootnodeUrl('https://192.168.1.1')).toBeNull();
+    expect(validateSppBootnodeUrl('https://169.254.169.254')).toBeNull();
+    expect(validateSppBootnodeUrl('https://10.0.0.1')).toBeNull();
+    expect(validateSppBootnodeUrl('https://172.16.0.1')).toBeNull();
+    expect(validateSppBootnodeUrl('https://0.0.0.0')).toBeNull();
+    expect(validateSppBootnodeUrl('https://[::]')).toBeNull();
   });
 
   it('parses stored config and fail-closes unknown networks', () => {
@@ -125,9 +136,45 @@ describe('sppDeploymentConfig', () => {
     expect(stored?.kdf_domain).toBe(getNethermindPublicTestnetContractConfig().kdf_domain);
     const astrym = resolveStoredSppContractConfig(getAstrymTestnetContractConfig());
     expect(astrym?.kdf_domain).toBe('Astrym');
+    expect(isPinnedSppTestnetConfig(getNethermindPublicTestnetContractConfig())).toBe(true);
+    expect(isPinnedSppTestnetConfig(getAstrymTestnetContractConfig())).toBe(true);
     expect(
       resolveStoredSppContractConfig({
         ...getNethermindPublicTestnetContractConfig(),
+        networkPassphrase: 'Public Global Stellar Network ; September 2015',
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects stored configs with unpinned registry or pool contracts', () => {
+    const pinned = getNethermindPublicTestnetContractConfig();
+    expect(
+      resolveStoredSppContractConfig({
+        ...pinned,
+        public_key_registry: STALE_NETHERMIND_PUBLIC_KEY_REGISTRY,
+      }),
+    ).toBeNull();
+    expect(
+      resolveStoredSppContractConfig({
+        ...pinned,
+        pools: pinned.pools.map((pool, index) =>
+          index === 0
+            ? { ...pool, poolContractId: STALE_NETHERMIND_PUBLIC_XLM_POOL_CONTRACT }
+            : pool,
+        ),
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects stored configs with missing, empty, or non-Testnet passphrase', () => {
+    const pinned = getNethermindPublicTestnetContractConfig();
+    const withoutPassphrase = { ...pinned };
+    delete withoutPassphrase.networkPassphrase;
+    expect(resolveStoredSppContractConfig(withoutPassphrase)).toBeNull();
+    expect(resolveStoredSppContractConfig({ ...pinned, networkPassphrase: '' })).toBeNull();
+    expect(
+      resolveStoredSppContractConfig({
+        ...pinned,
         networkPassphrase: 'Public Global Stellar Network ; September 2015',
       }),
     ).toBeNull();

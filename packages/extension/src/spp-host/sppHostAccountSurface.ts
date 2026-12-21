@@ -12,6 +12,7 @@ import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/
 import { SPP_CONTRACT_CONFIG_KEY } from '../shared/sppPrepareStatus.js';
 import {
   getDefaultSppDeploymentConfig,
+  isPinnedSppTestnetConfig,
   isTestnetPassphrase,
   resolveStoredSppContractConfig,
 } from '../shared/sppDeploymentConfig.js';
@@ -132,8 +133,12 @@ async function resolveBoundRegistryContractId(): Promise<string> {
   }
   const raw = await chrome.storage.local.get(SPP_CONTRACT_CONFIG_KEY);
   const config = resolveStoredSppContractConfig(raw[SPP_CONTRACT_CONFIG_KEY] ?? null);
-  if (!config) {
-    throw new Error('SPP registry config is not a Testnet deployment (fail-closed).');
+  if (
+    !config ||
+    !isPinnedSppTestnetConfig(config) ||
+    !isTestnetPassphrase(config.networkPassphrase)
+  ) {
+    throw new Error('SPP registry config is not a pinned Testnet deployment (fail-closed).');
   }
   return config.public_key_registry;
 }

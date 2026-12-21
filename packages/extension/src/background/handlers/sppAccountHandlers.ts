@@ -20,7 +20,11 @@ import {
   type SppOperatorApprovalBinding,
 } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { SPP_CONTRACT_CONFIG_KEY } from '../../shared/sppPrepareStatus.js';
-import { resolveStoredSppContractConfig } from '../../shared/sppDeploymentConfig.js';
+import {
+  isPinnedSppTestnetConfig,
+  isTestnetPassphrase,
+  resolveStoredSppContractConfig,
+} from '../../shared/sppDeploymentConfig.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import type { ValidatedRequestPayload, ValidatedResponsePayload } from '../../shared/ipcTypes.js';
@@ -288,9 +292,13 @@ export function createSppRegisterPublicKeysHandler(deps: {
       storedConfig = null;
     }
     const config = resolveStoredSppContractConfig(storedConfig);
-    if (!config) {
+    if (
+      !config ||
+      !isPinnedSppTestnetConfig(config) ||
+      !isTestnetPassphrase(config.networkPassphrase)
+    ) {
       throw Object.assign(
-        new Error('SPP registration requires a Testnet ContractConfig (fail-closed).'),
+        new Error('SPP registration requires a pinned Testnet ContractConfig (fail-closed).'),
         { name: 'INVALID_REQUEST' },
       );
     }
