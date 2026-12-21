@@ -65,78 +65,87 @@ async function main() {
   }
   runToken = config.runToken;
 
-  setStatus('loading-runtime');
-  const sdk = await import('/runtime/js/index.js');
-  await sdk.default({ module_or_path: '/runtime/dist/stellar_private_payments_web_bg.wasm' });
+  const ephemeralStorageKey = crypto.getRandomValues(new Uint8Array(32));
+  let client;
+  try {
+    setStatus('loading-runtime');
+    const sdk = await import('/runtime/js/index.js');
+    await sdk.default({ module_or_path: '/runtime/dist/stellar_private_payments_web_bg.wasm' });
 
-  setStatus('opening-storage');
-  const storage = await sdk.Storage.open({
-    workerUrl: '/runtime/dist/workers/storage-worker.js',
-  });
-
-  setStatus('creating-client');
-  const client = await sdk.Client.new({
-    rpcUrl: config.rpcUrl,
-    storage,
-    contractConfig: config.contractConfig,
-    circuitLock: config.circuitLock,
-    circuitsBaseUrl: '/runtime/dist/circuits/',
-    proverWorkerUrl: '/runtime/dist/workers/prover-worker.js',
-  });
-
-  const signer = createRemoteSigner(config.userAddress);
-  const account = await client.account(
-    {
-      userAddress: config.userAddress,
-      networkPassphrase: config.networkPassphrase,
-    },
-    signer,
-  );
-
-  setStatus('deriving-keys');
-  await account.derivePrivacyKeys();
-  await client.sync();
-
-  const registered = await account.isRegistered();
-  if (config.operation === 'status') {
-    await postJson('/result', {
-      ok: true,
-      operation: 'status',
-      userAddress: config.userAddress,
-      registered,
-      txHash: null,
+    setStatus('opening-storage');
+    const storage = await sdk.Storage.open({
+      workerUrl: new URL('/runtime/dist/workers/storage-worker.js', window.location.origin).href,
+      keyProvider: async () => new Uint8Array(ephemeralStorageKey),
+      createNew: true,
     });
-    setStatus('status-complete');
-    return;
-  }
 
-  if (registered) {
+    setStatus('creating-client');
+    client = await sdk.Client.new({
+      rpcUrl: config.rpcUrl,
+      storage,
+      contractConfig: config.contractConfig,
+      circuitLock: config.circuitLock,
+      circuitsBaseUrl: new URL('/runtime/dist/circuits/', window.location.origin).href,
+      proverWorkerUrl: new URL('/runtime/dist/workers/prover-worker.js', window.location.origin).href,
+    });
+
+    const signer = createRemoteSigner(config.userAddress);
+    const account = await client.account(
+      {
+        userAddress: config.userAddress,
+        networkPassphrase: config.networkPassphrase,
+      },
+      signer,
+    );
+
+    setStatus('deriving-keys');
+    await account.derivePrivacyKeys();
+    await client.sync();
+
+    const registered = await account.isRegistered();
+    if (config.operation === 'status') {
+      await postJson('/result', {
+        ok: true,
+        operation: 'status',
+        userAddress: config.userAddress,
+        registered,
+        txHash: null,
+      });
+      setStatus('status-complete');
+      return;
+    }
+
+    if (registered) {
+      await postJson('/result', {
+        ok: true,
+        operation: 'register_public_keys',
+        userAddress: config.userAddress,
+        registered: true,
+        alreadyRegistered: true,
+        txHash: null,
+      });
+      setStatus('already-registered');
+      return;
+    }
+
+    setStatus('registering');
+    const txHash = await account.registerPublicKeys();
+    if (!txHash || typeof txHash !== 'string') {
+      throw new Error('registerPublicKeys returned no hash');
+    }
     await postJson('/result', {
       ok: true,
       operation: 'register_public_keys',
       userAddress: config.userAddress,
       registered: true,
-      alreadyRegistered: true,
-      txHash: null,
+      alreadyRegistered: false,
+      txHash,
     });
-    setStatus('already-registered');
-    return;
+    setStatus('register-complete');
+  } finally {
+    ephemeralStorageKey.fill(0);
+    client?.dispose?.();
   }
-
-  setStatus('registering');
-  const txHash = await account.registerPublicKeys();
-  if (!txHash || typeof txHash !== 'string') {
-    throw new Error('registerPublicKeys returned no hash');
-  }
-  await postJson('/result', {
-    ok: true,
-    operation: 'register_public_keys',
-    userAddress: config.userAddress,
-    registered: true,
-    alreadyRegistered: false,
-    txHash,
-  });
-  setStatus('register-complete');
 }
 
 main().catch(async (error) => {
