@@ -296,7 +296,7 @@ describe('Phase C · C1 runner review fixes', () => {
       kind: 'transaction',
       input: buildRegisterXdr(keypair, { fee: String(runner.C1_MAX_FEE_STROOPS + 1) }),
       opts: { networkPassphrase: TESTNET_PASSPHRASE },
-    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/fee exceeds/);
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/exceeds the C1 ceiling/);
 
     await expect(runner.signRequest(sdk, keypair, {
       kind: 'transaction',
@@ -733,6 +733,30 @@ describe('Phase C · C1 bootnode flag and direct register', () => {
     const loopback = runner.assertC1BootnodeUrl('http://127.0.0.1:8787');
     expect(runner.c1ConnectSrc(loopback)).toBe(
       "connect-src 'self' https://soroban-testnet.stellar.org http://127.0.0.1:8787",
+    );
+    expect(() => runner.c1ConnectSrc('http://bootnode.example')).toThrow(/https or loopback http/);
+    expect(() => runner.c1ConnectSrc('https://soroban.stellar.org')).toThrow(/mainnet host/);
+  });
+
+  it('accepts a register_public_keys fee at or below 50_000_000 stroops and rejects 50_000_001', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const keypair = Keypair.random();
+
+    expect(runner.C1_MAX_FEE_STROOPS).toBe(50_000_000);
+
+    await runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { fee: '10000000' }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession());
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { fee: '50000001' }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(
+      /transaction fee \(50000001 stroops\) exceeds the C1 ceiling of 50000000 stroops/,
     );
   });
 

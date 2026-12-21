@@ -28,7 +28,7 @@ export const C1_AUTH_ENV = 'SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED';
 export const C1_DEFAULT_WALLETS_PATH = '/tmp/spp-e2e-test-wallets.json';
 /** On-chain registry ABI name for the register_public_keys operation. */
 export const C1_REGISTER_FUNCTION = 'register';
-export const C1_MAX_FEE_STROOPS = 5_000_000;
+export const C1_MAX_FEE_STROOPS = 50_000_000;
 export const C1_MAX_TX_SIGNATURES = 1;
 export const C1_MAX_MESSAGE_SIGNATURES = 4;
 export const C1_MAX_AUTH_SIGNATURES = 4;
@@ -186,8 +186,9 @@ export function assertC1BootnodeUrl(bootnodeUrl) {
  * @param {string | null} [bootnodeUrl]
  */
 export function c1ConnectSrc(bootnodeUrl = null) {
-  if (!bootnodeUrl) return C1_DEFAULT_CONNECT_SRC;
-  const origin = new URL(bootnodeUrl).origin;
+  const validated = assertC1BootnodeUrl(bootnodeUrl);
+  if (!validated) return C1_DEFAULT_CONNECT_SRC;
+  const origin = new URL(validated).origin;
   if (origin === 'https://soroban-testnet.stellar.org') return C1_DEFAULT_CONNECT_SRC;
   return `${C1_DEFAULT_CONNECT_SRC} ${origin}`;
 }
@@ -584,7 +585,7 @@ export function assertC1RegisterTransaction(sdk, input, passphrase, boundAccount
   }
   const fee = Number.parseInt(String(parsed.fee), 10);
   if (!Number.isInteger(fee) || fee <= 0 || fee > C1_MAX_FEE_STROOPS) {
-    throw new C1RunnerError(`transaction fee exceeds the C1 ceiling of ${C1_MAX_FEE_STROOPS} stroops`);
+    throw new C1RunnerError(`transaction fee (${fee} stroops) exceeds the C1 ceiling of ${C1_MAX_FEE_STROOPS} stroops`);
   }
   const op = parsed.operations[0];
   if (op?.type !== 'invokeHostFunction') {
