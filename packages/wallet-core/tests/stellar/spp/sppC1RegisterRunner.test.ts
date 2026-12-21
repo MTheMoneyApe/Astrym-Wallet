@@ -1,0 +1,493 @@
+/**
+ * Offline C1 runner tests. No live Testnet, Friendbot, signing, or broadcast.
+ */
+
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  Operation,
+  Transaction,
+  TransactionBuilder,
+  hash,
+  xdr,
+} from '@stellar/stellar-sdk';
+import { describe, expect, it } from 'vitest';
+
+const REPO_ROOT = resolve(__dirname, '../../../../..');
+const RUNNER = join(REPO_ROOT, 'scripts/spp-c1-register-runner.mjs');
+const AUTH_ENV = 'SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED';
+const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
+const REGISTRY = 'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E';
+const FAKE_SECRET = 'SAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+const FAKE_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
+function runRunner(
+  args: string[],
+  env: Record<string, string | undefined> = {},
+): { status: number | null; stdout: string; stderr: string } {
+  const merged: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...env,
+  };
+  if (!Object.prototype.hasOwnProperty.call(env, AUTH_ENV)) {
+    delete merged[AUTH_ENV];
+  }
+  if (!Object.prototype.hasOwnProperty.call(env, 'SPP_SDK_ROOT')) {
+    delete merged['SPP_SDK_ROOT'];
+  }
+  const result = spawnSync(process.execPath, [RUNNER, ...args], {
+    cwd: REPO_ROOT,
+    env: merged,
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  };
+}
+
+function combined(result: { stdout: string; stderr: string }): string {
+  return `${result.stdout}\n${result.stderr}`;
+}
+
+function writeTempWallet(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'spp-c1-wallet-'));
+  const path = join(dir, 'wallet.json');
+  writeFileSync(
+    path,
+    JSON.stringify({
+      publicKey: FAKE_ADDRESS,
+      secretKey: FAKE_SECRET,
+      mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
+    }),
+  );
+  return path;
+}
+
+describe('Phase C · C1 register_public_keys runner', () => {
+  it('defaults to fail-closed dry-run and prints a sanitized offline plan', () => {
+    const result = runRunner([]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('mode=dry-run');
+    expect(result.stdout).toContain('signed=false');
+    expect(result.stdout).toContain('broadcast=false');
+    expect(result.stdout).toContain('writeTx=none');
+    expect(result.stdout).toContain(`networkPassphrase=${TESTNET_PASSPHRASE}`);
+    expect(result.stdout).toContain('rpcUrl=https://soroban-testnet.stellar.org');
+    expect(result.stdout).toContain(`registryContractId=${REGISTRY}`);
+    expect(result.stdout).toContain('kdfDomain=Nethermind');
+    expect(result.stdout).toContain('result=PASS');
+    expect(combined(result)).not.toMatch(/\bS[A-Z2-7]{55}\b/);
+  });
+
+  it('refuses --execute without SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED=1', () => {
+    const result = runRunner(['--execute']);
+    expect(result.status).not.toBe(0);
+    expect(combined(result)).toMatch(/requires SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED=1/);
+    expect(combined(result)).toContain('result=FAIL');
+    expect(combined(result)).not.toContain('mode=execute');
+  });
+
+  it('refuses SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED=1 without --execute', () => {
+    const result = runRunner(['--dry-run'], { [AUTH_ENV]: '1' });
+    expect(result.status).not.toBe(0);
+    expect(combined(result)).toMatch(/requires --execute/);
+    expect(combined(result)).toContain('result=FAIL');
+    expect(combined(result)).not.toContain('signed=true');
+  });
+
+  it('rejects a non-Testnet passphrase', () => {
+    const result = runRunner(['--passphrase', 'Public Global Stellar Network ; September 2015']);
+    expect(result.status).not.toBe(0);
+    expect(combined(result)).toMatch(/not Stellar Testnet/);
+  });
+
+  it('rejects a non-Testnet RPC URL', () => {
+    const result = runRunner(['--rpc', 'https://soroban.stellar.org']);
+    expect(result.status).not.toBe(0);
+    expect(combined(result)).toMatch(/not the Stellar Testnet Soroban endpoint/);
+  });
+
+  it('rejects an unexpected registry contract ID', () => {
+    const result = runRunner([
+      '--registry',
+      'CARXHKOPSGMUMFRDI72KNCRENVOTCJIGXPCPYOW42APDY2NEYF7CLKIL',
+    ]);
+    expect(result.status).not.toBe(0);
+    expect(combined(result)).toMatch(/not the pinned Testnet public_key_registry/);
+  });
+
+  it('never prints wallet secrets, seeds, or mnemonics from an explicit wallet file', () => {
+    const walletFile = writeTempWallet();
+    const result = runRunner(['--dry-run', '--wallet-file', walletFile]);
+    const output = combined(result);
+    expect(result.status).toBe(0);
+    expect(output).toContain(`userAddress=${FAKE_ADDRESS}`);
+    expect(output).not.toContain(FAKE_SECRET);
+    expect(output).not.toContain('abandon abandon');
+    expect(output).not.toMatch(/\bS[A-Z2-7]{55}\b/);
+  });
+
+  it('does not read the default wallets path unless that path is passed explicitly', () => {
+    const result = runRunner(['--dry-run']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('userAddress=unset');
+    expect(result.stdout).not.toContain('/tmp/spp-e2e-test-wallets.json');
+  });
+
+  it('fails closed when SPP_SDK_ROOT is set but WASM pins do not match', () => {
+    const emptyRoot = mkdtempSync(join(tmpdir(), 'spp-c1-empty-sdk-'));
+    const result = runRunner(['--dry-run', '--spp-sdk-root', emptyRoot]);
+    expect(result.status).not.toBe(0);
+    expect(combined(result)).toMatch(/missing|WASM|pin/i);
+  });
+
+  it('refuses dual-authorized execute when circuits are missing, before any write', () => {
+    const walletFile = writeTempWallet();
+    const emptyRoot = mkdtempSync(join(tmpdir(), 'spp-c1-exec-sdk-'));
+    const result = runRunner(
+      ['--execute', '--wallet-file', walletFile, '--spp-sdk-root', emptyRoot],
+      { [AUTH_ENV]: '1' },
+    );
+    const output = combined(result);
+    expect(result.status).not.toBe(0);
+    expect(output).toMatch(/missing|circuits|WASM|pin/i);
+    expect(output).not.toContain(FAKE_SECRET);
+    expect(output).not.toContain('mode=execute');
+  });
+});
+
+type C1RunnerModule = {
+  C1_KDF_DOMAIN: string;
+  C1_MAX_FEE_STROOPS: number;
+  C1_RUN_TOKEN_HEADER: string;
+  createC1SignSession: () => { txSigns: number; messageSigns: number; authSigns: number };
+  createC1RunToken: () => string;
+  assertC1BearerToken: (provided: unknown, expected: string) => void;
+  assertC1SignMessage: (message: string) => void;
+  signRequest: (
+    sdk: typeof import('@stellar/stellar-sdk'),
+    keypair: Keypair,
+    body: { kind: string; input: string; opts?: { networkPassphrase?: string } | null },
+    passphrase: string,
+    session?: { txSigns: number; messageSigns: number; authSigns: number },
+  ) => Promise<unknown>;
+  safeJoin: (root: string, rel: string) => string;
+  verifySppWorkerScripts: (sdkRoot: string) => void;
+  parseArgs: (argv: string[]) => { execute: boolean; status: boolean };
+  sanitizeText: (value: unknown) => string;
+  assertC1LocalRequest: (headers: Record<string, string | undefined>, port: number) => void;
+  assertC1JsonContentType: (contentType: unknown) => void;
+  readBody: (req: AsyncIterable<Buffer | string>, maxBytes?: number) => Promise<string>;
+  resolveC1RuntimeFile: (root: string, rel: string) => string | null;
+  C1_MAX_BODY_BYTES: number;
+  C1_SECURITY_HEADERS: Record<string, string>;
+};
+
+async function loadRunner(): Promise<C1RunnerModule> {
+  return import(pathToFileURL(RUNNER).href) as Promise<C1RunnerModule>;
+}
+
+function buildAuthInvocation(
+  contract: string,
+  fn: string,
+  subInvocations: xdr.SorobanAuthorizedInvocation[] = [],
+): xdr.SorobanAuthorizedInvocation {
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(contract).toScAddress(),
+        functionName: fn,
+        args: [],
+      }),
+    ),
+    subInvocations,
+  });
+}
+
+function buildRegisterXdr(
+  keypair: Keypair,
+  opts: {
+    fee?: string;
+    contract?: string;
+    fn?: string;
+    extraOp?: boolean;
+    auth?: xdr.SorobanAuthorizationEntry[];
+  } = {},
+): string {
+  const builder = new TransactionBuilder(new Account(keypair.publicKey(), '10'), {
+    fee: opts.fee ?? '100',
+    networkPassphrase: Networks.TESTNET,
+  }).addOperation(Operation.invokeContractFunction({
+    contract: opts.contract ?? REGISTRY,
+    function: opts.fn ?? 'register',
+    args: [],
+    ...(opts.auth ? { auth: opts.auth } : {}),
+  }));
+  if (opts.extraOp) {
+    builder.addOperation(Operation.invokeContractFunction({
+      contract: REGISTRY,
+      function: 'register',
+      args: [],
+    }));
+  }
+  return builder.setTimeout(30).build().toXDR();
+}
+
+function buildRegisterAuthXdr(contract = REGISTRY, fn = 'register'): string {
+  const invocation = new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(contract).toScAddress(),
+        functionName: fn,
+        args: [],
+      }),
+    ),
+    subInvocations: [],
+  });
+  return xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+    new xdr.HashIdPreimageSorobanAuthorization({
+      networkId: hash(Buffer.from(Networks.TESTNET)),
+      nonce: xdr.Int64.fromString('1'),
+      signatureExpirationLedger: 100,
+      invocation,
+    }),
+  ).toXDR('base64');
+}
+
+describe('Phase C · C1 runner review fixes', () => {
+  it('rejects register signing for the wrong contract, function, multi-op, fee, and second tx', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const keypair = Keypair.random();
+    const session = runner.createC1SignSession();
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { contract: 'CARXHKOPSGMUMFRDI72KNCRENVOTCJIGXPCPYOW42APDY2NEYF7CLKIL' }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/pinned public_key_registry/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { fn: 'transact' }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/register_public_keys/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { extraOp: true }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/exactly one operation/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { fee: String(runner.C1_MAX_FEE_STROOPS + 1) }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/fee exceeds/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair),
+      opts: { networkPassphrase: 'Public Global Stellar Network ; September 2015' },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/non-Testnet passphrase/);
+
+    await runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/max 1 transaction signature/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'auth_entry',
+      input: buildRegisterAuthXdr(REGISTRY, 'transact'),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/register_public_keys/);
+
+    expect(() => runner.assertC1SignMessage('not a nethermind message')).toThrow(/Nethermind KDF/);
+    runner.assertC1SignMessage(
+      'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.',
+    );
+  });
+
+  it('rejects missing or wrong per-run bearer tokens with a timing-safe compare', async () => {
+    const runner = await loadRunner();
+    const token = runner.createC1RunToken();
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => runner.assertC1BearerToken(undefined, token)).toThrow(/missing/);
+    expect(() => runner.assertC1BearerToken('00'.repeat(32), token)).toThrow(/invalid/);
+    expect(() => runner.assertC1BearerToken(token, token)).not.toThrow();
+    expect(runner.C1_RUN_TOKEN_HEADER).toBe('x-c1-run-token');
+  });
+
+  it('rejects sibling-prefix and parent-path escapes in safeJoin', async () => {
+    const runner = await loadRunner();
+    const root = mkdtempSync(join(tmpdir(), 'spp-c1-root-'));
+    const sibling = `${root}-evil`;
+    expect(() => runner.safeJoin(root, sibling)).toThrow(/outside the runtime root/);
+    expect(() => runner.safeJoin(root, '../outside.js')).toThrow(/outside the runtime root/);
+    expect(() => runner.safeJoin(root, 'dist/\0worker.js')).toThrow(/outside the runtime root/);
+    expect(runner.safeJoin(root, 'dist/workers/storage-worker.js')).toBe(
+      join(root, 'dist/workers/storage-worker.js'),
+    );
+  });
+
+  it('rejects worker scripts whose SHA-256 does not match the runtime manifest', async () => {
+    const runner = await loadRunner();
+    const root = mkdtempSync(join(tmpdir(), 'spp-c1-workers-'));
+    mkdirSync(join(root, 'dist/workers'), { recursive: true });
+    writeFileSync(join(root, 'dist/workers/prover-worker.js'), 'tampered-prover-worker');
+    writeFileSync(join(root, 'dist/workers/prover-worker-module.js'), 'tampered-prover-worker-module');
+    writeFileSync(join(root, 'dist/workers/storage-worker.js'), 'tampered-storage-worker');
+    writeFileSync(join(root, 'dist/workers/storage-worker-module.js'), 'tampered-storage-worker-module');
+    expect(() => runner.verifySppWorkerScripts(root)).toThrow(/does not match the versioned manifest pin/);
+
+    const vendor = join(
+      REPO_ROOT,
+      'vendor/spp-canonical/8280c686ffc2d55c06a23aec92defb3e21850dd695bcb47a69ac45018b721027',
+    );
+    writeFileSync(join(root, 'dist/workers/prover-worker.js'), readFileSync(join(vendor, 'prover-worker.js')));
+    writeFileSync(join(root, 'dist/workers/prover-worker-module.js'), readFileSync(join(vendor, 'prover-worker-module.js')));
+    writeFileSync(join(root, 'dist/workers/storage-worker.js'), readFileSync(join(vendor, 'storage-worker.js')));
+    writeFileSync(join(root, 'dist/workers/storage-worker-module.js'), readFileSync(join(vendor, 'storage-worker-module.js')));
+    expect(() => runner.verifySppWorkerScripts(root)).not.toThrow();
+  });
+});
+
+describe('Phase C · C1 runner Marco hardening', () => {
+  it('rejects bad Host, Origin, Content-Type, and oversized bodies', async () => {
+    const runner = await loadRunner();
+    expect(() => runner.assertC1LocalRequest({ host: '127.0.0.1:9' }, 9)).not.toThrow();
+    expect(() => runner.assertC1LocalRequest({ host: 'localhost:9' }, 9)).toThrow(/Host/);
+    expect(() => runner.assertC1LocalRequest({
+      host: '127.0.0.1:9',
+      origin: 'http://evil.example',
+    }, 9)).toThrow(/cross-origin/);
+    expect(() => runner.assertC1LocalRequest({
+      host: '127.0.0.1:9',
+      origin: 'http://127.0.0.1:9',
+      'sec-fetch-site': 'cross-site',
+    }, 9)).toThrow(/cross-site/);
+    expect(() => runner.assertC1JsonContentType('application/json')).not.toThrow();
+    expect(() => runner.assertC1JsonContentType('application/json; charset=utf-8')).not.toThrow();
+    expect(() => runner.assertC1JsonContentType('text/plain')).toThrow(/application\/json/);
+
+    async function* oversized() {
+      yield Buffer.alloc(runner.C1_MAX_BODY_BYTES + 1);
+    }
+    await expect(runner.readBody(oversized())).rejects.toThrow(/size cap/);
+    expect(runner.C1_SECURITY_HEADERS['X-Content-Type-Options']).toBe('nosniff');
+    expect(runner.C1_SECURITY_HEADERS['Cache-Control']).toBe('no-store');
+    expect(runner.C1_SECURITY_HEADERS['X-Frame-Options']).toBe('DENY');
+    expect(runner.C1_SECURITY_HEADERS['Content-Security-Policy']).toContain("default-src 'none'");
+    const csp = runner.C1_SECURITY_HEADERS['Content-Security-Policy'] ?? '';
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    const connectSrc = csp.split(';').map((part) => part.trim()).find((part) => part.startsWith('connect-src '));
+    expect(connectSrc).toBe("connect-src 'self' https://soroban-testnet.stellar.org");
+  });
+
+  it('rejects non-allowlisted runtime paths and symlink escapes', async () => {
+    const runner = await loadRunner();
+    const root = mkdtempSync(join(tmpdir(), 'spp-c1-runtime-'));
+    mkdirSync(join(root, 'dist/workers'), { recursive: true });
+    writeFileSync(join(root, 'secret.txt'), 'nope');
+    expect(() => runner.resolveC1RuntimeFile(root, 'secret.txt')).toThrow(/allowlist/);
+
+    const outside = join(mkdtempSync(join(tmpdir(), 'spp-c1-outside-')), 'escape.js');
+    writeFileSync(outside, 'escaped');
+    symlinkSync(outside, join(root, 'dist/workers/storage-worker.js'));
+    expect(() => runner.resolveC1RuntimeFile(root, 'dist/workers/storage-worker.js')).toThrow(/symlink/);
+  });
+
+  it('rejects --status combined with --execute and sanitizes unquoted secrets', async () => {
+    const runner = await loadRunner();
+    expect(() => runner.parseArgs(['--execute', '--status'])).toThrow(/cannot combine --status with --execute/);
+    const cli = runRunner(['--execute', '--status']);
+    expect(cli.status).not.toBe(0);
+    expect(combined(cli)).toMatch(/cannot combine --status with --execute/);
+
+    const sanitized = runner.sanitizeText(
+      `secretKey=${FAKE_SECRET} seed='${'ab'.repeat(32)}' hex=${'cd'.repeat(32)}`,
+    );
+    expect(sanitized).not.toContain(FAKE_SECRET);
+    expect(sanitized).not.toContain('ab'.repeat(32));
+    expect(sanitized).not.toContain('cd'.repeat(32));
+    expect(runner.sanitizeText(`txHash=${'ef'.repeat(32)}`)).toContain('ef'.repeat(32));
+  });
+
+  it('rejects fee-bump envelopes and transactions whose source is not the bound key', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const keypair = Keypair.random();
+    const other = Keypair.random();
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(other),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/source does not match/);
+
+    const inner = TransactionBuilder.fromXDR(buildRegisterXdr(keypair), Networks.TESTNET);
+    if (!(inner instanceof Transaction)) {
+      throw new Error('expected a classic inner transaction');
+    }
+    const feeBump = TransactionBuilder.buildFeeBumpTransaction(
+      keypair,
+      '200',
+      inner,
+      Networks.TESTNET,
+    );
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: feeBump.toXDR(),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/fee-bump|invalid/);
+  });
+
+  it('rejects register txs whose embedded auth has a sub-invocation or wrong contract', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const keypair = Keypair.random();
+    const token = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+
+    const withSub = buildRegisterXdr(keypair, {
+      auth: [new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+        rootInvocation: buildAuthInvocation(REGISTRY, 'register', [
+          buildAuthInvocation(token, 'transfer'),
+        ]),
+      })],
+    });
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: withSub,
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/sub-invocations/);
+
+    const wrongContract = buildRegisterXdr(keypair, {
+      auth: [new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+        rootInvocation: buildAuthInvocation(token, 'transfer'),
+      })],
+    });
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: wrongContract,
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/pinned public_key_registry/);
+  });
+});
