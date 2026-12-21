@@ -3,9 +3,20 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  hash,
+  xdr,
+} from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = resolve(__dirname, '../../../../..');
@@ -151,5 +162,172 @@ describe('Phase C · C1 register_public_keys runner', () => {
     expect(output).toMatch(/missing|circuits|WASM|pin/i);
     expect(output).not.toContain(FAKE_SECRET);
     expect(output).not.toContain('mode=execute');
+  });
+});
+
+type C1RunnerModule = {
+  C1_KDF_DOMAIN: string;
+  C1_MAX_FEE_STROOPS: number;
+  C1_RUN_TOKEN_HEADER: string;
+  createC1SignSession: () => { txSigns: number; messageSigns: number; authSigns: number };
+  createC1RunToken: () => string;
+  assertC1BearerToken: (provided: unknown, expected: string) => void;
+  assertC1SignMessage: (message: string) => void;
+  signRequest: (
+    sdk: typeof import('@stellar/stellar-sdk'),
+    keypair: Keypair,
+    body: { kind: string; input: string; opts?: { networkPassphrase?: string } | null },
+    passphrase: string,
+    session?: { txSigns: number; messageSigns: number; authSigns: number },
+  ) => Promise<unknown>;
+  safeJoin: (root: string, rel: string) => string;
+  verifySppWorkerScripts: (sdkRoot: string) => void;
+};
+
+async function loadRunner(): Promise<C1RunnerModule> {
+  return import(pathToFileURL(RUNNER).href) as Promise<C1RunnerModule>;
+}
+
+function buildRegisterXdr(
+  keypair: Keypair,
+  opts: { fee?: string; contract?: string; fn?: string; extraOp?: boolean } = {},
+): string {
+  const builder = new TransactionBuilder(new Account(keypair.publicKey(), '10'), {
+    fee: opts.fee ?? '100',
+    networkPassphrase: Networks.TESTNET,
+  }).addOperation(Operation.invokeContractFunction({
+    contract: opts.contract ?? REGISTRY,
+    function: opts.fn ?? 'register',
+    args: [],
+  }));
+  if (opts.extraOp) {
+    builder.addOperation(Operation.invokeContractFunction({
+      contract: REGISTRY,
+      function: 'register',
+      args: [],
+    }));
+  }
+  return builder.setTimeout(30).build().toXDR();
+}
+
+function buildRegisterAuthXdr(contract = REGISTRY, fn = 'register'): string {
+  const invocation = new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(contract).toScAddress(),
+        functionName: fn,
+        args: [],
+      }),
+    ),
+    subInvocations: [],
+  });
+  return xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+    new xdr.HashIdPreimageSorobanAuthorization({
+      networkId: hash(Buffer.from(Networks.TESTNET)),
+      nonce: xdr.Int64.fromString('1'),
+      signatureExpirationLedger: 100,
+      invocation,
+    }),
+  ).toXDR('base64');
+}
+
+describe('Phase C · C1 runner review fixes', () => {
+  it('rejects register signing for the wrong contract, function, multi-op, fee, and second tx', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const keypair = Keypair.random();
+    const session = runner.createC1SignSession();
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { contract: 'CARXHKOPSGMUMFRDI72KNCRENVOTCJIGXPCPYOW42APDY2NEYF7CLKIL' }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/pinned public_key_registry/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { fn: 'transact' }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/register_public_keys/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { extraOp: true }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/exactly one operation/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair, { fee: String(runner.C1_MAX_FEE_STROOPS + 1) }),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/fee exceeds/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair),
+      opts: { networkPassphrase: 'Public Global Stellar Network ; September 2015' },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/non-Testnet passphrase/);
+
+    await runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'transaction',
+      input: buildRegisterXdr(keypair),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session)).rejects.toThrow(/max 1 transaction signature/);
+
+    await expect(runner.signRequest(sdk, keypair, {
+      kind: 'auth_entry',
+      input: buildRegisterAuthXdr(REGISTRY, 'transact'),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC1SignSession())).rejects.toThrow(/register_public_keys/);
+
+    expect(() => runner.assertC1SignMessage('not a nethermind message')).toThrow(/Nethermind KDF/);
+    runner.assertC1SignMessage(
+      'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.',
+    );
+  });
+
+  it('rejects missing or wrong per-run bearer tokens with a timing-safe compare', async () => {
+    const runner = await loadRunner();
+    const token = runner.createC1RunToken();
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => runner.assertC1BearerToken(undefined, token)).toThrow(/missing/);
+    expect(() => runner.assertC1BearerToken('00'.repeat(32), token)).toThrow(/invalid/);
+    expect(() => runner.assertC1BearerToken(token, token)).not.toThrow();
+    expect(runner.C1_RUN_TOKEN_HEADER).toBe('x-c1-run-token');
+  });
+
+  it('rejects sibling-prefix and parent-path escapes in safeJoin', async () => {
+    const runner = await loadRunner();
+    const root = mkdtempSync(join(tmpdir(), 'spp-c1-root-'));
+    const sibling = `${root}-evil`;
+    expect(() => runner.safeJoin(root, sibling)).toThrow(/outside the runtime root/);
+    expect(() => runner.safeJoin(root, '../outside.js')).toThrow(/outside the runtime root/);
+    expect(() => runner.safeJoin(root, 'dist/\0worker.js')).toThrow(/outside the runtime root/);
+    expect(runner.safeJoin(root, 'dist/workers/storage-worker.js')).toBe(
+      join(root, 'dist/workers/storage-worker.js'),
+    );
+  });
+
+  it('rejects worker scripts whose SHA-256 does not match the runtime manifest', async () => {
+    const runner = await loadRunner();
+    const root = mkdtempSync(join(tmpdir(), 'spp-c1-workers-'));
+    mkdirSync(join(root, 'dist/workers'), { recursive: true });
+    writeFileSync(join(root, 'dist/workers/prover-worker.js'), 'tampered-prover-worker');
+    writeFileSync(join(root, 'dist/workers/storage-worker.js'), 'tampered-storage-worker');
+    expect(() => runner.verifySppWorkerScripts(root)).toThrow(/does not match the versioned manifest pin/);
+
+    const vendor = join(
+      REPO_ROOT,
+      'vendor/spp-canonical/8280c686ffc2d55c06a23aec92defb3e21850dd695bcb47a69ac45018b721027',
+    );
+    writeFileSync(join(root, 'dist/workers/prover-worker.js'), readFileSync(join(vendor, 'prover-worker.js')));
+    writeFileSync(join(root, 'dist/workers/storage-worker.js'), readFileSync(join(vendor, 'storage-worker.js')));
+    expect(() => runner.verifySppWorkerScripts(root)).not.toThrow();
   });
 });

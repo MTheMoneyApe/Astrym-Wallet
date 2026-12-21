@@ -10,12 +10,12 @@
  */
 
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { verifyCanonicalArtifact } from './verify-spp-canonical-artifact.mjs';
 
@@ -26,6 +26,15 @@ export const C1_REGISTRY_CONTRACT_ID =
 export const C1_KDF_DOMAIN = 'Nethermind';
 export const C1_AUTH_ENV = 'SOLANYM_TESTNET_C1_REGISTER_AUTHORIZED';
 export const C1_DEFAULT_WALLETS_PATH = '/tmp/spp-e2e-test-wallets.json';
+/** On-chain registry ABI name for the register_public_keys operation. */
+export const C1_REGISTER_FUNCTION = 'register';
+export const C1_MAX_FEE_STROOPS = 5_000_000;
+export const C1_MAX_TX_SIGNATURES = 1;
+export const C1_MAX_MESSAGE_SIGNATURES = 4;
+export const C1_MAX_AUTH_SIGNATURES = 4;
+export const C1_RUN_TOKEN_HEADER = 'x-c1-run-token';
+const C1_KDF_MESSAGE =
+  'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST_PATH = join(
@@ -47,6 +56,10 @@ const KEY_OWNERSHIP_FILES = [
   'dist/circuits/keyOwnership.r1cs',
   'dist/circuits/keyOwnership.graph.bin',
   'dist/circuits/keyOwnership_proving_key.bin',
+];
+const WORKER_SCRIPTS = [
+  'dist/workers/prover-worker.js',
+  'dist/workers/storage-worker.js',
 ];
 const FORBIDDEN_OPS = new Set(['deposit', 'transfer', 'withdraw']);
 const G_ADDRESS = /^G[A-Z2-7]{55}$/;
@@ -247,6 +260,21 @@ function verifyPinnedFile(root, rel, pin) {
 }
 
 /**
+ * @param {string} sdkRoot
+ */
+export function verifySppWorkerScripts(sdkRoot) {
+  const manifest = readJson(MANIFEST_PATH, 'SPP runtime manifest');
+  if (!manifest?.files || typeof manifest.files !== 'object') {
+    throw new C1RunnerError('SPP runtime manifest has no file pins');
+  }
+  for (const rel of WORKER_SCRIPTS) {
+    const pin = manifest.files[rel];
+    if (!pin) throw new C1RunnerError(`manifest is missing pin for ${rel}`);
+    verifyPinnedFile(sdkRoot, rel, pin);
+  }
+}
+
+/**
  * @param {{ sdkRoot?: string, requireCircuits?: boolean }} [input]
  */
 export function verifySppWasmIntegrity(input = {}) {
@@ -266,6 +294,7 @@ export function verifySppWasmIntegrity(input = {}) {
       if (!pin) throw new C1RunnerError(`manifest is missing pin for ${rel}`);
       verifyPinnedFile(sdkRoot, rel, pin);
     }
+    verifySppWorkerScripts(sdkRoot);
     if (input.requireCircuits) {
       for (const rel of KEY_OWNERSHIP_FILES) {
         const pin = manifest.files[rel];
@@ -375,17 +404,166 @@ function sep53Digest(message) {
     .digest();
 }
 
-async function signRequest(sdk, keypair, body, passphrase) {
+export function createC1SignSession() {
+  return { txSigns: 0, messageSigns: 0, authSigns: 0 };
+}
+
+export function createC1RunToken() {
+  return randomBytes(32).toString('hex');
+}
+
+/**
+ * @param {unknown} provided
+ * @param {string} expected
+ */
+export function assertC1BearerToken(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || expected.length === 0) {
+    throw new C1RunnerError('C1 run token is missing');
+  }
+  const left = Buffer.from(provided, 'utf8');
+  const right = Buffer.from(expected, 'utf8');
+  if (left.length !== right.length || !timingSafeEqual(left, right)) {
+    throw new C1RunnerError('C1 run token is invalid');
+  }
+}
+
+function contractIdOf(sdk, scAddress) {
+  if (typeof scAddress === 'string' && scAddress.startsWith('C')) return scAddress;
+  return sdk.Address.fromScAddress(scAddress).toString();
+}
+
+function assertRegisterFunction(functionName) {
+  if (functionName !== C1_REGISTER_FUNCTION) {
+    throw new C1RunnerError(
+      `signer refused function "${functionName}"; expected register_public_keys/${C1_REGISTER_FUNCTION}`,
+    );
+  }
+}
+
+function assertRegisterContract(contractId) {
+  if (contractId !== C1_REGISTRY_CONTRACT_ID) {
+    throw new C1RunnerError('signer refused a contract other than the pinned public_key_registry');
+  }
+}
+
+/**
+ * @param {string} message
+ */
+export function assertC1SignMessage(message) {
+  if (message === C1_KDF_MESSAGE) return;
+  const lines = message.split('\n');
+  if (
+    lines.length === 5 &&
+    lines[0] === 'Privacy Pool Key Registration [v1]' &&
+    lines[1] === `Registry: ${C1_REGISTRY_CONTRACT_ID}` &&
+    /^Account: G[A-Z2-7]{55}$/.test(lines[2] ?? '') &&
+    /^Note key: 0x[0-9a-f]{64}$/.test(lines[3] ?? '') &&
+    /^Encryption key \(Ed25519\): 0x[0-9a-f]{64}$/.test(lines[4] ?? '')
+  ) {
+    return;
+  }
+  throw new C1RunnerError('signer refused a SEP-53 message outside Nethermind KDF/registration');
+}
+
+/**
+ * @param {any} sdk
+ * @param {string} input
+ * @param {string} passphrase
+ * @param {string} boundAccount
+ */
+export function assertC1RegisterTransaction(sdk, input, passphrase, boundAccount) {
+  if (passphrase !== C1_TESTNET_PASSPHRASE) {
+    throw new C1RunnerError('signer refused a non-Testnet passphrase');
+  }
+  let parsed;
+  try {
+    parsed = sdk.TransactionBuilder.fromXDR(input, passphrase);
+  } catch {
+    throw new C1RunnerError('transaction XDR is invalid for Stellar Testnet');
+  }
+  if (parsed instanceof sdk.FeeBumpTransaction) {
+    throw new C1RunnerError('fee-bump transactions are not allowed');
+  }
+  if (parsed.source !== boundAccount) {
+    throw new C1RunnerError('transaction source does not match the bound account');
+  }
+  if (parsed.operations.length !== 1) {
+    throw new C1RunnerError(`expected exactly one operation, got ${parsed.operations.length}`);
+  }
+  const fee = Number.parseInt(String(parsed.fee), 10);
+  if (!Number.isInteger(fee) || fee <= 0 || fee > C1_MAX_FEE_STROOPS) {
+    throw new C1RunnerError(`transaction fee exceeds the C1 ceiling of ${C1_MAX_FEE_STROOPS} stroops`);
+  }
+  const op = parsed.operations[0];
+  if (op?.type !== 'invokeHostFunction') {
+    throw new C1RunnerError('operation is not invokeHostFunction');
+  }
+  const invoke = op.func?.invokeContract;
+  if (!invoke || op.func?.type !== 'hostFunctionTypeInvokeContract') {
+    throw new C1RunnerError('host function is not invokeContract');
+  }
+  assertRegisterContract(contractIdOf(sdk, invoke.contractAddress));
+  assertRegisterFunction(String(invoke.functionName));
+  return parsed;
+}
+
+/**
+ * @param {any} sdk
+ * @param {string} input
+ * @param {string} passphrase
+ */
+export function assertC1RegisterAuthEntry(sdk, input, passphrase) {
+  if (passphrase !== C1_TESTNET_PASSPHRASE) {
+    throw new C1RunnerError('signer refused a non-Testnet passphrase');
+  }
+  let preimage;
+  try {
+    preimage = sdk.xdr.HashIdPreimage.fromXDR(input, 'base64');
+  } catch {
+    throw new C1RunnerError('auth entry preimage XDR is invalid');
+  }
+  const typeName = String(preimage?.type ?? preimage?.switch?.()?.name ?? '');
+  if (
+    typeName !== 'envelopeTypeSorobanAuthorization' &&
+    typeName !== 'envelopeTypeSorobanAuthorizationWithAddress'
+  ) {
+    throw new C1RunnerError('auth preimage is not a Soroban authorization');
+  }
+  const value = preimage.value ?? preimage.sorobanAuthorization?.() ?? preimage.sorobanAuthorizationWithAddress?.();
+  const invocation = value?.invocation;
+  const fn = invocation?.function ?? invocation?.function_;
+  const contractFn = fn?.contractFn ?? fn?.contractFn?.();
+  if (!contractFn) {
+    throw new C1RunnerError('auth invocation is not a contract function');
+  }
+  const subs = invocation.subInvocations ?? [];
+  if (subs.length !== 0) {
+    throw new C1RunnerError('register auth entry must not carry sub-invocations');
+  }
+  assertRegisterContract(contractIdOf(sdk, contractFn.contractAddress));
+  assertRegisterFunction(String(contractFn.functionName));
+  return preimage;
+}
+
+export async function signRequest(sdk, keypair, body, passphrase, session = createC1SignSession()) {
   const kind = body?.kind;
   const input = body?.input;
   if (typeof input !== 'string' || input.length === 0) {
     throw new C1RunnerError('sign request is missing input');
   }
+  if (passphrase !== C1_TESTNET_PASSPHRASE) {
+    throw new C1RunnerError('signer refused a non-Testnet passphrase');
+  }
   const optsPassphrase = body?.opts?.networkPassphrase;
-  if (optsPassphrase && optsPassphrase !== passphrase) {
+  if (optsPassphrase && optsPassphrase !== C1_TESTNET_PASSPHRASE) {
     throw new C1RunnerError('signer refused a non-Testnet passphrase');
   }
   if (kind === 'message') {
+    if (session.messageSigns >= C1_MAX_MESSAGE_SIGNATURES) {
+      throw new C1RunnerError('C1 message signature cap exceeded');
+    }
+    assertC1SignMessage(input);
+    session.messageSigns += 1;
     const signature = keypair.sign(sep53Digest(input));
     return {
       signedMessage: Buffer.from(signature).toString('base64'),
@@ -393,7 +571,11 @@ async function signRequest(sdk, keypair, body, passphrase) {
     };
   }
   if (kind === 'transaction') {
-    const parsed = sdk.TransactionBuilder.fromXDR(input, passphrase);
+    if (session.txSigns >= C1_MAX_TX_SIGNATURES) {
+      throw new C1RunnerError('C1 allows max 1 transaction signature per run');
+    }
+    const parsed = assertC1RegisterTransaction(sdk, input, passphrase, keypair.publicKey());
+    session.txSigns += 1;
     parsed.sign(keypair);
     return {
       signedTxXdr: parsed.toXDR(),
@@ -401,7 +583,11 @@ async function signRequest(sdk, keypair, body, passphrase) {
     };
   }
   if (kind === 'auth_entry') {
-    const preimage = sdk.xdr.HashIdPreimage.fromXDR(input, 'base64');
+    if (session.authSigns >= C1_MAX_AUTH_SIGNATURES) {
+      throw new C1RunnerError('C1 auth signature cap exceeded');
+    }
+    const preimage = assertC1RegisterAuthEntry(sdk, input, passphrase);
+    session.authSigns += 1;
     const digest = sdk.hash(preimage.toXDR());
     const signature = keypair.sign(digest);
     return {
@@ -416,9 +602,16 @@ function contentType(filePath) {
   return MIME[extname(filePath)] ?? 'application/octet-stream';
 }
 
-function safeJoin(root, rel) {
+export function safeJoin(root, rel) {
+  if (typeof rel !== 'string' || rel.length === 0) {
+    throw new C1RunnerError('refusing to serve an empty runtime path');
+  }
+  if (rel.includes('\0') || rel.includes('..')) {
+    throw new C1RunnerError('refusing to serve a path outside the runtime root');
+  }
+  const base = resolve(root);
   const resolved = resolve(root, rel);
-  if (!resolved.startsWith(resolve(root))) {
+  if (resolved !== base && !resolved.startsWith(base + sep)) {
     throw new C1RunnerError('refusing to serve a path outside the runtime root');
   }
   return resolved;
@@ -497,6 +690,8 @@ async function runBrowserHost(input) {
   const circuitLock = readJson(join(input.sdkRoot, 'dist/circuits/circuits.json'), 'circuits lock');
 
   let resultPayload = null;
+  const runToken = createC1RunToken();
+  const signSession = createC1SignSession();
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -520,20 +715,23 @@ async function runBrowserHost(input) {
           registryContractId: input.registry,
           contractConfig,
           circuitLock,
+          runToken,
         }));
         return;
       }
       if (req.method === 'POST' && url.pathname === '/sign') {
+        assertC1BearerToken(req.headers[C1_RUN_TOKEN_HEADER], runToken);
         if (input.operation !== 'register_public_keys') {
           throw new C1RunnerError('status mode refused a signature request');
         }
         const body = JSON.parse(await readBody(req));
-        const signed = await signRequest(sdk, keypair, body, input.passphrase);
+        const signed = await signRequest(sdk, keypair, body, input.passphrase, signSession);
         res.writeHead(200, { 'content-type': MIME['.json'] });
         res.end(JSON.stringify(signed));
         return;
       }
       if (req.method === 'POST' && url.pathname === '/result') {
+        assertC1BearerToken(req.headers[C1_RUN_TOKEN_HEADER], runToken);
         resultPayload = JSON.parse(await readBody(req));
         res.writeHead(200, { 'content-type': MIME['.json'] });
         res.end(JSON.stringify({ ok: true }));

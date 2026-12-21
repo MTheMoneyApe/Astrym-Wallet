@@ -10,10 +10,15 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
 
+let runToken = '';
+
 async function postJson(path, body) {
   const response = await fetch(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      'x-c1-run-token': runToken,
+    },
     body: JSON.stringify(body),
   });
   const payload = await response.json();
@@ -55,6 +60,10 @@ async function main() {
   if (config.registryContractId !== 'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E') {
     throw new Error('C1 host refused an unexpected registry contract');
   }
+  if (typeof config.runToken !== 'string' || config.runToken.length !== 64) {
+    throw new Error('C1 host refused a missing run token');
+  }
+  runToken = config.runToken;
 
   setStatus('loading-runtime');
   const sdk = await import('/runtime/js/index.js');
