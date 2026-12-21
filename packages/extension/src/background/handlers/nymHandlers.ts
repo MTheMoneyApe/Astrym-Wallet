@@ -9,11 +9,12 @@ import { clearSppAutoPrepareOnNymDisconnect } from '../spp/sppAutoPrepare.js';
 import { clearSppPrivatePool } from '../spp/sppPrivatePoolRegistry.js';
 import { revokeSppSignApprovals } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { revokeSppStorageUnlockApprovals } from '@solanym/wallet-core/src/stellar/spp/sppStorageUnlockGate.js';
+import { sendSppInternal } from '../../shared/sppEmbeddedTransport.js';
 
 async function notifySppHostCleared(message: string): Promise<void> {
   try {
-    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-      await chrome.runtime.sendMessage({
+    if (typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function') {
+      await sendSppInternal('worker', {
         channel: SPP_HOST_BRIDGE_CHANNEL,
         type: 'SPP_HOST_POOL_LIFECYCLE',
         generation: Date.now(),

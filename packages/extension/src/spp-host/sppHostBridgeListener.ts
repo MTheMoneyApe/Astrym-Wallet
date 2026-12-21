@@ -128,10 +128,19 @@ export function installSppHostBridgeListener(): SppHostBridgeListenerHandles {
     chrome.runtime.onMessage.addListener(onDisconnectClear);
   }
 
-  const release = installEmbeddedReceiver('host', (message, sender) =>
-    new Promise((resolve, reject) => {
+  const release = installEmbeddedReceiver('host', (message, sender) => {
+    const maybe = message as { type?: string; state?: string } | null;
+    if (maybe && typeof maybe === 'object' && maybe.type === 'SPP_HOST_POOL_LIFECYCLE') {
+      if (!isSppServiceWorkerSender(sender, chrome.runtime?.id) || maybe.state !== 'cleared') {
+        return Promise.reject(new Error('SPPMSG:BRIDGE_UNAVAILABLE'));
+      }
+      onDisconnectClear(message, sender);
+      return Promise.resolve({ ok: true });
+    }
+    return new Promise((resolve, reject) => {
       if (!onMessage(message, sender, resolve)) reject(new Error('SPPMSG:BRIDGE_UNAVAILABLE'));
-    }));
+    });
+  });
   return {
     dispose: () => {
       release();

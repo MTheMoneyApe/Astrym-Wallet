@@ -26,6 +26,14 @@ it('routes only internal calls and expires sender identity after delivery', asyn
     expect(await sendSppInternal('host', { type: 'SPP_HOST_NYM_FETCH' })).toEqual({ delivered: true });
     expect(embeddedRole(saved)).toBeUndefined();
     expect(await sendSppInternal('worker', { type: 'SPP_HOST_ACCOUNT_QUERY' })).toBe('worker');
+    expect(await sendSppInternal('worker', {
+      type: 'SPP_HOST_POOL_LIFECYCLE',
+      state: 'cleared',
+    })).toBe('worker');
+    await expect(sendSppInternal('worker', {
+      type: 'SPP_HOST_POOL_LIFECYCLE',
+      state: 'write_pool_ready',
+    })).rejects.toThrow(/BRIDGE/);
     await expect(sendSppInternal('worker', { type: 'SPP_HOST_SIGN' })).rejects.toThrow(/BRIDGE/);
     expect(send).not.toHaveBeenCalled();
   } finally {

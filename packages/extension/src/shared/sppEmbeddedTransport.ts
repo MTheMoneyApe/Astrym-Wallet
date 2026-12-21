@@ -43,8 +43,12 @@ export async function sendSppInternal<T extends { type: string }>(from: 'host' |
   const data = structuredClone(message);
   const allowed = from === 'host'
     ? ['SPP_AUTHORIZE_STORAGE_UNLOCK', 'SPP_HOST_SIGN', 'SPP_HOST_NYM_FETCH', 'SPP_HOST_POOL_LIFECYCLE']
-    : ['SPP_HOST_ACCOUNT_QUERY', 'SPP_HOST_EXECUTE_PRIVATE_PAYMENT'];
+    : ['SPP_HOST_ACCOUNT_QUERY', 'SPP_HOST_EXECUTE_PRIVATE_PAYMENT', 'SPP_HOST_POOL_LIFECYCLE'];
   if (!receiver || !allowed.includes(data.type)) throw new Error('SPPMSG:BRIDGE_UNAVAILABLE');
+  if (from === 'worker' && data.type === 'SPP_HOST_POOL_LIFECYCLE'
+      && (data as { state?: unknown }).state !== 'cleared') {
+    throw new Error('SPPMSG:BRIDGE_UNAVAILABLE');
+  }
   const sender = Object.freeze({ id: WEB_ID, url: SPP_WEB_ORIGIN + '/webapp.html' });
   roles.set(sender, from);
   try {
