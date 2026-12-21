@@ -132,6 +132,15 @@ jobs:
           set -o pipefail
           pnpm build:webapp 2>&1 | tee "$RUNNER_TEMP/spp-logs/build-webapp.txt"
 
+      - name: Run built-WASM SPP tests
+        id: spp_e6_wasm_tests
+        continue-on-error: true
+        env:
+          SPP_SDK_ROOT: ${{ env.SPP_BUILD_ROOT }}/stellar-private-payments/sdk/web
+        run: |
+          set -euo pipefail
+          bash .github/ci/e6-built-wasm-tests.sh 2>&1 | tee "$RUNNER_TEMP/spp-logs/spp-e6-built-wasm-tests.txt"
+
       - name: Build MV3 extension and background worker
         id: mv3_build
         continue-on-error: true
@@ -309,6 +318,7 @@ jobs:
           SPP_EXTENSION_TYPECHECK_OUTCOME: ${{ steps.extension_typecheck.outcome }}
           SPP_TEST_OUTCOME: ${{ steps.spp_tests.outcome }}
           SPP_EXTENSION_TEST_OUTCOME: ${{ steps.spp_extension_tests.outcome }}
+          SPP_E6_WASM_TEST_OUTCOME: ${{ steps.spp_e6_wasm_tests.outcome }}
           SPP_MV3_BUILD_OUTCOME: ${{ steps.mv3_build.outcome }}
         run: |
           set -euo pipefail
@@ -317,7 +327,8 @@ jobs:
             "focused SPP signer tests:$SPP_TEST_OUTCOME" \
             "focused SPP extension bridge tests:$SPP_EXTENSION_TEST_OUTCOME" \
             "MV3 extension build:$SPP_MV3_BUILD_OUTCOME" \
-            "SPP webapp build:$SPP_BUILD_OUTCOME"; do
+            "SPP webapp build:$SPP_BUILD_OUTCOME" \
+            "built-WASM SPP tests:$SPP_E6_WASM_TEST_OUTCOME"; do
             name="${check%%:*}"
             outcome="${check#*:}"
             if [ "$outcome" != "success" ]; then
