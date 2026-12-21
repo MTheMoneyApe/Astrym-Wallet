@@ -9,6 +9,13 @@ import {
   resetSppSignApprovalsForTests,
   sppSignApprovalCount,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
+import {
+  mintSppOperatorApproval,
+  resetSppOperatorApprovalsForTests,
+  sppOperatorApprovalCount,
+} from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
+import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
+import { Networks } from '@stellar/stellar-sdk';
 
 vi.mock('webextension-polyfill', () => ({
   default: {
@@ -211,5 +218,51 @@ describe('sppAccountHandlers IPC', () => {
       resetSppBroadcastGateForTests();
       resetSppSignApprovalsForTests();
     }
+  });
+
+  it('keeps registration held when gates are off even with a valid operator approval', async () => {
+    resetSppBroadcastGateForTests();
+    resetSppSignApprovalsForTests();
+    resetSppOperatorApprovalsForTests();
+    const domain = getNethermindPublicTestnetContractConfig().kdf_domain;
+    const fields = handlerDerivationFields(domain);
+    const address = 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6';
+    const approvalId = mintSppOperatorApproval({
+      action: 'register_public_keys',
+      account: address,
+      networkPassphrase: Networks.TESTNET,
+      generation: 3,
+      registryContractId: getNethermindPublicTestnetContractConfig().public_key_registry,
+      poolContractId: null,
+      amountStroops: null,
+      recipient: null,
+      maxFeeStroops: maxFeeStroopsForOperation('register_public_keys'),
+      paymentApprovalId: null,
+      economicsDigestHex: null,
+      registerNoteKeyHex: fields.noteKeyHex,
+      registerEncryptionKeyHex: fields.encryptionKeyHex,
+    });
+    const trusted = {
+      id: 'test-extension-id',
+      url: 'chrome-extension://test-extension-id/popup.html',
+      frameId: 0,
+    };
+    await expect(
+      createSppRegisterPublicKeysHandler({
+        resolveAccount: async () => address,
+      })({
+        acknowledgeBroadcast: true,
+        ...fields,
+        operatorApprovalId: approvalId,
+        prepareGeneration: 3,
+      }, trusted as never),
+    ).rejects.toMatchObject({
+      name: 'UNAUTHORIZED',
+      code: 'BROADCAST_AWAITING_APPROVAL',
+    });
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(sppSignApprovalCount()).toBe(0);
+    expect(sppOperatorApprovalCount()).toBe(1);
+    resetSppOperatorApprovalsForTests();
   });
 });

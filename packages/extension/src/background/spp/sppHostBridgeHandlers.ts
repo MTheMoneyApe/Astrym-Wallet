@@ -17,6 +17,7 @@ import {
   waitForSppKeyDerivationApproval,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
+import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
@@ -454,12 +455,14 @@ export async function handleSppHostSignRequest(
           nym.mode !== 'nym' || !nym.connected || !isSppTestnetBroadcastAuthorized()) {
         revokeSppSignApprovals(address);
         revokeSppPaymentApprovals(address);
+        revokeSppOperatorApprovals(address);
         throw new Error('SPP signing session expired or disconnected');
       }
     };
     if (!kdfApprovalToken && !storageUnlockToken && !isSppTestnetBroadcastAuthorized()) {
       const revoked = revokeSppSignApprovals();
       revokeSppPaymentApprovals();
+      revokeSppOperatorApprovals();
       return {
         channel: SPP_HOST_BRIDGE_CHANNEL,
         type: 'SPP_HOST_SIGN_RESULT',
@@ -672,6 +675,7 @@ export async function handleSppHostNymFetchRequest(
       if (rpcClass === 'send' || rpcClass === 'mixed') {
         revokeSppSignApprovals();
         revokeSppPaymentApprovals();
+        revokeSppOperatorApprovals();
       }
       return {
         channel: SPP_HOST_BRIDGE_CHANNEL,

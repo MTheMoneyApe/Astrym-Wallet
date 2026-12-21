@@ -736,6 +736,32 @@ export const MessageSchemas = {
       approved: z.literal(true),
     }),
   },
+  SPP_MINT_OPERATOR_APPROVAL: {
+    request: z.object({
+      userConfirmed: z.literal(true),
+      prepareGeneration: z.number().int().positive(),
+      action: z.enum(['register_public_keys', 'deposit', 'transfer', 'withdraw']),
+      account: z.string().min(56).max(56),
+      networkPassphrase: z.string().min(1).max(128),
+      maxFeeStroops: z.string().regex(/^[1-9][0-9]*$/),
+      registryContractId: z.string().min(56).max(56).nullable().optional(),
+      poolContractId: z.string().min(56).max(56).nullable().optional(),
+      amountStroops: z.string().regex(/^[1-9][0-9]*$/).nullable().optional(),
+      recipient: z.string().min(56).max(56).nullable().optional(),
+      paymentApprovalId: z.string().uuid().nullable().optional(),
+      economicsDigestHex: z.string().regex(/^[0-9a-fA-F]{64}$/).nullable().optional(),
+      registerNoteKeyHex: z.string().regex(/^[0-9a-fA-F]{64}$/).nullable().optional(),
+      registerEncryptionKeyHex: z.string().regex(/^[0-9a-fA-F]{64}$/).nullable().optional(),
+      paymentIntent: z.unknown().optional(),
+    }),
+    response: z.object({
+      approvalId: z.string().uuid(),
+      challengeHex: z.string().regex(/^[0-9a-f]{64}$/),
+      expiresAtMs: z.number().int().positive(),
+      broadcastAuthorized: z.literal(false),
+      paymentsAvailable: z.literal(false),
+    }),
+  },
   SPP_AUTHORIZE_STORAGE_UNLOCK: {
     request: z.object({
       message: z.string().min(1).max(2_000),
@@ -771,6 +797,9 @@ export const MessageSchemas = {
       freshSequence: z.string().regex(/^[0-9]+$/).optional(),
       /** Post-confirm Horizon sequence used when host confirms advancement. */
       nextFreshSequence: z.string().regex(/^[0-9]+$/).optional(),
+      operatorApprovalId: z.string().uuid().optional(),
+      paymentApprovalId: z.string().uuid().optional(),
+      prepareGeneration: z.number().int().positive().optional(),
     }),
     response: z.object({
       operation: z.enum(['deposit', 'transfer', 'withdraw']),
@@ -820,6 +849,9 @@ export const MessageSchemas = {
       noteKeyProofHex: z.string().regex(/^(?:[0-9a-fA-F]{2})+$/),
       encryptionKeySignatureHex: z.string().regex(/^[0-9a-fA-F]{128}$/),
       ownerSignatureHex: z.string().regex(/^[0-9a-fA-F]{128}$/),
+      /** Single-use Testnet operator approval. Absent keeps registration held. */
+      operatorApprovalId: z.string().uuid().optional(),
+      prepareGeneration: z.number().int().positive().optional(),
     }),
     response: z.object({
       txHash: z.string().nullable(),
