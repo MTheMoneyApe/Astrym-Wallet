@@ -172,10 +172,6 @@ async function main() {
       currentStep = steps.includes('deposit') ? 'deposit' : 'transfer';
       accountA = await openAccount(client, config.walletA, config.networkPassphrase);
     }
-    if (steps.includes('transfer') || steps.includes('withdraw')) {
-      currentStep = steps.includes('transfer') ? 'transfer' : 'withdraw';
-      accountB = await openAccount(client, config.walletB, config.networkPassphrase);
-    }
 
     for (const step of steps) {
       currentStep = step;
@@ -189,6 +185,8 @@ async function main() {
           accountA = await openAccount(client, config.walletA, config.networkPassphrase);
         }
         const pool = await accountA.pool({ poolContract: config.poolContractId });
+        // Recipient is wallet B's public G-address only. Transfer must not open
+        // wallet B or request a wallet B KDF/signature.
         txHashes.push(...hashesOf(await pool.transfer(config.walletB, amount), 'transfer'));
       } else if (step === 'withdraw') {
         setStatus('withdraw');

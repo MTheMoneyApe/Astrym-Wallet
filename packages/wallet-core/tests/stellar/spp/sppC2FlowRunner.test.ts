@@ -191,12 +191,16 @@ type C2RunnerModule = {
   C2_RUN_TOKEN_HEADER: string;
   C2_MAX_BODY_BYTES: number;
   C2_SECURITY_HEADERS: Record<string, string>;
+  C2_MAX_TX_SIGNATURES_PER_STEP: number;
+  expectedSignerForStep: (step: string, walletA: string, walletB: string) => string;
   createC2SignSession: (step?: string) => {
     txSigns: number;
     messageSigns: number;
     authSigns: number;
     maxTxSigns: number;
     maxAuthSigns: number;
+    maxMessageSigns: number;
+    perStep: Record<string, { txSigns: number; authSigns: number; messageSigns: number }>;
   };
   createC2RunToken: () => string;
   assertC2BearerToken: (provided: unknown, expected: string) => void;
@@ -218,6 +222,8 @@ type C2RunnerModule = {
       authSigns: number;
       maxTxSigns: number;
       maxAuthSigns: number;
+      maxMessageSigns: number;
+      perStep: Record<string, { txSigns: number; authSigns: number; messageSigns: number }>;
     },
     intent: {
       amountStroops: bigint;
@@ -378,6 +384,8 @@ function buildPaymentAuthXdr(input: {
   sender: string;
   step: 'deposit' | 'transfer' | 'withdraw';
   walletB: string;
+  networkPassphrase?: string;
+  withAddress?: string;
 }): string {
   const amount = LOGICAL_AMOUNT;
   const extAmount = input.step === 'deposit'
@@ -397,9 +405,21 @@ function buildPaymentAuthXdr(input: {
     recipient,
     tokenTransfer: input.step === 'deposit',
   }).rootInvocation;
+  const networkId = hash(Buffer.from(input.networkPassphrase ?? Networks.TESTNET));
+  if (input.withAddress) {
+    return xdr.HashIdPreimage.envelopeTypeSorobanAuthorizationWithAddress(
+      new xdr.HashIdPreimageSorobanAuthorizationWithAddress({
+        networkId,
+        nonce: xdr.Int64.fromString('1'),
+        signatureExpirationLedger: 100,
+        address: Address.fromString(input.withAddress).toScAddress(),
+        invocation,
+      }),
+    ).toXDR('base64');
+  }
   return xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
     new xdr.HashIdPreimageSorobanAuthorization({
-      networkId: hash(Buffer.from(Networks.TESTNET)),
+      networkId,
       nonce: xdr.Int64.fromString('1'),
       signatureExpirationLedger: 100,
       invocation,
@@ -420,6 +440,8 @@ describe('Phase C · C2 runner review fixes', () => {
       'https://bootnode.example/spp',
     );
     expect(() => runner.parseArgs(['--step', 'register'])).toThrow(/step must be/);
+    expect(() => runner.parseArgs(['--dry-run', '--execute'])).toThrow(/cannot combine --execute with --dry-run/);
+    expect(() => runner.parseArgs(['--execute', '--dry-run'])).toThrow(/cannot combine --execute with --dry-run/);
     expect(runner.parseAmountXlm('1').amountStroops).toBe(10_000_000n);
     expect(() => runner.parseAmountXlm('11')).toThrow(/100000000 stroops/);
     expect(runner.assertC2BootnodeUrl(null)).toBeNull();
@@ -695,6 +717,8 @@ async function runHostWithMockSdk(input: {
   transferCalled: boolean;
   withdrawCalled: boolean;
   registerPublicKeysCalled: boolean;
+  openedAccounts: string[];
+  signRequests: Array<{ signerAddress?: string; step?: string; kind?: string }>;
 }> {
   const dir = mkdtempSync(join(tmpdir(), 'spp-c2-host-'));
   const hostPath = join(dir, 'host.mjs');
@@ -721,6 +745,7 @@ async function runHostWithMockSdk(input: {
   let transferCalled = false;
   let withdrawCalled = false;
   let registerPublicKeysCalled = false;
+  const openedAccounts: string[] = [];
   const postedBodies: string[] = [];
   let result: { ok?: boolean; error?: string; txHashes?: string[] } | null = null;
 
@@ -756,28 +781,40 @@ async function runHostWithMockSdk(input: {
         clientNew = options;
         if (input.failClient) throw new Error('client boom');
         return {
-          account: async () => ({
-            derivePrivacyKeys: async () => undefined,
-            isRegistered: async () => true,
-            registerPublicKeys: async () => {
-              registerPublicKeysCalled = true;
-              return 'ab'.repeat(32);
-            },
-            pool: async () => ({
-              deposit: async () => {
-                depositCalled = true;
-                return { status: 'ok', hashes: ['aa'.repeat(32)] };
+          account: async (
+            options: { userAddress?: string },
+            signer?: { signMessage?: (message: string) => Promise<unknown> },
+          ) => {
+            openedAccounts.push(String(options?.userAddress ?? ''));
+            return {
+              derivePrivacyKeys: async () => {
+                if (signer?.signMessage) {
+                  await signer.signMessage(
+                    'Privacy Pool Key Derivation [v3] (Nethermind)\nWARNING: signing this gives full control of your private funds. Only sign in the Stellar Private Payments app or CLI.',
+                  );
+                }
               },
-              transfer: async () => {
-                transferCalled = true;
-                return { status: 'ok', hashes: ['bb'.repeat(32)] };
+              isRegistered: async () => true,
+              registerPublicKeys: async () => {
+                registerPublicKeysCalled = true;
+                return 'ab'.repeat(32);
               },
-              withdraw: async () => {
-                withdrawCalled = true;
-                return { status: 'ok', hashes: ['cc'.repeat(32)] };
-              },
-            }),
-          }),
+              pool: async () => ({
+                deposit: async () => {
+                  depositCalled = true;
+                  return { status: 'ok', hashes: ['aa'.repeat(32)] };
+                },
+                transfer: async () => {
+                  transferCalled = true;
+                  return { status: 'ok', hashes: ['bb'.repeat(32)] };
+                },
+                withdraw: async () => {
+                  withdrawCalled = true;
+                  return { status: 'ok', hashes: ['cc'.repeat(32)] };
+                },
+              }),
+            };
+          },
           sync: async () => {
             syncCalled = true;
           },
@@ -835,6 +872,16 @@ async function runHostWithMockSdk(input: {
       transferCalled,
       withdrawCalled,
       registerPublicKeysCalled,
+      openedAccounts,
+      signRequests: postedBodies
+        .map((body) => {
+          try {
+            return JSON.parse(body) as { signerAddress?: string; step?: string; kind?: string };
+          } catch {
+            return {};
+          }
+        })
+        .filter((entry) => typeof entry.kind === 'string'),
     };
   } finally {
     crypto.getRandomValues = originalGetRandomValues;
@@ -882,5 +929,181 @@ describe('Phase C · C2 flow host Storage.open', () => {
     expect(run.withdrawCalled).toBe(true);
     expect(run.registerPublicKeysCalled).toBe(false);
     expect(run.result?.txHashes).toEqual(['aa'.repeat(32), 'bb'.repeat(32), 'cc'.repeat(32)]);
+  });
+});
+
+describe('Phase C · C2 review fixes', () => {
+  it('rejects --dry-run combined with --execute in either order', () => {
+    const dryThenExec = runRunner(['--dry-run', '--execute', '--step', 'deposit']);
+    expect(dryThenExec.status).not.toBe(0);
+    expect(combined(dryThenExec)).toMatch(/cannot combine --execute with --dry-run/);
+    expect(combined(dryThenExec)).not.toContain('mode=execute');
+
+    const execThenDry = runRunner(['--execute', '--dry-run', '--step', 'deposit']);
+    expect(execThenDry.status).not.toBe(0);
+    expect(combined(execThenDry)).toMatch(/cannot combine --execute with --dry-run/);
+    expect(combined(execThenDry)).not.toContain('mode=execute');
+  });
+
+  it('never requests a wallet B signature for --step transfer', async () => {
+    const run = await runHostWithMockSdk({ step: 'transfer' });
+    expect(run.result?.ok).toBe(true);
+    expect(run.transferCalled).toBe(true);
+    expect(run.openedAccounts).toEqual([FAKE_ADDRESS]);
+    expect(run.signRequests.every((entry) => entry.signerAddress !== HOST_WALLET_B)).toBe(true);
+    expect(run.signRequests.some((entry) => entry.signerAddress === FAKE_ADDRESS && entry.step === 'transfer')).toBe(true);
+  });
+
+  it('opens wallet B only under withdraw for --step all and matches expectedSignerForStep', async () => {
+    const runner = await loadRunner();
+    const run = await runHostWithMockSdk({ step: 'all' });
+    expect(run.result?.ok).toBe(true);
+    expect(run.openedAccounts).toEqual([FAKE_ADDRESS, HOST_WALLET_B]);
+    const walletBSigns = run.signRequests.filter((entry) => entry.signerAddress === HOST_WALLET_B);
+    expect(walletBSigns.length).toBeGreaterThan(0);
+    expect(walletBSigns.every((entry) => entry.step === 'withdraw')).toBe(true);
+    expect(runner.expectedSignerForStep('deposit', FAKE_ADDRESS, HOST_WALLET_B)).toBe(FAKE_ADDRESS);
+    expect(runner.expectedSignerForStep('transfer', FAKE_ADDRESS, HOST_WALLET_B)).toBe(FAKE_ADDRESS);
+    expect(runner.expectedSignerForStep('withdraw', FAKE_ADDRESS, HOST_WALLET_B)).toBe(HOST_WALLET_B);
+    for (const entry of run.signRequests) {
+      expect(entry.step).toBeDefined();
+      expect(entry.signerAddress).toBe(
+        runner.expectedSignerForStep(entry.step ?? '', FAKE_ADDRESS, HOST_WALLET_B),
+      );
+    }
+  });
+
+  it('rejects a Mainnet auth networkId and a wrong WithAddress signer', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const walletA = Keypair.random();
+    const walletB = Keypair.random();
+    const wallets = [
+      { address: walletA.publicKey(), secret: walletA.secret() },
+      { address: walletB.publicKey(), secret: walletB.secret() },
+    ];
+    const intent = {
+      amountStroops: LOGICAL_AMOUNT,
+      walletA: walletA.publicKey(),
+      walletB: walletB.publicKey(),
+      allowedSteps: ['deposit', 'transfer', 'withdraw'],
+    };
+
+    await expect(runner.signRequest(sdk, wallets, {
+      kind: 'auth_entry',
+      input: buildPaymentAuthXdr({
+        sender: walletA.publicKey(),
+        step: 'deposit',
+        walletB: walletB.publicKey(),
+        networkPassphrase: Networks.PUBLIC,
+      }),
+      step: 'deposit',
+      signerAddress: walletA.publicKey(),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC2SignSession('deposit'), intent)).rejects.toThrow(/networkId is not Stellar Testnet/);
+
+    await expect(runner.signRequest(sdk, wallets, {
+      kind: 'auth_entry',
+      input: buildPaymentAuthXdr({
+        sender: walletA.publicKey(),
+        step: 'deposit',
+        walletB: walletB.publicKey(),
+        withAddress: walletB.publicKey(),
+      }),
+      step: 'deposit',
+      signerAddress: walletA.publicKey(),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC2SignSession('deposit'), intent)).rejects.toThrow(/does not match the bound signer/);
+  });
+
+  it('keeps per-step signing budgets so one step cannot consume another step', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const walletA = Keypair.random();
+    const walletB = Keypair.random();
+    const wallets = [
+      { address: walletA.publicKey(), secret: walletA.secret() },
+      { address: walletB.publicKey(), secret: walletB.secret() },
+    ];
+    const intent = {
+      amountStroops: LOGICAL_AMOUNT,
+      walletA: walletA.publicKey(),
+      walletB: walletB.publicKey(),
+      allowedSteps: ['deposit', 'transfer', 'withdraw'],
+    };
+    const session = runner.createC2SignSession('all');
+    const depositXdr = buildPaymentXdr(walletA, { step: 'deposit', walletB: walletB.publicKey() });
+    for (let i = 0; i < runner.C2_MAX_TX_SIGNATURES_PER_STEP; i += 1) {
+      await runner.signRequest(sdk, wallets, {
+        kind: 'transaction',
+        input: depositXdr,
+        step: 'deposit',
+        signerAddress: walletA.publicKey(),
+        opts: { networkPassphrase: TESTNET_PASSPHRASE },
+      }, TESTNET_PASSPHRASE, session, intent);
+    }
+    await expect(runner.signRequest(sdk, wallets, {
+      kind: 'transaction',
+      input: depositXdr,
+      step: 'deposit',
+      signerAddress: walletA.publicKey(),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session, intent)).rejects.toThrow(/deposit transaction signature cap exceeded/);
+
+    await runner.signRequest(sdk, wallets, {
+      kind: 'transaction',
+      input: buildPaymentXdr(walletA, { step: 'transfer', walletB: walletB.publicKey() }),
+      step: 'transfer',
+      signerAddress: walletA.publicKey(),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, session, intent);
+    expect(session.perStep['transfer']?.txSigns).toBe(1);
+  });
+
+  it('rejects an unexpected operation source', async () => {
+    const runner = await loadRunner();
+    const sdk = await import('@stellar/stellar-sdk');
+    const walletA = Keypair.random();
+    const walletB = Keypair.random();
+    const wallets = [
+      { address: walletA.publicKey(), secret: walletA.secret() },
+      { address: walletB.publicKey(), secret: walletB.secret() },
+    ];
+    const intent = {
+      amountStroops: LOGICAL_AMOUNT,
+      walletA: walletA.publicKey(),
+      walletB: walletB.publicKey(),
+      allowedSteps: ['deposit'],
+    };
+    const amount = LOGICAL_AMOUNT;
+    const extAmount = amount + POOL_FEE;
+    const recipient = walletA.publicKey();
+    const xdrWithSource = new TransactionBuilder(new Account(walletA.publicKey(), '10'), {
+      fee: '100',
+      networkPassphrase: Networks.TESTNET,
+    }).addOperation(Operation.invokeContractFunction({
+      contract: POOL,
+      function: 'transact',
+      args: [
+        dummyProof(),
+        extData(extAmount, recipient),
+        Address.fromString(walletA.publicKey()).toScVal(),
+      ],
+      auth: [paymentAuth({
+        sender: walletA.publicKey(),
+        extAmount,
+        recipient,
+        tokenTransfer: true,
+      })],
+      source: walletB.publicKey(),
+    })).setTimeout(30).build().toXDR();
+
+    await expect(runner.signRequest(sdk, wallets, {
+      kind: 'transaction',
+      input: xdrWithSource,
+      step: 'deposit',
+      signerAddress: walletA.publicKey(),
+      opts: { networkPassphrase: TESTNET_PASSPHRASE },
+    }, TESTNET_PASSPHRASE, runner.createC2SignSession('deposit'), intent)).rejects.toThrow(/operation source does not match/);
   });
 });

@@ -50,7 +50,8 @@ export const C2_DEFAULT_AMOUNT_XLM = '1';
 export const C2_MAX_AMOUNT_STROOPS = 100_000_000n;
 export const C2_STROOPS_PER_XLM = 10_000_000n;
 export const C2_MAX_TX_SIGNATURES_PER_STEP = 4;
-export const C2_MAX_MESSAGE_SIGNATURES = 8;
+export const C2_MAX_MESSAGE_SIGNATURES_PER_STEP = 4;
+export const C2_MAX_MESSAGE_SIGNATURES = 12;
 export const C2_MAX_AUTH_SIGNATURES_PER_STEP = 8;
 export const C2_RUN_TOKEN_HEADER = 'x-c2-run-token';
 export const C2_MAX_BODY_BYTES = 256 * 1024;
@@ -308,6 +309,7 @@ export function resolveAuthorization(input) {
 export function parseArgs(argv) {
   const out = {
     dryRun: true,
+    dryRunExplicit: false,
     execute: false,
     step: 'all',
     stepExplicit: false,
@@ -327,11 +329,11 @@ export function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--dry-run') {
       out.dryRun = true;
+      out.dryRunExplicit = true;
       continue;
     }
     if (arg === '--execute') {
       out.execute = true;
-      out.dryRun = false;
       continue;
     }
     if (arg === '--step') {
@@ -386,8 +388,11 @@ export function parseArgs(argv) {
     throw new C2RunnerError(`unknown argument ${arg}`);
   }
 
-  if (out.execute && out.dryRun) {
-    throw new C2RunnerError('cannot combine --execute with dry-run');
+  if (out.execute && out.dryRunExplicit) {
+    throw new C2RunnerError('cannot combine --execute with --dry-run');
+  }
+  if (out.execute) {
+    out.dryRun = false;
   }
   if (!C2_STEPS.includes(out.step)) {
     throw new C2RunnerError('step must be deposit, transfer, withdraw, or all');
@@ -644,7 +649,57 @@ export function createC2SignSession(step = 'all') {
     authSigns: 0,
     maxTxSigns: steps * C2_MAX_TX_SIGNATURES_PER_STEP,
     maxAuthSigns: steps * C2_MAX_AUTH_SIGNATURES_PER_STEP,
+    maxMessageSigns: steps * C2_MAX_MESSAGE_SIGNATURES_PER_STEP,
+    maxTxSignsPerStep: C2_MAX_TX_SIGNATURES_PER_STEP,
+    maxAuthSignsPerStep: C2_MAX_AUTH_SIGNATURES_PER_STEP,
+    maxMessageSignsPerStep: C2_MAX_MESSAGE_SIGNATURES_PER_STEP,
+    perStep: {
+      deposit: { txSigns: 0, authSigns: 0, messageSigns: 0 },
+      transfer: { txSigns: 0, authSigns: 0, messageSigns: 0 },
+      withdraw: { txSigns: 0, authSigns: 0, messageSigns: 0 },
+    },
   };
+}
+
+function consumeStepBudget(session, step, kind) {
+  const bucket = session?.perStep?.[step];
+  if (!bucket) {
+    throw new C2RunnerError('C2 sign session is missing a per-step budget');
+  }
+  if (kind === 'transaction') {
+    if (bucket.txSigns >= session.maxTxSignsPerStep) {
+      throw new C2RunnerError(`C2 ${step} transaction signature cap exceeded`);
+    }
+    if (session.txSigns >= session.maxTxSigns) {
+      throw new C2RunnerError('C2 transaction signature cap exceeded');
+    }
+    bucket.txSigns += 1;
+    session.txSigns += 1;
+    return;
+  }
+  if (kind === 'auth_entry') {
+    if (bucket.authSigns >= session.maxAuthSignsPerStep) {
+      throw new C2RunnerError(`C2 ${step} auth signature cap exceeded`);
+    }
+    if (session.authSigns >= session.maxAuthSigns) {
+      throw new C2RunnerError('C2 auth signature cap exceeded');
+    }
+    bucket.authSigns += 1;
+    session.authSigns += 1;
+    return;
+  }
+  if (kind === 'message') {
+    if (bucket.messageSigns >= session.maxMessageSignsPerStep) {
+      throw new C2RunnerError(`C2 ${step} message signature cap exceeded`);
+    }
+    if (session.messageSigns >= session.maxMessageSigns) {
+      throw new C2RunnerError('C2 message signature cap exceeded');
+    }
+    bucket.messageSigns += 1;
+    session.messageSigns += 1;
+    return;
+  }
+  throw new C2RunnerError('signer refused an unknown signature kind');
 }
 
 export function createC2RunToken() {
@@ -683,10 +738,65 @@ function assertPoolContract(contractId) {
   }
 }
 
-function expectedSignerForStep(step, walletA, walletB) {
+export function expectedSignerForStep(step, walletA, walletB) {
   if (step === 'deposit' || step === 'transfer') return walletA;
   if (step === 'withdraw') return walletB;
   throw new C2RunnerError('signer refused an unexpected payment step');
+}
+
+function wipeKeypair(keypair) {
+  if (!keypair) return;
+  try {
+    const raw = keypair.rawSecretKey();
+    if (raw && typeof raw.fill === 'function') raw.fill(0);
+  } catch {
+    // Best-effort wipe; never print key material.
+  }
+}
+
+function hashBytes(value) {
+  if (value instanceof Uint8Array) return value;
+  if (Buffer.isBuffer(value)) return new Uint8Array(value);
+  if (value && typeof value === 'object' && typeof value.toXDR === 'function') {
+    const raw = value.toXDR('raw');
+    return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+  }
+  throw new C2RunnerError('auth preimage networkId is not a recognizable hash');
+}
+
+function bytesEqual(left, right) {
+  if (left.byteLength !== right.byteLength) return false;
+  return timingSafeEqual(Buffer.from(left), Buffer.from(right));
+}
+
+function assertAuthNetworkAndAddress(sdk, typeName, value, boundAccount) {
+  const expectedNetworkId = createHash('sha256').update(C2_TESTNET_PASSPHRASE, 'utf8').digest();
+  const got = hashBytes(value?.networkId);
+  if (!bytesEqual(got, expectedNetworkId)) {
+    throw new C2RunnerError('auth preimage networkId is not Stellar Testnet');
+  }
+  if (typeName === 'envelopeTypeSorobanAuthorizationWithAddress' || value?.address) {
+    if (!value?.address) {
+      throw new C2RunnerError('auth preimage WithAddress is missing address');
+    }
+    let address;
+    try {
+      address = sdk.Address.fromScAddress(value.address).toString();
+    } catch {
+      throw new C2RunnerError('auth preimage address is not a recognizable ScAddress');
+    }
+    if (address !== boundAccount) {
+      throw new C2RunnerError('auth preimage address does not match the bound signer');
+    }
+  }
+}
+
+function assertOperationSource(op, boundAccount) {
+  const source = op?.source;
+  if (source == null || source === '') return;
+  if (source !== boundAccount) {
+    throw new C2RunnerError('operation source does not match the bound account');
+  }
 }
 
 function decodeNative(sdk, value, label) {
@@ -857,6 +967,7 @@ export function assertC2FlowTransaction(sdk, input, passphrase, boundAccount, in
     throw new C2RunnerError(`transaction fee (${fee} stroops) exceeds the C2 ceiling of ${C2_MAX_FEE_STROOPS} stroops`);
   }
   const op = parsed.operations[0];
+  assertOperationSource(op, boundAccount);
   if (op?.type !== 'invokeHostFunction') {
     throw new C2RunnerError('operation is not invokeHostFunction');
   }
@@ -932,6 +1043,7 @@ export function assertC2FlowAuthEntry(sdk, input, passphrase, boundAccount, inte
     throw new C2RunnerError('auth preimage is not a Soroban authorization');
   }
   const value = preimage.value ?? preimage.sorobanAuthorization?.() ?? preimage.sorobanAuthorizationWithAddress?.();
+  assertAuthNetworkAndAddress(sdk, typeName, value, boundAccount);
   const invocation = value?.invocation;
   if (!invocation) {
     throw new C2RunnerError('auth invocation is not a contract function');
@@ -955,47 +1067,51 @@ function resolveSignKeypair(sdk, wallets, signerAddress) {
   if (!selected?.secret) {
     throw new C2RunnerError('signer address is not one of the bound C2 wallets');
   }
-  const keypair = sdk.Keypair.fromSecret(selected.secret);
-  if (keypair.publicKey() !== selected.address) {
-    throw new C2RunnerError('wallet public address does not match the loaded key');
+  let keypair;
+  try {
+    keypair = sdk.Keypair.fromSecret(selected.secret);
+    if (keypair.publicKey() !== selected.address) {
+      throw new C2RunnerError('wallet public address does not match the loaded key');
+    }
+    return keypair;
+  } catch (error) {
+    wipeKeypair(keypair);
+    throw error;
   }
-  return keypair;
 }
 
 export async function signRequest(sdk, wallets, body, passphrase, session, intent) {
-  const kind = body?.kind;
-  const input = body?.input;
-  if (typeof input !== 'string' || input.length === 0) {
-    throw new C2RunnerError('sign request is missing input');
-  }
-  if (passphrase !== C2_TESTNET_PASSPHRASE) {
-    throw new C2RunnerError('signer refused a non-Testnet passphrase');
-  }
-  const optsPassphrase = body?.opts?.networkPassphrase;
-  if (optsPassphrase && optsPassphrase !== C2_TESTNET_PASSPHRASE) {
-    throw new C2RunnerError('signer refused a non-Testnet passphrase');
-  }
-  const step = body?.step;
-  if (step !== 'deposit' && step !== 'transfer' && step !== 'withdraw') {
-    throw new C2RunnerError('sign request is missing a payment step');
-  }
-  if (intent.allowedSteps && !intent.allowedSteps.includes(step)) {
-    throw new C2RunnerError('sign request step is outside the approved C2 run');
-  }
-  const signerAddress = typeof body?.signerAddress === 'string' ? body.signerAddress : '';
-  const expected = expectedSignerForStep(step, intent.walletA, intent.walletB);
-  if (signerAddress !== expected) {
-    throw new C2RunnerError('signer address does not match the wallet bound to this step');
-  }
-  const keypair = resolveSignKeypair(sdk, wallets, signerAddress);
-  const stepIntent = { ...intent, step };
+  let keypair = null;
   try {
+    const kind = body?.kind;
+    const input = body?.input;
+    if (typeof input !== 'string' || input.length === 0) {
+      throw new C2RunnerError('sign request is missing input');
+    }
+    if (passphrase !== C2_TESTNET_PASSPHRASE) {
+      throw new C2RunnerError('signer refused a non-Testnet passphrase');
+    }
+    const optsPassphrase = body?.opts?.networkPassphrase;
+    if (optsPassphrase && optsPassphrase !== C2_TESTNET_PASSPHRASE) {
+      throw new C2RunnerError('signer refused a non-Testnet passphrase');
+    }
+    const step = body?.step;
+    if (step !== 'deposit' && step !== 'transfer' && step !== 'withdraw') {
+      throw new C2RunnerError('sign request is missing a payment step');
+    }
+    if (intent.allowedSteps && !intent.allowedSteps.includes(step)) {
+      throw new C2RunnerError('sign request step is outside the approved C2 run');
+    }
+    const signerAddress = typeof body?.signerAddress === 'string' ? body.signerAddress : '';
+    const expected = expectedSignerForStep(step, intent.walletA, intent.walletB);
+    if (signerAddress !== expected) {
+      throw new C2RunnerError('signer address does not match the wallet bound to this step');
+    }
+    keypair = resolveSignKeypair(sdk, wallets, signerAddress);
+    const stepIntent = { ...intent, step };
     if (kind === 'message') {
-      if (session.messageSigns >= C2_MAX_MESSAGE_SIGNATURES) {
-        throw new C2RunnerError('C2 message signature cap exceeded');
-      }
       assertC2SignMessage(input);
-      session.messageSigns += 1;
+      consumeStepBudget(session, step, 'message');
       const signature = keypair.sign(sep53Digest(input));
       return {
         signedMessage: Buffer.from(signature).toString('base64'),
@@ -1003,9 +1119,6 @@ export async function signRequest(sdk, wallets, body, passphrase, session, inten
       };
     }
     if (kind === 'transaction') {
-      if (session.txSigns >= session.maxTxSigns) {
-        throw new C2RunnerError('C2 transaction signature cap exceeded');
-      }
       const parsed = assertC2FlowTransaction(sdk, input, passphrase, keypair.publicKey(), stepIntent);
       if (parsed instanceof sdk.FeeBumpTransaction) {
         throw new C2RunnerError('fee-bump transactions are not allowed');
@@ -1013,7 +1126,7 @@ export async function signRequest(sdk, wallets, body, passphrase, session, inten
       if (parsed.source !== keypair.publicKey()) {
         throw new C2RunnerError('transaction source does not match the bound account');
       }
-      session.txSigns += 1;
+      consumeStepBudget(session, step, 'transaction');
       parsed.sign(keypair);
       return {
         signedTxXdr: parsed.toXDR(),
@@ -1021,11 +1134,8 @@ export async function signRequest(sdk, wallets, body, passphrase, session, inten
       };
     }
     if (kind === 'auth_entry') {
-      if (session.authSigns >= session.maxAuthSigns) {
-        throw new C2RunnerError('C2 auth signature cap exceeded');
-      }
       const preimage = assertC2FlowAuthEntry(sdk, input, passphrase, keypair.publicKey(), stepIntent);
-      session.authSigns += 1;
+      consumeStepBudget(session, step, 'auth_entry');
       const digest = sdk.hash(preimage.toXDR());
       const signature = keypair.sign(digest);
       return {
@@ -1035,12 +1145,7 @@ export async function signRequest(sdk, wallets, body, passphrase, session, inten
     }
     throw new C2RunnerError('signer refused an unknown signature kind');
   } finally {
-    try {
-      const raw = keypair.rawSecretKey();
-      if (raw && typeof raw.fill === 'function') raw.fill(0);
-    } catch {
-      // Best-effort wipe; never print key material.
-    }
+    wipeKeypair(keypair);
   }
 }
 
@@ -1208,15 +1313,14 @@ async function runBrowserHost(input) {
     { address: input.walletB, secret: input.secretB },
   ];
   for (const wallet of wallets) {
-    const keypair = sdk.Keypair.fromSecret(wallet.secret);
-    if (keypair.publicKey() !== wallet.address) {
-      throw new C2RunnerError('wallet public address does not match the loaded key');
-    }
+    let keypair;
     try {
-      const raw = keypair.rawSecretKey();
-      if (raw && typeof raw.fill === 'function') raw.fill(0);
-    } catch {
-      // Best-effort wipe; never print key material.
+      keypair = sdk.Keypair.fromSecret(wallet.secret);
+      if (keypair.publicKey() !== wallet.address) {
+        throw new C2RunnerError('wallet public address does not match the loaded key');
+      }
+    } finally {
+      wipeKeypair(keypair);
     }
   }
 
