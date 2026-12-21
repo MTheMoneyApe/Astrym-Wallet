@@ -1,0 +1,42 @@
+name: SPP E6 built-WASM tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Action pins match T9 regression. WASM compile uses the same content-addressed
+# Cargo/Rustup homes as the SPP webapp build so the versioned manifest pins hold.
+# actions/checkout v7.0.1 3d3c42e5aac5ba805825da76410c181273ba90b1
+# actions/setup-node v7.1.0 949feb2413d6458794dcd2491c4babbbce0c15c1
+# pnpm/action-setup v6.1.1 73e46992e05b19abd31f2f3c20e0e7370d762115
+# Runner ubuntu-24.04. Node 22.23.4 and pnpm 10.33.4.
+
+jobs:
+  spp-e6-built-wasm:
+    name: spp-e6-built-wasm
+    runs-on: ubuntu-24.04
+    env:
+      SPP_BUILD_ROOT: /tmp/spp-path-a/cache
+      SPP_SDK_ROOT: /tmp/spp-path-a/cache/stellar-private-payments/sdk/web
+      CARGO_HOME: /tmp/spp-path-a/cargo
+      RUSTUP_HOME: /tmp/spp-path-a/rustup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.23.4
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build compiled SPP WASM runtime
+        run: bash scripts/prepare-spp-runtime.sh
+      - name: Run built-WASM SPP tests
+        run: bash .github/ci/e6-built-wasm-tests.sh
