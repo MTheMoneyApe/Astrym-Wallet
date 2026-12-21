@@ -9,6 +9,7 @@ type Session = {
   generation: number;
   permit: ReturnType<typeof openRegistrationPermit>;
   assertLive: () => Promise<void>;
+  checkGeneration?: () => Promise<void>;
   envelope?: string;
   hash?: string;
   reserved?: boolean;
@@ -46,19 +47,20 @@ export async function withRegistrationSession<T>(
   }
 }
 
-export function recordRegistrationEnvelope(session: Session, envelope: string) {
+export function recordRegistrationEnvelope(session: Session, envelope: string, checkGeneration: () => Promise<void>) {
   if (session !== current || session.envelope || session.submitted) throw new Error('Unexpected registration envelope');
   assertRegistrationPermit(session.permit, session.account);
   claimSignedRegistration(session.permit, session.account, envelope);
   const tx = TransactionBuilder.fromXDR(envelope, Networks.TESTNET);
   session.hash = Array.from(tx.hash(), byte => byte.toString(16).padStart(2, '0')).join('');
+  session.checkGeneration = checkGeneration;
   session.envelope = envelope;
 }
 
 // Reserve before awaiting to prevent concurrent resubmission. Never retry a timeout.
 export async function takeRegistrationSubmission(body: string): Promise<string | null> {
   const session = current;
-  if (!session?.envelope || session.reserved) return null;
+  if (!session?.envelope || !session.checkGeneration || session.reserved) return null;
   let rpc;
   try { rpc = JSON.parse(body); } catch { return null; }
   if (!rpc || Array.isArray(rpc) || rpc.jsonrpc !== '2.0' || rpc.method !== 'sendTransaction' ||
@@ -67,6 +69,7 @@ export async function takeRegistrationSubmission(body: string): Promise<string |
       rpc.params.transaction !== session.envelope) return null;
   session.reserved = true;
   await session.assertLive();
+  await session.checkGeneration();
   if (session !== current) throw new Error('Registration ended');
   assertRegistrationPermit(session.permit, session.account);
   session.submitted = true;

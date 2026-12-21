@@ -25,8 +25,8 @@ describe('registration submission reservation', () => {
       expect(() => registrationFor(account, 2)).toThrow();
       expect(() => registrationFor(Keypair.random().publicKey(), 1)).toThrow();
       expect(await takeRegistrationSubmission(body)).toBeNull();
-      recordRegistrationEnvelope(session, envelope);
-      expect(() => recordRegistrationEnvelope(session, envelope)).toThrow();
+      recordRegistrationEnvelope(session, envelope, async () => {});
+      expect(() => recordRegistrationEnvelope(session, envelope, async () => {})).toThrow();
       expect(await takeRegistrationSubmission(body.replace(envelope, 'different'))).toBeNull();
       expect(await takeRegistrationSubmission('[' + body + ']')).toBeNull();
       expect(await Promise.all([takeRegistrationSubmission(body), takeRegistrationSubmission(body)]))
@@ -39,7 +39,7 @@ describe('registration submission reservation', () => {
   it('fails closed on revocation during final check', async () => {
     let revoked = false;
     await withRegistrationSession(view, async () => { if (revoked) throw new Error('revoked'); }, async session => {
-      recordRegistrationEnvelope(session, envelope);
+      recordRegistrationEnvelope(session, envelope, async () => {});
       revoked = true;
       await expect(takeRegistrationSubmission(body)).rejects.toThrow('revoked');
       expect(session.submitted).toBe(false);

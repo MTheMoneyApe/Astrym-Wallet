@@ -190,7 +190,7 @@ export function SppAccountPanel({
       return;
     }
     const requestRevision = revision.current;
-    if (!confirmRegister) {
+    if (!confirmRegister || !snapshot?.registrationKeys) {
       setConfirmRegister(true);
       setSnapshot(null);
       setBusy('sync');
@@ -391,14 +391,14 @@ export function SppAccountPanel({
           data-testid="spp-account-register"
           data-spp-register-state={registrationAvailable ? (confirmRegister ? 'confirm' : 'ready') : 'unavailable'}
           disabled={gateClosed || busy !== null || reconcile.reconciling || snapshot?.registered === true ||
-            (!!registrationResult && !registrationResult.failed) || (confirmRegister && !snapshot?.registrationKeys)}
+            (!!registrationResult && !registrationResult.failed)}
           onClick={registerAccount}
         >
           {!registrationAvailable
             ? t('Registration is unavailable')
             : busy === 'register'
               ? t('Registering…')
-              : confirmRegister
+              : confirmRegister && snapshot?.registrationKeys
                 ? t('Confirm Testnet registration')
                 : t('Review registration')}
         </button>

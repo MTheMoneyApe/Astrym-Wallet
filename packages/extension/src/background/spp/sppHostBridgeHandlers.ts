@@ -581,7 +581,7 @@ export async function handleSppHostSignRequest(
     }
 
     if (!kdfApprovalToken && !storageUnlockToken) await assertLiveSession();
-    if (registration && kind === 'transaction') recordRegistrationEnvelope(registration, signatureBase64);
+    if (registration && kind === 'transaction') recordRegistrationEnvelope(registration, signatureBase64, assertLiveSession);
     return {
       channel: SPP_HOST_BRIDGE_CHANNEL,
       type: 'SPP_HOST_SIGN_RESULT',
