@@ -199,6 +199,12 @@ export const SppHostAccountQueryRequestSchema = z.object({
   id: z.string().min(1),
   payload: z.object({
     action: z.enum(['snapshot', 'recipient_lookup', 'sync', 'register_public_keys']),
+    registration: z.object({
+      address: z.string().length(56), registry: z.string().length(56),
+      noteKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      encryptionKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      expiresAtMs: z.number().int().positive(),
+    }).optional(),
     recipientAddress: z.string().min(56).max(56).optional(),
     nymMode: z.enum(['direct', 'nym']),
     nymConnected: z.boolean(),
@@ -219,6 +225,10 @@ export const SppHostAccountQuerySuccessSchema = z.object({
       poolContract: z.string().min(56).max(56),
       registered: z.boolean().nullable(),
       registrationMismatch: z.boolean().optional(),
+      registrationKeys: z.object({
+        noteKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+        encryptionKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      }).optional(),
       privateBalanceStroops: z.string().nullable(),
       poolFeeStroops: z.string().regex(/^\d+$/).nullable().optional(),
       maxSpendStroops: z.string().regex(/^\d+$/).nullable().optional(),

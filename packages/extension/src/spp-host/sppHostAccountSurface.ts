@@ -1,3 +1,4 @@
+import type { SppHostAccountQueryRequest } from '../shared/sppHostBridge.js';
 /**
  * Account-level SPP surface retained next to the write pool:
  * registration status, recipient lookup, private balance / notes.
@@ -37,6 +38,7 @@ export type SppHostAccountSnapshot = {
   poolContract: string;
   registered: boolean | null;
   registrationMismatch?: boolean;
+  registrationKeys?: { noteKeyHex: string; encryptionKeyHex: string } | undefined;
   privateBalanceStroops: string | null;
   poolFeeStroops: string | null;
   maxSpendStroops: string | null;
@@ -181,6 +183,7 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
   return withSppHostNymFetchProxy(rpcUrl, async () => {
     let registered: boolean | null = null;
     let registrationMismatch = false;
+    let registrationKeys: SppHostAccountSnapshot['registrationKeys'];
     let privateBalanceStroops: string | null = null;
     let poolFeeStroops: string | null = null;
     let maxSpendStroops: string | null = null;
@@ -193,6 +196,11 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
       const state = checkSppRegistration(userAddress, lookup, keys);
       registered = state === 'verified' ? true : state === 'missing' ? false : null;
       registrationMismatch = state === 'mismatch';
+      const noteKeyHex = keyHex(keys.notePublicKey);
+      const encryptionKeyHex = keyHex(keys.encryptionPublicKey);
+      if (state === 'missing' && noteKeyHex && encryptionKeyHex && noteKeyHex !== encryptionKeyHex) {
+        registrationKeys = { noteKeyHex, encryptionKeyHex };
+      }
     } catch {
       registered = null;
     }
@@ -222,6 +230,7 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
       poolContract,
       registered,
       registrationMismatch,
+      ...(registrationKeys ? { registrationKeys } : {}),
       privateBalanceStroops,
       poolFeeStroops,
       maxSpendStroops,
@@ -253,11 +262,20 @@ export async function lookupSppRecipient(address: string): Promise<SppRecipientL
 /**
  * On-chain public-key registration. Broadcasts — blocked until broadcast gate opens.
  */
-export async function registerSppHostPublicKeys(): Promise<{ txHash: string }> {
+export async function registerSppHostPublicKeys(registration?: SppHostAccountQueryRequest['payload']['registration']): Promise<{ txHash: string }> {
   const { account, userAddress, poolContract, rpcUrl } = await requireBound();
   const allowedContractId = await resolveBoundRegistryContractId();
   const maxFeeStroops = maxFeeStroopsForOperation('register_public_keys');
-  assertSppTestnetBroadcastAuthorized({
+  if (registration) {
+    const keys = await account.privacyKeys();
+    if (account !== boundAccount || boundNetworkPassphrase !== Networks.TESTNET ||
+        registration.address !== userAddress || registration.registry !== allowedContractId ||
+        Date.now() >= registration.expiresAtMs || keyHex(keys.notePublicKey) !== registration.noteKeyHex ||
+        keyHex(keys.encryptionPublicKey) !== registration.encryptionKeyHex) {
+      throw new Error('Registration session or keys changed');
+    }
+    // A worker-scoped receipt is still mandatory at every signing and RPC boundary.
+  } else assertSppTestnetBroadcastAuthorized({
     network: 'testnet',
     operation: 'register_public_keys',
     poolContract,

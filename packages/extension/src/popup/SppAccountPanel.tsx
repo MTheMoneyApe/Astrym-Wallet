@@ -3,7 +3,7 @@
  * Uses real IPC (SPP_ACCOUNT_*). Never invents readiness or success.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StrKey } from '@solanym/wallet-core';
 import { sppKeyDerivationMessage, sppRegistrationDigest } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import {
@@ -39,6 +39,7 @@ type Snapshot = {
   poolContract: string;
   registered: boolean | null;
   registrationMismatch?: boolean | undefined;
+  registrationKeys?: { noteKeyHex: string; encryptionKeyHex: string } | undefined;
   privateBalanceStroops: string | null;
   noteCount: number | null;
 };
@@ -115,6 +116,8 @@ export function SppAccountPanel({
   const [error, setError] = useState<string | null>(null);
   const [confirmDerivation, setConfirmDerivation] = useState(false);
   const [derivationNote, setDerivationNote] = useState<string | null>(null);
+  const revision = useRef(0);
+  const [registrationResult, setRegistrationResult] = useState<{ hash: string; confirmed: boolean; failed: boolean } | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
   const [registerNotice, setRegisterNotice] = useState(false);
   const derivationMessage = sppKeyDerivationMessage(kdfDomain);
@@ -125,6 +128,8 @@ export function SppAccountPanel({
   // A failed/restarted prepare flow must never inherit a previous consent UI state.
   // The one-shot token itself lives in the background signer and is never reused.
   useEffect(() => {
+    revision.current++;
+    setRegistrationResult(null);
     setConfirmDerivation(false);
     setDerivationNote(null);
     setConfirmRegister(false);
@@ -184,8 +189,26 @@ export function SppAccountPanel({
       setRegisterNotice(true);
       return;
     }
-    if (!confirmRegister) {
+    const requestRevision = revision.current;
+    if (!confirmRegister || !snapshot?.registrationKeys) {
       setConfirmRegister(true);
+      setSnapshot(null);
+      setBusy('sync');
+      void sendIpcMessage('SPP_ACCOUNT_SYNC', {}).then(result => {
+        if (revision.current !== requestRevision) return;
+        const row = result.snapshot;
+        if (!result.synced || !result.rpcRoutedViaNym || !row ||
+            row.userAddress !== senderAddress || row.poolContract !== poolContract) {
+          throw new Error('Registration needs the active account and a ready Testnet session.');
+        }
+        setSnapshot(row);
+        if (row.registered === true) setConfirmRegister(false);
+        else if (row.registered !== false || !row.registrationKeys || row.registrationMismatch) {
+          throw new Error('Could not verify local registration keys. Sync again.');
+        }
+      }).catch(() => {
+        if (revision.current === requestRevision) setError('Could not verify local registration keys. Sync again.');
+      }).finally(() => setBusy(null));
       return;
     }
     const account = (senderAddress ?? snapshot?.userAddress ?? '').trim();
@@ -193,7 +216,13 @@ export function SppAccountPanel({
       setError('Registration needs the active account and a ready Testnet session.');
       return;
     }
-    const fields = sppDerivationV3RegisterFields(kdfDomain);
+    const fields = snapshot?.registrationKeys;
+    if (!fields || snapshot?.registered !== false || snapshot.registrationMismatch ||
+        snapshot.userAddress !== account || snapshot.poolContract !== poolContract) {
+      setConfirmRegister(false);
+      setError('Could not verify local registration keys. Sync again.');
+      return;
+    }
     const registryContractId = resolveSppRegistryForKdfDomain(kdfDomain);
     setBusy('register');
     void sendIpcMessage('SPP_MINT_OPERATOR_APPROVAL', {
@@ -207,17 +236,32 @@ export function SppAccountPanel({
       registerNoteKeyHex: fields.noteKeyHex,
       registerEncryptionKeyHex: fields.encryptionKeyHex,
     })
-      .then((minted) => sendIpcMessage('SPP_REGISTER_PUBLIC_KEYS', {
+      .then((minted) => {
+        if (revision.current !== requestRevision) throw new Error('Registration session changed');
+        return sendIpcMessage('SPP_REGISTER_PUBLIC_KEYS', {
+        source: 'sdk-v1',
         acknowledgeBroadcast: true,
         noteKeyHex: fields.noteKeyHex,
         encryptionKeyHex: fields.encryptionKeyHex,
-        noteKeyProofHex: fields.noteKeyProofHex,
-        encryptionKeySignatureHex: fields.encryptionKeySignatureHex,
-        ownerSignatureHex: fields.ownerSignatureHex,
         operatorApprovalId: minted.approvalId,
         prepareGeneration,
-      }))
-      .then(() => reconcile.refresh())
+        });
+      })
+      .then(async result => {
+        if (revision.current !== requestRevision) return;
+        if (!result.txHash || !/^[0-9a-f]{64}$/i.test(result.txHash)) throw new Error('Registration hash missing');
+        setRegistrationResult({ hash: result.txHash, confirmed: false, failed: result.confirmation === 'failed' });
+        if (result.confirmation !== 'confirmed') return;
+        const synced = await sendIpcMessage('SPP_ACCOUNT_SYNC', {});
+        if (revision.current !== requestRevision) return;
+        const row = synced.snapshot;
+        if (row?.userAddress === account && row.poolContract === poolContract && synced.synced && synced.rpcRoutedViaNym) {
+          setSnapshot(row);
+          if (row.registered === true && !row.registrationMismatch) {
+            setRegistrationResult({ hash: result.txHash, confirmed: true, failed: false });
+          }
+        }
+      })
       .catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : 'Registration could not continue. Try again.');
       })
@@ -346,14 +390,15 @@ export function SppAccountPanel({
           className="btn-secondary"
           data-testid="spp-account-register"
           data-spp-register-state={registrationAvailable ? (confirmRegister ? 'confirm' : 'ready') : 'unavailable'}
-          disabled={gateClosed || busy !== null || reconcile.reconciling}
+          disabled={gateClosed || busy !== null || reconcile.reconciling || snapshot?.registered === true ||
+            (!!registrationResult && !registrationResult.failed)}
           onClick={registerAccount}
         >
           {!registrationAvailable
             ? t('Registration is unavailable')
             : busy === 'register'
               ? t('Registering…')
-              : confirmRegister
+              : confirmRegister && snapshot?.registrationKeys
                 ? t('Confirm Testnet registration')
                 : t('Review registration')}
         </button>
@@ -371,6 +416,12 @@ export function SppAccountPanel({
       {registrationAvailable && confirmRegister ? (
         <div className="card" data-testid="spp-register-review" style={{ display: 'grid', gap: 6, fontSize: '0.76rem' }}>
           <strong>{t('Review this registration')}</strong>
+          <span className="address-wrap">{t('Account: {value}', { value: senderAddress ?? '' })}</span>
+          {snapshot?.registrationKeys && <details>
+            <summary>{t('Public keys')}</summary>
+            <div className="address-wrap">{snapshot.registrationKeys.noteKeyHex}</div>
+            <div className="address-wrap">{snapshot.registrationKeys.encryptionKeyHex}</div>
+          </details>}
           <span data-testid="spp-register-testnet-badge">{t('Testnet')}</span>
           <span>{t('Operation: {value}', { value: t('Register public keys') })}</span>
           <span>{t('Network fee cap: {value}', { value: maxFeeStroopsForOperation('register_public_keys') })}</span>
@@ -378,6 +429,11 @@ export function SppAccountPanel({
         </div>
       ) : null}
 
+      {registrationResult && <div role="status" className="address-wrap">
+        {t(registrationResult.confirmed ? 'Registration verified on Testnet.' : registrationResult.failed
+          ? 'Registration failed on Testnet.' : 'Registration pending verification. Do not retry yet.')}
+        <div>{registrationResult.hash}</div>
+      </div>}
       {snapshot ? (
         <div
           data-testid="spp-account-snapshot"

@@ -26,7 +26,16 @@ function asUrl(input: RequestInfo | URL): string {
 }
 
 function sameOrigin(url: string, rpcUrl: string): boolean {
-  return new URL(url).origin === new URL(rpcUrl).origin;
+  return new URL(url, globalThis.location?.href).origin === new URL(rpcUrl).origin;
+}
+
+let active: { rpcUrl: string; send: SppHostNymFetchSender; count: number; restore: () => void } | undefined;
+
+function releaseProxy() {
+  if (active && --active.count === 0) {
+    active.restore();
+    active = undefined;
+  }
 }
 
 /**
@@ -38,16 +47,22 @@ export async function withSppHostNymFetchProxy<T>(
   fn: () => Promise<T>,
   send: SppHostNymFetchSender = defaultSend,
 ): Promise<T> {
+  if (active) {
+    if (active.rpcUrl !== rpcUrl || active.send !== send) throw new Error('Conflicting Nym proxy scope');
+    active.count++;
+    try { return await fn(); } finally { releaseProxy(); }
+  }
   const previous = globalThis.fetch;
   const routed: typeof fetch = async (input, init) => {
     const url = asUrl(input);
     if (!sameOrigin(url, rpcUrl)) {
       return previous.call(globalThis, input, init);
     }
+    const original = typeof Request !== 'undefined' && input instanceof Request ? input : undefined;
     const id = crypto.randomUUID();
     const headers: Record<string, string> = {};
-    if (init?.headers) {
-      const h = new Headers(init.headers);
+    if (init?.headers || original) {
+      const h = new Headers(init?.headers ?? original?.headers);
       h.forEach((value, key) => {
         headers[key] = value;
       });
@@ -56,7 +71,10 @@ export async function withSppHostNymFetchProxy<T>(
     if (init?.body != null && typeof init.body === 'string') {
       body = init.body;
     } else if (init?.body != null) {
-      throw new Error('SPP Nym fetch proxy only supports string bodies from the host page');
+      if (!(init.body instanceof ArrayBuffer || ArrayBuffer.isView(init.body))) throw new Error('Unsupported RPC body');
+      body = new TextDecoder('utf-8', { fatal: true }).decode(init.body);
+    } else if (original?.body) {
+      body = await original.clone().text();
     }
     const request: SppHostNymFetchRequest = {
       channel: SPP_HOST_BRIDGE_CHANNEL,
@@ -65,7 +83,7 @@ export async function withSppHostNymFetchProxy<T>(
       payload: {
         rpcUrl,
         url,
-        method: (init?.method ?? 'GET').toUpperCase(),
+        method: (init?.method ?? original?.method ?? 'GET').toUpperCase(),
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
         ...(body !== undefined ? { body } : {}),
       },
@@ -85,10 +103,11 @@ export async function withSppHostNymFetchProxy<T>(
     });
   };
 
+  active = { rpcUrl, send, count: 1, restore: () => { globalThis.fetch = previous; } };
   globalThis.fetch = routed;
   try {
     return await fn();
   } finally {
-    globalThis.fetch = previous;
+    releaseProxy();
   }
 }

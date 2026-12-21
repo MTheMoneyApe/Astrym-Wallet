@@ -1,3 +1,6 @@
+import { withRegistrationSession } from '../spp/sppRegistrationSession.js';
+import { consumeTrustedSppOperatorApproval } from '../spp/sppOperatorApprovalMint.js';
+import { resolveSppXlmPoolForConfig } from '../../shared/sppDeploymentConfig.js';
 /**
  * Popup IPC handlers for SPP account surface (snapshot / lookup / register).
  * Proxies to spp-host over the bridge; never invents success.
@@ -303,6 +306,56 @@ export function createSppRegisterPublicKeysHandler(deps: {
       );
     }
     assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
+    if ('source' in payload) {
+      const km = requiredKeyManager(deps.keyManager);
+      const nym = requireNymAndWritePool();
+      const registry = config.public_key_registry;
+      const sync = await querySppHostAccount({ ...nym, action: 'sync' });
+      if (!sync.ok) mapHostFailure(sync);
+      const snapshot = sync.snapshot;
+      if (!sync.rpcRoutedViaNym || snapshot?.userAddress !== address ||
+          snapshot.poolContract !== resolveSppXlmPoolForConfig(config) ||
+          snapshot.registered !== false || snapshot.registrationMismatch ||
+          snapshot.registrationKeys?.noteKeyHex !== payload.noteKeyHex ||
+          snapshot.registrationKeys.encryptionKeyHex !== payload.encryptionKeyHex) {
+        throw new Error('Registration requires matching local keys and an empty synchronized registry entry');
+      }
+      const view = await consumeTrustedSppOperatorApproval(payload.operatorApprovalId, {
+        userConfirmed: true, binding: registrationOperatorBinding(address, registry, payload),
+      }, sender, km);
+      const check = async () => {
+        const active = await resolveActiveStellarAddress(km);
+        const stored = await browser.storage.local.get(SPP_CONTRACT_CONFIG_KEY);
+        const current = resolveStoredSppContractConfig(stored[SPP_CONTRACT_CONFIG_KEY] ?? null);
+        requireNymAndWritePool();
+        if (stateCoordinator.state !== 'READY' || active.address !== address ||
+            !current || !isPinnedSppTestnetConfig(current) || !isTestnetPassphrase(current.networkPassphrase) ||
+            current.public_key_registry !== registry) throw new Error('Registration session changed');
+      };
+      return withRegistrationSession(view, check, async session => {
+        const result = await querySppHostAccount({
+          ...nym, action: 'register_public_keys',
+          registration: { address, registry, noteKeyHex: payload.noteKeyHex,
+            encryptionKeyHex: payload.encryptionKeyHex, expiresAtMs: view.expiresAtMs },
+        });
+        if (!session.submitted || !session.hash) {
+          if (!result.ok) mapHostFailure(result);
+          throw new Error('No signed registration was submitted');
+        }
+        const txHash = session.hash;
+        let confirmation: 'submitted' | 'confirmed' | 'failed' | 'unknown' = 'unknown';
+        if (result.ok && result.registerTxHash?.toLowerCase() !== txHash) {
+          return { txHash, confirmation, rpcRoutedViaNym: true as const };
+        }
+        try {
+          await check();
+          confirmation = await confirmationFromAllowlistedGetTransaction(
+            txHash, getNymRuntimeController().getStellarFetch(), STELLAR_SOROBAN_TESTNET_RPC,
+          );
+        } catch { /* retain the local hash for reconciliation */ }
+        return { txHash, confirmation, rpcRoutedViaNym: true as const };
+      });
+    }
     const released = tryReleaseRegistrationHold(
       payload,
       sender,

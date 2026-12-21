@@ -96,7 +96,7 @@ export async function executeSppHostAccountQuery(
         };
       }
       case 'register_public_keys': {
-        const { txHash } = await registerSppHostPublicKeys();
+        const { txHash } = await registerSppHostPublicKeys(payload.registration);
         return {
           channel: SPP_HOST_BRIDGE_CHANNEL,
           type: 'SPP_HOST_ACCOUNT_QUERY_RESULT',

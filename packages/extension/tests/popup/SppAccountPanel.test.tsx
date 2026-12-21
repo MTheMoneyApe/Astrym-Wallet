@@ -115,6 +115,29 @@ describe('SppAccountPanel register', () => {
     expect(host.querySelector('[data-testid="spp-register-testnet-badge"]')?.textContent).toContain('Testnet');
   });
 
+  it('retries a failed sync and reviews both SDK keys before requesting any signature', async () => {
+    await render();
+    const senderAddress = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+    const poolContract = 'CA5MA3LDXS4TQKBQ7SY57IHO3VMYV7G3ZJH45CWCX4QVP25IDFMZWZ3E';
+    await act(async () => {
+      root.render(<SppAccountPanel preparePhase="ready" nymConnected prepareGeneration={1}
+        senderAddress={senderAddress} poolContract={poolContract} />);
+    });
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="spp-account-register"]')!;
+    await act(async () => { button.click(); });
+    expect(button.disabled).toBe(false);
+    const registrationKeys = { noteKeyHex: 'ab'.repeat(32), encryptionKeyHex: 'cd'.repeat(32) };
+    sendMessage.mockImplementation(async ({ id, type }) => ({
+      id, type, payload: { synced: true, rpcRoutedViaNym: true,
+        snapshot: { userAddress: senderAddress, poolContract, registered: false, privateBalanceStroops: null, noteCount: null, registrationKeys } },
+    }));
+    await act(async () => { button.click(); });
+    const review = host.querySelector('[data-testid="spp-register-review"]');
+    expect(review?.textContent).toContain(registrationKeys.noteKeyHex);
+    expect(review?.textContent).toContain(registrationKeys.encryptionKeyHex);
+    expect(registrationCalls()).toEqual([]);
+  });
+
   it('still builds the same registration fields the handler expects', () => {
     const domain = getNethermindPublicTestnetContractConfig().kdf_domain;
     expect(sppDerivationV3RegisterFields(domain)).toEqual(handlerFields(domain));
