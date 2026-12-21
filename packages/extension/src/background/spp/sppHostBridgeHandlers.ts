@@ -1,3 +1,4 @@
+import { registrationFor, recordRegistrationEnvelope, takeRegistrationSubmission } from './sppRegistrationSession.js';
 /**
  * SW-side handlers for spp-host bridge requests that must touch the vault or Nym.
  * Signatures and HTTP bodies only — never seeds or private keys on the wire.
@@ -444,6 +445,8 @@ export async function handleSppHostSignRequest(
           return waitForSppKeyDerivationApproval(address, kdfDomain, request.payload.prepareGeneration);
         })()
       : null;
+    const registration = !kdfApprovalToken && !storageUnlockToken
+      ? registrationFor(address, request.payload.prepareGeneration) : undefined;
     const assertLiveSession = async (): Promise<void> => {
       const [statusRaw, intentRaw, active] = await Promise.all([
         browser.storage.local.get(SPP_PREPARE_STATUS_KEY),
@@ -457,14 +460,14 @@ export async function handleSppHostSignRequest(
       if (status?.phase !== 'ready' || status.generation !== generation ||
           intent?.autoRun !== true || intent.generation !== generation ||
           active.address !== address || active.index !== index || request.payload.address !== address ||
-          nym.mode !== 'nym' || !nym.connected || !isSppTestnetBroadcastAuthorized()) {
+          nym.mode !== 'nym' || !nym.connected || (!registration && !isSppTestnetBroadcastAuthorized())) {
         revokeSppSignApprovals(address);
         revokeSppPaymentApprovals(address);
         revokeSppOperatorApprovals(address);
         throw new Error('SPP signing session expired or disconnected');
       }
     };
-    if (!kdfApprovalToken && !storageUnlockToken && !isSppTestnetBroadcastAuthorized()) {
+    if (!registration && !kdfApprovalToken && !storageUnlockToken && !isSppTestnetBroadcastAuthorized()) {
       const revoked = revokeSppSignApprovals();
       revokeSppPaymentApprovals();
       revokeSppOperatorApprovals();
@@ -486,6 +489,7 @@ export async function handleSppHostSignRequest(
       stellarAddress: address,
       networkPassphrase,
       authorizationGate: gate,
+      ...(registration ? { registrationPermit: registration.permit } : {}),
     });
 
     let signatureBase64: string;
@@ -577,6 +581,7 @@ export async function handleSppHostSignRequest(
     }
 
     if (!kdfApprovalToken && !storageUnlockToken) await assertLiveSession();
+    if (registration && kind === 'transaction') recordRegistrationEnvelope(registration, signatureBase64);
     return {
       channel: SPP_HOST_BRIDGE_CHANNEL,
       type: 'SPP_HOST_SIGN_RESULT',
@@ -676,7 +681,9 @@ export async function handleSppHostNymFetchRequest(
     }
 
     const rpcClass = classifySorobanBody(body);
-    if (rpcClass !== 'read') {
+    const submission = rpcClass === 'send' && body && request.payload.method === 'POST'
+      ? await takeRegistrationSubmission(body) : null;
+    if (!submission && rpcClass !== 'read') {
       if (rpcClass === 'send' || rpcClass === 'mixed') {
         revokeSppSignApprovals();
         revokeSppPaymentApprovals();
@@ -692,7 +699,7 @@ export async function handleSppHostNymFetchRequest(
       };
     }
 
-    const forwardedBody = body === undefined ? null : rebuildSorobanReadBody(body);
+    const forwardedBody = submission ?? (body === undefined ? null : rebuildSorobanReadBody(body));
     if (forwardedBody === null) {
       return {
         channel: SPP_HOST_BRIDGE_CHANNEL,
@@ -707,7 +714,7 @@ export async function handleSppHostNymFetchRequest(
     const nymFetch = ctrl.getStellarFetch();
     const init: RequestInit = {
       method: 'POST',
-      headers: headers ?? {},
+      headers: submission ? { 'content-type': 'application/json' } : headers ?? {},
     };
     init.body = forwardedBody;
     const response = await nymFetch(STELLAR_SOROBAN_TESTNET_RPC, init);

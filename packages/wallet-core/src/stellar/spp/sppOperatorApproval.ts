@@ -414,7 +414,9 @@ export function consumeSppOperatorApproval(
   const row = findApproval(id);
   assertLiveMatch(row, presented, payment, nowMs);
   row.consumed = true;
-  return viewOf(row);
+  const view = viewOf(row);
+  if (row.binding.action === 'register_public_keys') registrationReceipts.set(view, row);
+  return view;
 }
 
 export function sppOperatorApprovalCount(): number {
@@ -442,4 +444,21 @@ export function resetSppOperatorApprovalsForTests(): void {
   pending.length = 0;
   globalEpoch = 0;
   accountEpochs.clear();
+}
+
+// Only an actual consumed operator approval can begin a registration.
+// Neither a structured clone nor a caller-supplied "consumed" flag is a receipt.
+const registrationReceipts = new WeakMap<SppOperatorApprovalView, StoredOperatorApproval>();
+
+export function claimRegistrationReceipt(view: SppOperatorApprovalView): () => void {
+  const row = registrationReceipts.get(view);
+  if (!row || row.binding.action !== 'register_public_keys') throw new SppSignerError('Invalid registration receipt');
+  registrationReceipts.delete(view);
+  const check = () => {
+    if (rowRevoked(row) || Date.now() >= row.expiresAtMs || !pending.includes(row)) {
+      throw new SppSignerError('Registration receipt expired or revoked');
+    }
+  };
+  check();
+  return check;
 }

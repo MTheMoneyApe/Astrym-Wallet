@@ -27,6 +27,7 @@ async function defaultSend(message: SppHostAccountQueryRequest): Promise<unknown
 export async function querySppHostAccount(
   options: SppHostAccountProxyOptions & {
     action: SppHostAccountQueryRequest['payload']['action'];
+    registration?: SppHostAccountQueryRequest['payload']['registration'];
     recipientAddress?: string;
   },
 ): Promise<SppHostAccountQueryResult> {
@@ -36,6 +37,7 @@ export async function querySppHostAccount(
     nymMode: options.nymMode,
     nymConnected: options.nymConnected,
   };
+  if (options.registration) payload.registration = options.registration;
   if (options.recipientAddress) payload.recipientAddress = options.recipientAddress;
 
   const request: SppHostAccountQueryRequest = {

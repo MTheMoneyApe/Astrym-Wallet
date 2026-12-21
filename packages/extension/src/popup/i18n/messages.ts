@@ -31,6 +31,11 @@ export const messages: Record<string, MessageRow> = {
   'This browser lacks Web Locks. Keep your wallet data and use a supported browser.': { en: 'This browser lacks Web Locks. Keep your wallet data and use a supported browser.', es: 'Este navegador no admite Web Locks. Conserva los datos de tu wallet y usa un navegador compatible.', 'zh-CN': '此浏览器不支持 Web Locks。请保留钱包数据并使用兼容的浏览器。' },
   'Switch to the account that created this encrypted storage.': { en: 'Switch to the account that created this encrypted storage.', es: 'Cambia a la cuenta que creó este almacenamiento cifrado.', 'zh-CN': '请切换至创建此加密存储的账户。' },
   'Registry sync failed. Check Nym and try again.': { en: 'Registry sync failed. Check Nym and try again.', es: 'Falló la sincronización del registro. Comprueba Nym y vuelve a intentarlo.', 'zh-CN': '注册表同步失败。请检查 Nym 后重试。' },
+  'Public keys': { en: 'Public keys', es: 'Claves públicas', 'zh-CN': '公钥' },
+  'Could not verify local registration keys. Sync again.': { en: 'Could not verify local registration keys. Sync again.', es: 'No se pudieron verificar las claves locales. Vuelve a sincronizar.', 'zh-CN': '无法验证本地密钥，请重新同步。' },
+  'Registration verified on Testnet.': { en: 'Registration verified on Testnet.', es: 'Registro verificado en Testnet.', 'zh-CN': '已在测试网验证注册。' },
+  'Registration failed on Testnet.': { en: 'Registration failed on Testnet.', es: 'El registro falló en Testnet.', 'zh-CN': '测试网注册失败。' },
+  'Registration pending verification. Do not retry yet.': { en: 'Registration pending verification. Do not retry yet.', es: 'Registro pendiente de verificación. Aún no vuelvas a intentarlo.', 'zh-CN': '注册等待验证，请勿重试。' },
   Language: { en: 'Language', es: 'Idioma', 'zh-CN': '语言' },
   'Loading Astrym...': { en: 'Loading Astrym...', es: 'Cargando Astrym...', 'zh-CN': '正在加载 Astrym...' },
   'Could not record wallet activity.': {

@@ -1,3 +1,5 @@
+import { claimRegistrationReceipt, type SppOperatorApprovalView } from './sppOperatorApproval.js';
+import { registrationVerifier, sppSignPermissionEpoch } from './sppSignGate.js';
 /**
  * Adapter: SOLANYM SoftwareSigner (vault HD) → stellar-private-payments WalletSigner.
  *
@@ -49,7 +51,47 @@ import {
   type SppDigestSigner,
 } from './sppSignGate.js';
 
+export type RegistrationPermit = Readonly<{ id: string }>;
+const registrations = new WeakMap<RegistrationPermit, {
+  account: string; check: () => void; verify: ReturnType<typeof registrationVerifier>;
+}>();
+
+export function openRegistrationPermit(view: SppOperatorApprovalView): RegistrationPermit {
+  const valid = claimRegistrationReceipt(view);
+  const b = view.binding;
+  assertStellarTestnetPassphrase(b.networkPassphrase);
+  if (!b.registryContractId || !b.registerNoteKeyHex || !b.registerEncryptionKeyHex ||
+      b.registerNoteKeyHex === b.registerEncryptionKeyHex) throw new SppSignerError('Invalid registration keys');
+  const permit = Object.freeze({ id: view.id });
+  const epoch = sppSignPermissionEpoch();
+  registrations.set(permit, {
+    account: b.account,
+    check: () => {
+      valid();
+      if (sppSignPermissionEpoch() !== epoch) throw new SppSignerError('Registration permission revoked');
+    },
+    verify: registrationVerifier({
+      id: view.id, account: b.account, registryContractId: b.registryContractId,
+      noteKeyHex: b.registerNoteKeyHex, encryptionKeyHex: b.registerEncryptionKeyHex,
+      maxFeeStroops: b.maxFeeStroops, expiresAtMs: view.expiresAtMs,
+    }),
+  });
+  return permit;
+}
+
+export function closeRegistrationPermit(permit: RegistrationPermit): void {
+  registrations.delete(permit);
+}
+
+export function assertRegistrationPermit(permit: RegistrationPermit, account: string) {
+  const state = registrations.get(permit);
+  if (!state || state.account !== account) throw new SppSignerError('Invalid registration permit');
+  state.check();
+  return state;
+}
+
 export type SppWalletSignerAdapterOptions = {
+  registrationPermit?: RegistrationPermit;
   signer: SoftwareSigner;
   accountIndex: number;
   /** G… StrKey for the bound HD account (must match signer.getPublicKey(accountIndex)). */
@@ -71,6 +113,7 @@ export { SppSignerError } from './sppSignGate.js';
 
 export class SppWalletSignerAdapter implements WalletSigner {
   private readonly _signer: SoftwareSigner;
+  private readonly _registration: RegistrationPermit | undefined;
   private readonly _accountIndex: number;
   private readonly _stellarAddress: string;
   private readonly _networkPassphrase: string;
@@ -90,6 +133,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
     const network = options.networkPassphrase ?? Networks.TESTNET;
     assertStellarTestnetPassphrase(network);
     this._signer = options.signer;
+    this._registration = options.registrationPermit;
     this._accountIndex = options.accountIndex;
     this._stellarAddress = options.stellarAddress;
     this._networkPassphrase = network;
@@ -108,7 +152,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
       throw new SppSignerError('signMessage requires a string message', 'INVALID_REQUEST');
     }
 
-    const authorization = authorizeSppSignature({
+    const authorization = this._authorize({
       kind: 'message',
       input: message,
       boundAccount: this._stellarAddress,
@@ -215,7 +259,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
       throw new SppSignerError('signTransaction requires a non-empty XDR string', 'INVALID_REQUEST');
     }
 
-    const authorization = authorizeSppSignature({
+    const authorization = this._authorize({
       kind: 'transaction',
       input: xdrInput,
       boundAccount: this._stellarAddress,
@@ -250,7 +294,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
       throw new SppSignerError('signAuthEntry requires a non-empty XDR string', 'INVALID_REQUEST');
     }
 
-    const authorization = authorizeSppSignature({
+    const authorization = this._authorize({
       kind: 'auth_entry',
       input: xdrInput,
       boundAccount: this._stellarAddress,
@@ -295,7 +339,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
       await this._assertBoundAccount();
       const assertBeforeSign = (): void => {
         this._gate.assertActive(lease, context);
-        assertSppSignatureStillPermitted(permissionEpoch, allowApprovedKeyDerivation);
+        this._checkPermission(permissionEpoch, allowApprovedKeyDerivation);
       };
       const result = await fn(assertBeforeSign);
       assertBeforeSign();
@@ -330,7 +374,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
     allowApprovedKeyDerivation = false,
     keyDerivationEpoch?: number,
   ): Promise<Uint8Array> {
-    assertSppSignatureStillPermitted(permissionEpoch, allowApprovedKeyDerivation);
+    this._checkPermission(permissionEpoch, allowApprovedKeyDerivation);
     if (allowApprovedKeyDerivation) {
       assertSppKeyDerivationSignatureStillPermitted(keyDerivationEpoch);
     }
@@ -339,7 +383,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
       : kind === 'message'
         ? await this._signer.signMessage(digest.slice(), this._accountIndex)
         : await this._signer.signTransaction(digest.slice(), this._accountIndex);
-    assertSppSignatureStillPermitted(permissionEpoch, allowApprovedKeyDerivation);
+    this._checkPermission(permissionEpoch, allowApprovedKeyDerivation);
     if (allowApprovedKeyDerivation) {
       assertSppKeyDerivationSignatureStillPermitted(keyDerivationEpoch);
     }
@@ -352,6 +396,17 @@ export class SppWalletSignerAdapter implements WalletSigner {
     if (signature.length !== 64 || !ed25519.verify(signature, digest, publicKey, { zip215: false })) {
       throw new SppSignerError('SPP signature does not match the authorized digest and account');
     }
+  }
+
+  private _authorize(request: Parameters<typeof authorizeSppSignature>[0]) {
+    if (!this._registration) return authorizeSppSignature(request);
+    return assertRegistrationPermit(this._registration, this._stellarAddress).verify(request.kind, request.input);
+  }
+
+  private _checkPermission(epoch: number, derivation: boolean): void {
+    if (!this._registration) return assertSppSignatureStillPermitted(epoch, derivation);
+    if (derivation || epoch !== sppSignPermissionEpoch()) throw new SppSignerError('Registration scope mismatch');
+    assertRegistrationPermit(this._registration, this._stellarAddress);
   }
 
   private _assertOptionalAddress(address: string | undefined): void {

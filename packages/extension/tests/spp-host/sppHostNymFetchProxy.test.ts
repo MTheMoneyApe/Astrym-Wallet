@@ -60,3 +60,20 @@ describe('withSppHostNymFetchProxy', () => {
     expect(clearnet).toHaveBeenCalledOnce();
   });
 });
+
+it('preserves WASM Request bodies and never retries a refused RPC directly', async () => {
+  const saved = globalThis.fetch;
+  const direct = vi.fn();
+  globalThis.fetch = direct;
+  try {
+    const rpc = 'https://soroban-testnet.stellar.org';
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 12, method: 'getLatestLedger' });
+    const send = vi.fn(async () => { throw new Error('Nym offline'); });
+    await expect(withSppHostNymFetchProxy(rpc, () =>
+      fetch(new Request(rpc, { method: 'POST', body })), send)).rejects.toThrow(/Nym offline/);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ method: 'POST', body }),
+    }));
+    expect(direct).not.toHaveBeenCalled();
+  } finally { globalThis.fetch = saved; }
+});

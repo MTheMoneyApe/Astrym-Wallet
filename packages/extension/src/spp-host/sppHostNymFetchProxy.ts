@@ -26,7 +26,7 @@ function asUrl(input: RequestInfo | URL): string {
 }
 
 function sameOrigin(url: string, rpcUrl: string): boolean {
-  return new URL(url).origin === new URL(rpcUrl).origin;
+  return new URL(url, globalThis.location?.href).origin === new URL(rpcUrl).origin;
 }
 
 /**
@@ -44,10 +44,11 @@ export async function withSppHostNymFetchProxy<T>(
     if (!sameOrigin(url, rpcUrl)) {
       return previous.call(globalThis, input, init);
     }
+    const original = typeof Request !== 'undefined' && input instanceof Request ? input : undefined;
     const id = crypto.randomUUID();
     const headers: Record<string, string> = {};
-    if (init?.headers) {
-      const h = new Headers(init.headers);
+    if (init?.headers || original) {
+      const h = new Headers(init?.headers ?? original?.headers);
       h.forEach((value, key) => {
         headers[key] = value;
       });
@@ -56,7 +57,10 @@ export async function withSppHostNymFetchProxy<T>(
     if (init?.body != null && typeof init.body === 'string') {
       body = init.body;
     } else if (init?.body != null) {
-      throw new Error('SPP Nym fetch proxy only supports string bodies from the host page');
+      if (!(init.body instanceof ArrayBuffer || ArrayBuffer.isView(init.body))) throw new Error('Unsupported RPC body');
+      body = new TextDecoder('utf-8', { fatal: true }).decode(init.body);
+    } else if (original?.body) {
+      body = await original.clone().text();
     }
     const request: SppHostNymFetchRequest = {
       channel: SPP_HOST_BRIDGE_CHANNEL,
@@ -65,7 +69,7 @@ export async function withSppHostNymFetchProxy<T>(
       payload: {
         rpcUrl,
         url,
-        method: (init?.method ?? 'GET').toUpperCase(),
+        method: (init?.method ?? original?.method ?? 'GET').toUpperCase(),
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
         ...(body !== undefined ? { body } : {}),
       },

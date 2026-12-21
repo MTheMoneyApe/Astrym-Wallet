@@ -888,6 +888,10 @@ export const MessageSchemas = {
       poolContract: z.string().min(56).max(56),
       registered: z.boolean().nullable(),
       registrationMismatch: z.boolean().optional(),
+      registrationKeys: z.object({
+        noteKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+        encryptionKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      }).optional(),
       privateBalanceStroops: z.string().nullable(),
       poolFeeStroops: z.string().regex(/^\d+$/).nullable().optional(),
       maxSpendStroops: z.string().regex(/^\d+$/).nullable().optional(),
@@ -910,7 +914,14 @@ export const MessageSchemas = {
     }),
   },
   SPP_REGISTER_PUBLIC_KEYS: {
-    request: z.object({
+    request: z.union([z.object({
+      source: z.literal('sdk-v1'),
+      acknowledgeBroadcast: z.literal(true),
+      noteKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      encryptionKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      operatorApprovalId: z.string().uuid(),
+      prepareGeneration: z.number().int().positive(),
+    }).strict(), z.object({
       /** Operator acknowledgment that this may broadcast once the gate opens. */
       acknowledgeBroadcast: z.literal(true),
       /** 32-byte note public key the user is registering, hex. */
@@ -924,7 +935,7 @@ export const MessageSchemas = {
       /** Single-use Testnet operator approval. Absent keeps registration held. */
       operatorApprovalId: z.string().uuid().optional(),
       prepareGeneration: z.number().int().positive().optional(),
-    }),
+    })]),
     response: z.object({
       txHash: z.string().nullable(),
       rpcRoutedViaNym: z.literal(true),
@@ -941,6 +952,10 @@ export const MessageSchemas = {
           poolContract: z.string().min(56).max(56),
           registered: z.boolean().nullable(),
           registrationMismatch: z.boolean().optional(),
+          registrationKeys: z.object({
+            noteKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+            encryptionKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+          }).optional(),
           privateBalanceStroops: z.string().nullable(),
           poolFeeStroops: z.string().regex(/^\d+$/).nullable().optional(),
           maxSpendStroops: z.string().regex(/^\d+$/).nullable().optional(),

@@ -524,6 +524,10 @@ export function bindSppRegistrationBeforeMint(input: {
       'UNAUTHORIZED',
     );
   }
+  return verifiedRegistrationIntent(input);
+}
+
+function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistrationBeforeMint>[0]): SppSignIntent {
   const message = sppRegistrationMessage(
     input.registryContractId,
     input.account,
@@ -1986,6 +1990,11 @@ function consumeMatchingApproval(
     }
     throw new SppSignerError('Signature authorization denied: no matching prior approval');
   }
+  return consumeSignatureSlot(chosen, facts, kind);
+}
+
+function consumeSignatureSlot(chosen: StoredApproval, facts: SignatureFacts, kind: SppSignatureKind): StoredApproval {
+  if (chosen.used[kind]) throw new SppSignerError('Signature authorization denied: approval already used');
   if (kind === 'transaction') {
     assertSppAssembledFees({
       operation: chosen.intent.operation,
@@ -2427,4 +2436,47 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
     if (a[i] !== b[i]) return false;
   }
   return true;
+}
+
+/** Private state for the SDK's message -> optional auth -> transaction sequence. */
+export function registrationVerifier(input: {
+  account: string; registryContractId: string; noteKeyHex: string;
+  encryptionKeyHex: string; maxFeeStroops: string; id: string; expiresAtMs: number;
+}) {
+  const message = sppRegistrationMessage(input.registryContractId, input.account, input.noteKeyHex, input.encryptionKeyHex);
+  let ownerRequested = false;
+  let approval: StoredApproval | undefined;
+  return (kind: SppSignatureKind, value: string): SppSignAuthorization => {
+    const prepared = prepareSignature(kind, value, input.account, Networks.TESTNET);
+    const f = prepared.facts;
+    if (kind === 'message') {
+      if (ownerRequested || value !== message) throw new SppSignerError('Expected a single exact Registration v1 challenge');
+      ownerRequested = true;
+    } else {
+      if (!ownerRequested || approval?.used.transaction || f.functionName !== 'register' ||
+          f.contractId !== input.registryContractId || f.registerOwner !== input.account ||
+          f.registerNoteKeyHex !== input.noteKeyHex || f.registerEncryptionKeyHex !== input.encryptionKeyHex ||
+          !f.registerNoteKeyProofHex || !f.registerOwnerSignatureHex || !f.registerEncryptionKeySignatureHex) {
+        throw new SppSignerError('Registration does not match the reviewed account and keys');
+      }
+      if (!approval) {
+        const intent = verifiedRegistrationIntent({
+          ...input, noteKeyProofHex: f.registerNoteKeyProofHex,
+          ownerSignatureHex: f.registerOwnerSignatureHex,
+          encryptionKeySignatureHex: f.registerEncryptionKeySignatureHex,
+        });
+        approval = {
+          id: input.id, intent: freezeIntent(intent), mintedAtMs: Date.now(), expiresAtMs: input.expiresAtMs,
+          used: { message: true, transaction: false, auth_entry: false }, authorizationId: null,
+        };
+      }
+      if (!factsMatchIntent(f, approval.intent, kind)) throw new SppSignerError('Registration proof changed');
+      consumeSignatureSlot(approval, f, kind);
+    }
+    return {
+      kind, approvalId: input.id, permissionEpoch, digest: prepared.digest,
+      unsignedTransactionXdr: prepared.unsignedTransactionXdr,
+      context: { kind, account: input.account, networkPassphrase: Networks.TESTNET, payloadDigestHex: digestToHex(prepared.digest) },
+    };
+  };
 }

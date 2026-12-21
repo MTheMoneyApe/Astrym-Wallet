@@ -1,3 +1,5 @@
+import { mintSppOperatorApproval, consumeSppOperatorApproval, revokeSppOperatorApprovals } from '../../../src/stellar/spp/sppOperatorApproval.js';
+import { openRegistrationPermit, closeRegistrationPermit } from '../../../src/stellar/spp/SppWalletSignerAdapter.js';
 /**
  * Offline hardening tests for SppWalletSignerAdapter — no Horizon / Soroban RPC / Friendbot.
  */
@@ -541,6 +543,42 @@ describe('SppWalletSignerAdapter hardening (offline)', () => {
       expect(bytes.subarray(-72, -68)).toEqual(Buffer.from(pub.slice(-4)));
       expect(bytes.readUInt32BE(bytes.length - 68)).toBe(64);
       expect(ed25519.verify(bytes.subarray(-64), tx.hash(), pub)).toBe(true);
+
+      // Real SDK order: only the public keys are known at consent time.
+      resetSppSignApprovalsForTests();
+      setSppTestnetBroadcastAuthorized(false);
+      const binding = {
+        action: 'register_public_keys' as const, account: SEP0005_TV1_G,
+        networkPassphrase: Networks.TESTNET, generation: 3, registryContractId: REGISTRY,
+        poolContractId: null, amountStroops: null, recipient: null, maxFeeStroops: '5000000',
+        paymentApprovalId: null, economicsDigestHex: null,
+        registerNoteKeyHex: NOTE_KEY, registerEncryptionKeyHex: encryptionKeyHex,
+      };
+      const receipt = consumeSppOperatorApproval(mintSppOperatorApproval(binding), binding);
+      expect(() => openRegistrationPermit({ ...receipt })).toThrow(/receipt/);
+      const registrationPermit = openRegistrationPermit(receipt);
+      try {
+        expect(() => openRegistrationPermit(receipt)).toThrow(/receipt/);
+        const scoped = new SppWalletSignerAdapter({
+          signer, accountIndex: 0, stellarAddress: SEP0005_TV1_G, registrationPermit,
+          authorizationGate: createContextualSignatureGate('require-prior-approval'),
+        });
+        await expect(scoped.signMessage(DERIVATION_MESSAGE)).rejects.toThrow(/Registration v1/);
+        await expect(scoped.signTransaction(tx.toXDR())).rejects.toThrow(/reviewed/);
+        const signedOwner = await scoped.signMessage(message);
+        expect(typeof signedOwner === 'string' ? signedOwner : signedOwner.signedMessage)
+          .toEqual(Buffer.from(ownerSignature).toString('base64'));
+        await expect(scoped.signMessage(message)).rejects.toThrow(/Registration v1/);
+        await expect(scoped.signTransaction(buildTransactXdr())).rejects.toThrow();
+        const signedEnvelope = await scoped.signTransaction(tx.toXDR());
+        expect(signedEnvelope).toEqual(result);
+        await expect(scoped.signTransaction(tx.toXDR())).rejects.toThrow();
+        revokeSppOperatorApprovals(SEP0005_TV1_G);
+        await expect(scoped.signTransaction(tx.toXDR())).rejects.toThrow(/revoked/);
+      } finally {
+        closeRegistrationPermit(registrationPermit);
+        revokeSppOperatorApprovals();
+      }
     } finally {
       await vault.lock();
     }
