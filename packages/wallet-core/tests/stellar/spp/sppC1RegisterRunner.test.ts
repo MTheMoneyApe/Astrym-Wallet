@@ -183,7 +183,7 @@ type C1RunnerModule = {
   ) => Promise<unknown>;
   safeJoin: (root: string, rel: string) => string;
   verifySppWorkerScripts: (sdkRoot: string) => void;
-  parseArgs: (argv: string[]) => { execute: boolean; status: boolean };
+  parseArgs: (argv: string[]) => { execute: boolean; status: boolean; bootnodeUrl: string | null };
   sanitizeText: (value: unknown) => string;
   assertC1LocalRequest: (headers: Record<string, string | undefined>, port: number) => void;
   assertC1JsonContentType: (contentType: unknown) => void;
@@ -191,6 +191,9 @@ type C1RunnerModule = {
   resolveC1RuntimeFile: (root: string, rel: string) => string | null;
   C1_MAX_BODY_BYTES: number;
   C1_SECURITY_HEADERS: Record<string, string>;
+  assertC1BootnodeUrl: (bootnodeUrl: unknown) => string | null;
+  c1ConnectSrc: (bootnodeUrl?: string | null) => string;
+  c1SecurityHeaders: (bootnodeUrl?: string | null) => Record<string, string>;
 };
 
 async function loadRunner(): Promise<C1RunnerModule> {
@@ -504,6 +507,9 @@ type HostStorageOpen = {
 
 async function runHostWithMockSdk(input: {
   failClient?: boolean;
+  operation?: 'status' | 'register_public_keys';
+  bootnodeUrl?: string | null;
+  alreadyRegistered?: boolean;
 }): Promise<{
   storageOpen: HostStorageOpen | null;
   clientNew: Record<string, unknown> | null;
@@ -511,7 +517,10 @@ async function runHostWithMockSdk(input: {
   ephemeralKey: Uint8Array | null;
   disposed: boolean;
   postedBodies: string[];
-  result: { ok?: boolean; error?: string } | null;
+  result: { ok?: boolean; error?: string; txHash?: string | null } | null;
+  syncCalled: boolean;
+  isRegisteredCalled: boolean;
+  registerPublicKeysCalled: boolean;
 }> {
   const dir = mkdtempSync(join(tmpdir(), 'spp-c1-host-'));
   const hostPath = join(dir, 'host.mjs');
@@ -533,8 +542,11 @@ async function runHostWithMockSdk(input: {
   let clientNew: Record<string, unknown> | null = null;
   let providedKey: Uint8Array | null = null;
   let disposed = false;
+  let syncCalled = false;
+  let isRegisteredCalled = false;
+  let registerPublicKeysCalled = false;
   const postedBodies: string[] = [];
-  let result: { ok?: boolean; error?: string } | null = null;
+  let result: { ok?: boolean; error?: string; txHash?: string | null } | null = null;
 
   const hostGlobals = globalThis as unknown as {
     document: unknown;
@@ -570,9 +582,18 @@ async function runHostWithMockSdk(input: {
         return {
           account: async () => ({
             derivePrivacyKeys: async () => undefined,
-            isRegistered: async () => true,
+            isRegistered: async () => {
+              isRegisteredCalled = true;
+              return input.alreadyRegistered ?? true;
+            },
+            registerPublicKeys: async () => {
+              registerPublicKeysCalled = true;
+              return 'ab'.repeat(32);
+            },
           }),
-          sync: async () => undefined,
+          sync: async () => {
+            syncCalled = true;
+          },
           dispose: () => {
             disposed = true;
           },
@@ -586,7 +607,7 @@ async function runHostWithMockSdk(input: {
       return {
         ok: true,
         json: async () => ({
-          operation: 'status',
+          operation: input.operation ?? 'status',
           userAddress: FAKE_ADDRESS,
           rpcUrl: 'https://soroban-testnet.stellar.org',
           networkPassphrase: TESTNET_PASSPHRASE,
@@ -594,12 +615,13 @@ async function runHostWithMockSdk(input: {
           contractConfig: {},
           circuitLock: {},
           runToken: HOST_TOKEN,
+          bootnodeUrl: input.bootnodeUrl ?? null,
         }),
       };
     }
     const body = typeof init?.body === 'string' ? init.body : '';
     postedBodies.push(body);
-    if (path === '/result') result = JSON.parse(body) as { ok?: boolean; error?: string };
+    if (path === '/result') result = JSON.parse(body) as { ok?: boolean; error?: string; txHash?: string | null };
     return { ok: true, json: async () => ({ ok: true }) };
   }) as typeof fetch;
 
@@ -617,6 +639,9 @@ async function runHostWithMockSdk(input: {
       disposed,
       postedBodies,
       result,
+      syncCalled,
+      isRegisteredCalled,
+      registerPublicKeysCalled,
     };
   } finally {
     crypto.getRandomValues = originalGetRandomValues;
@@ -651,5 +676,99 @@ describe('Phase C · C1 register host Storage.open', () => {
     const run = await runHostWithMockSdk({ failClient: true });
     expect(run.result?.ok).toBe(false);
     expect(run.ephemeralKey?.every((byte) => byte === 0)).toBe(true);
+  });
+});
+
+describe('Phase C · C1 bootnode flag and direct register', () => {
+  it('parses --bootnode as null when omitted and fail-closes invalid values', async () => {
+    const runner = await loadRunner();
+    expect(runner.parseArgs([]).bootnodeUrl).toBeNull();
+    expect(runner.parseArgs(['--dry-run']).bootnodeUrl).toBeNull();
+    expect(runner.parseArgs(['--bootnode', 'https://bootnode.example/spp']).bootnodeUrl).toBe(
+      'https://bootnode.example/spp',
+    );
+    expect(runner.assertC1BootnodeUrl(null)).toBeNull();
+    expect(runner.assertC1BootnodeUrl('https://bootnode.example/spp')).toBe('https://bootnode.example/spp');
+    expect(runner.assertC1BootnodeUrl('http://127.0.0.1:8787')).toBe('http://127.0.0.1:8787/');
+    expect(runner.assertC1BootnodeUrl('http://localhost:8787')).toBe('http://localhost:8787/');
+
+    expect(() => runner.assertC1BootnodeUrl('')).toThrow(/required|valid URL/i);
+    expect(() => runner.assertC1BootnodeUrl('not-a-url')).toThrow(/valid URL/);
+    expect(() => runner.assertC1BootnodeUrl('ftp://bootnode.example')).toThrow(/https or loopback http/);
+    expect(() => runner.assertC1BootnodeUrl('http://bootnode.example')).toThrow(/https or loopback http/);
+    expect(() => runner.assertC1BootnodeUrl('https://user:pass@bootnode.example')).toThrow(/credentials/);
+    expect(() => runner.assertC1BootnodeUrl('https://bootnode.example/spp path')).toThrow(/whitespace/);
+    expect(() => runner.assertC1BootnodeUrl('https://soroban.stellar.org')).toThrow(/mainnet host/);
+
+    const missing = runRunner(['--dry-run', '--bootnode']);
+    expect(missing.status).not.toBe(0);
+    expect(combined(missing)).toMatch(/bootnode URL/);
+
+    const invalid = runRunner(['--dry-run', '--bootnode', 'http://example.com']);
+    expect(invalid.status).not.toBe(0);
+    expect(combined(invalid)).toMatch(/https or loopback http/);
+
+    const accepted = runRunner(['--dry-run', '--bootnode', 'https://bootnode.example/spp']);
+    expect(accepted.status).toBe(0);
+    expect(accepted.stdout).toContain('result=PASS');
+    expect(accepted.stdout).toContain('signed=false');
+  });
+
+  it('keeps CSP connect-src unchanged without --bootnode and adds only the validated origin', async () => {
+    const runner = await loadRunner();
+    const defaultCsp = runner.C1_SECURITY_HEADERS['Content-Security-Policy'] ?? '';
+    const defaultConnect = defaultCsp.split(';').map((part) => part.trim()).find((part) => part.startsWith('connect-src '));
+    expect(defaultConnect).toBe("connect-src 'self' https://soroban-testnet.stellar.org");
+    expect(runner.c1ConnectSrc(null)).toBe("connect-src 'self' https://soroban-testnet.stellar.org");
+    expect(runner.c1SecurityHeaders(null)['Content-Security-Policy']).toBe(defaultCsp);
+
+    const bootnode = runner.assertC1BootnodeUrl('https://bootnode.example/spp');
+    expect(runner.c1ConnectSrc(bootnode)).toBe(
+      "connect-src 'self' https://soroban-testnet.stellar.org https://bootnode.example",
+    );
+    const withBootnode = runner.c1SecurityHeaders(bootnode)['Content-Security-Policy'] ?? '';
+    expect(withBootnode).toContain("connect-src 'self' https://soroban-testnet.stellar.org https://bootnode.example");
+    expect(withBootnode).not.toContain('/spp');
+
+    const loopback = runner.assertC1BootnodeUrl('http://127.0.0.1:8787');
+    expect(runner.c1ConnectSrc(loopback)).toBe(
+      "connect-src 'self' https://soroban-testnet.stellar.org http://127.0.0.1:8787",
+    );
+  });
+
+  it('skips sync and isRegistered for register_public_keys when bootnodeUrl is omitted', async () => {
+    const run = await runHostWithMockSdk({
+      operation: 'register_public_keys',
+      bootnodeUrl: null,
+      alreadyRegistered: false,
+    });
+    expect(run.result?.ok).toBe(true);
+    expect(run.syncCalled).toBe(false);
+    expect(run.isRegisteredCalled).toBe(false);
+    expect(run.registerPublicKeysCalled).toBe(true);
+    expect(run.clientNew?.['bootnodeUrl']).toBeUndefined();
+    expect(run.ephemeralKey?.every((byte) => byte === 0)).toBe(true);
+    expect(run.disposed).toBe(true);
+  });
+
+  it('calls sync and isRegistered when bootnodeUrl is provided', async () => {
+    const run = await runHostWithMockSdk({
+      operation: 'register_public_keys',
+      bootnodeUrl: 'https://bootnode.example/spp',
+      alreadyRegistered: false,
+    });
+    expect(run.result?.ok).toBe(true);
+    expect(run.syncCalled).toBe(true);
+    expect(run.isRegisteredCalled).toBe(true);
+    expect(run.registerPublicKeysCalled).toBe(true);
+    expect(run.clientNew?.['bootnodeUrl']).toBe('https://bootnode.example/spp');
+  });
+
+  it('keeps sync and isRegistered for status even when bootnodeUrl is omitted', async () => {
+    const run = await runHostWithMockSdk({ operation: 'status', bootnodeUrl: null });
+    expect(run.result?.ok).toBe(true);
+    expect(run.syncCalled).toBe(true);
+    expect(run.isRegisteredCalled).toBe(true);
+    expect(run.registerPublicKeysCalled).toBe(false);
   });
 });
