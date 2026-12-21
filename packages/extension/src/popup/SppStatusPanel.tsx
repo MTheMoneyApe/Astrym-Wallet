@@ -345,6 +345,7 @@ export function SppStatusPanel({
             prepareGeneration={prepareStatus?.generation ?? 0}
             nymConnected={nymReady}
             kdfDomain={kdfDomain}
+            {...(prepareStatus?.poolContract ? { poolContract: prepareStatus.poolContract } : {})}
           />
         </>
       ) : null}

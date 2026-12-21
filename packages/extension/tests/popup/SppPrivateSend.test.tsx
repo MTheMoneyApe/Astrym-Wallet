@@ -131,7 +131,7 @@ describe('SppPrivateSend', () => {
     expect(host.textContent).not.toContain('Recipient keys found');
   });
 
-  it('keeps private send fail-closed with a clear notice when gates are off', async () => {
+  it('disables private send with a coming-soon notice instead of a blocked economics error', async () => {
     await render({ senderAddress: '' });
     const button = host.querySelector('[data-testid="spp-private-submit"]') as HTMLButtonElement;
     expect(host.querySelector('[data-spp-payments]')?.getAttribute('data-spp-payments')).toBe('soon');
@@ -237,7 +237,7 @@ describe('SppPrivateSend', () => {
     expect(host.querySelector('[data-testid="spp-spinner"]')).toBeNull();
   });
 
-  it('tracks proving in flight while the confirmed payment is submitted', async () => {
+  it('tracks proving in flight and passes ledger confirmation and hashes', async () => {
     let resolveSend: (value: unknown) => void = () => {};
     await render({ paymentsAvailable: true });
     sendIpcMessage.mockImplementation((type: unknown) => {
@@ -288,7 +288,7 @@ describe('SppPrivateSend', () => {
   it('renders reconcile pending, confirmed, failed, and retryable states without a dead end', async () => {
     reconcileResult = {
       submissions: [{
-        fingerprint: 'fp-pending-01',
+        fingerprint: `transfer|${NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}|10000000|${RECIPIENT}`,
         locked: true,
         pending: true,
         confirmation: 'unknown',
@@ -314,6 +314,8 @@ describe('SppPrivateSend', () => {
     });
     expect(host.querySelector('[data-testid="spp-reconcile-row"]')?.getAttribute('data-pending')).toBe('yes');
     expect(host.textContent).toContain('Pending');
+    expect(host.textContent).toContain('transfer ·');
+    expect(host.textContent).not.toContain(`${NETHERMIND_PUBLIC_XLM_POOL_CONTRACT}|10000000`);
 
     reconcileResult = {
       submissions: [{

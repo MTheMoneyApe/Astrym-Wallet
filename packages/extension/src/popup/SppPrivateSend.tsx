@@ -88,6 +88,20 @@ function paymentIntentOf(input: {
   };
 }
 
+function shortSppId(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= 12) return trimmed;
+  return `${trimmed.slice(0, 4)}…${trimmed.slice(-4)}`;
+}
+
+function formatSppFingerprint(fingerprint: string): string {
+  const [operation, pool, amount, recipient] = fingerprint.split('|');
+  if (!operation || !pool || !amount) return fingerprint.slice(0, 16);
+  const parts = [operation, shortSppId(pool), amount];
+  if (recipient) parts.push(shortSppId(recipient));
+  return parts.join(' · ');
+}
+
 function reconcileLabel(
   confirmation: 'confirmed' | 'failed' | 'unknown',
   pending: boolean,
@@ -174,6 +188,11 @@ export function SppPrivateSend({
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [spinning]);
+
+  useEffect(() => {
+    setAuthorized(false);
+    setGateNotice(false);
+  }, [senderAddress, poolContract, prepareGeneration, nymConnected]);
 
   const route = useMemo(
     () =>
@@ -447,7 +466,7 @@ export function SppPrivateSend({
             data-pending={row.pending ? 'yes' : 'no'}
           >
             {t('Private send {fingerprint}: {state}', {
-              fingerprint: row.fingerprint,
+              fingerprint: formatSppFingerprint(row.fingerprint),
               state: t(reconcileLabel(row.confirmation, row.pending, row.locked)),
             })}
           </p>

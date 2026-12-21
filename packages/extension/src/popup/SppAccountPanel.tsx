@@ -22,6 +22,7 @@ export type SppAccountPanelProps = {
   prepareGeneration?: number;
   nymConnected: boolean;
   senderAddress?: string;
+  poolContract?: string;
   kdfDomain?: string;
   defaultLookupAddress?: string;
   /**
@@ -93,6 +94,7 @@ export function SppAccountPanel({
   prepareGeneration = 0,
   nymConnected,
   senderAddress,
+  poolContract = '',
   kdfDomain = getNethermindPublicTestnetContractConfig().kdf_domain,
   defaultLookupAddress = '',
   registrationAvailable: registrationAvailableProp,
@@ -126,7 +128,7 @@ export function SppAccountPanel({
     setRegisterNotice(false);
     setSnapshot(null);
     setLookup(null);
-  }, [preparePhase, prepareGeneration, kdfDomain, nymConnected]);
+  }, [preparePhase, prepareGeneration, kdfDomain, nymConnected, senderAddress, poolContract]);
 
   const refresh = () => {
     setError(null);

@@ -523,10 +523,11 @@ export const NymPublicDataFetchResponseSchema = z.object({
 const SppHex32Schema = z.string().regex(/^[0-9a-fA-F]{64}$/);
 const SppHex64Schema = z.string().regex(/^[0-9a-fA-F]{128}$/);
 const SppHexBytesSchema = z.string().regex(/^(?:[0-9a-fA-F]{2})+$/).max(400_000);
+const SppBase64XdrSchema = z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(400_000);
 const SppContractIdSchema = z.string().min(56).max(56);
 const SppAccountIdSchema = z.string().min(56).max(56);
-const SppPositiveStroopsSchema = z.string().regex(/^[1-9][0-9]*$/);
-const SppStroopsSchema = z.string().regex(/^-?[0-9]+$/);
+const SppPositiveStroopsSchema = z.string().regex(/^[1-9][0-9]*$/).max(32);
+const SppStroopsSchema = z.string().regex(/^-?[0-9]+$/).max(40);
 
 export const SppNoteOpeningSchema = z.strictObject({
   notePublicKeyHex: SppHex32Schema,
@@ -543,10 +544,10 @@ export const SppPoolEconomicsBindingSchema = z.strictObject({
   outputCommitment0Hex: SppHex32Schema,
   outputCommitment1Hex: SppHex32Schema,
   extDataHashHex: SppHex32Schema,
-  proofScValXdr: SppHexBytesSchema,
-  extDataScValXdr: SppHexBytesSchema,
-  authTreeXdr: SppHexBytesSchema,
-  quoteTransactionXdr: SppHexBytesSchema,
+  proofScValXdr: SppBase64XdrSchema,
+  extDataScValXdr: SppBase64XdrSchema,
+  authTreeXdr: SppBase64XdrSchema,
+  quoteTransactionXdr: SppBase64XdrSchema,
   ownNoteKeyHex: SppHex32Schema,
   recipientNoteKeyHex: SppHex32Schema,
   expectedChangeStroops: SppStroopsSchema,
