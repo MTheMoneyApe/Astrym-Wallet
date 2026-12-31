@@ -30,6 +30,9 @@ vi.mock('@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js', () => ({
   isSppTestnetBroadcastAuthorized: () => spies.broadcastAuthorized(),
   isSppBroadcastOpenForTarget: () => spies.broadcastAuthorized(),
   isSppAstrymTestnetPinnedTarget: () => false,
+  astrymTestnetPinInputForPool: (poolContract: string | null | undefined) => ({
+    poolContract: poolContract ?? null,
+  }),
 }));
 
 vi.mock('../../../src/background/spp/sppBoundAccount.js', () => ({

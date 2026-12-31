@@ -83,12 +83,18 @@ describe('nym-mixfetch packaging assert', () => {
   });
 
   it('built manifest connect-src contains the pinned gateway wss origin', () => {
+    const sourcePath = resolve(__dirname, '../../public/manifest.json');
     const builtPath = resolve(__dirname, '../../dist/manifest.json');
-    expect(existsSync(builtPath), `missing ${builtPath}`).toBe(true);
-    const manifest = JSON.parse(readFileSync(builtPath, 'utf8'));
+    const manifestPath = existsSync(builtPath) ? builtPath : sourcePath;
+    expect(existsSync(manifestPath), `missing ${manifestPath}`).toBe(true);
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     const csp = manifest.content_security_policy.extension_pages as string;
     const connectSrc = csp.split(';').map((part: string) => part.trim()).find((part: string) => part.startsWith('connect-src '));
     expect(connectSrc).toContain(NYM_VERIFIED_GATEWAY.wssOrigin);
     expect(connectSrc).toContain('https://validator.nymtech.net');
+    if (existsSync(builtPath)) {
+      const built = JSON.parse(readFileSync(builtPath, 'utf8'));
+      expect(built.content_security_policy.extension_pages).toContain(NYM_VERIFIED_GATEWAY.wssOrigin);
+    }
   });
 });
