@@ -45,6 +45,7 @@ import {
 } from '../shared/sppHostBridge.js';
 import { createSppPrivatePaymentHandler } from './handlers/sppPrivatePaymentHandler.js';
 import { createSppRetryPrepareHandler } from './handlers/sppRetryPrepareHandler.js';
+import { createSppSetTestnetPaymentsOptInHandler } from './handlers/sppTestnetPaymentsOptInHandler.js';
 import { createSppKeyDerivationApprovalHandler } from './handlers/sppKeyDerivationApprovalHandler.js';
 import { createSppMintOperatorApprovalHandler } from './handlers/sppOperatorApprovalHandler.js';
 import { createSppMintPaymentApprovalHandler } from './handlers/sppPaymentApprovalHandler.js';
@@ -58,6 +59,8 @@ import {
 import { createSppReconcileSubmissionsHandler } from './handlers/sppReconcileSubmissionsHandler.js';
 import { noteSppHostLifecycle } from './spp/sppPrivatePoolRegistry.js';
 import { installSppPrepareGenerationGuard } from './spp/sppAutoPrepare.js';
+import { installSppTestnetPaymentsOptInSync } from './spp/sppTestnetPaymentsOptIn.js';
+import { rememberSppProverCapture } from './spp/sppSwProverOpenings.js';
 import {
   installChromeUnresolvedSubmissionStore,
   reconcileStoredUnresolvedSubmissions,
@@ -107,6 +110,7 @@ import {
 function initBackgroundSynchronous() {
   installChromeUnresolvedSubmissionStore();
   installSppPrepareGenerationGuard();
+  installSppTestnetPaymentsOptInSync();
   // 1. Initialize Chrome Adapters synchronously
   const alarmService = new ChromeAlarmService((lock) => stateCoordinator.runLockOperation(lock));
   const persistentStorage = new ChromePersistentStorage(browser.storage.local);
@@ -215,6 +219,7 @@ function initBackgroundSynchronous() {
 
   router.registerHandler('SPP_PRIVATE_PAYMENT', createSppPrivatePaymentHandler({ keyManager }));
   router.registerHandler('SPP_RETRY_PREPARE', createSppRetryPrepareHandler());
+  router.registerHandler('SPP_SET_TESTNET_PAYMENTS_OPT_IN', createSppSetTestnetPaymentsOptInHandler());
   router.registerHandler('SPP_AUTHORIZE_KEY_DERIVATION', createSppKeyDerivationApprovalHandler({ keyManager }));
   router.registerHandler('SPP_MINT_OPERATOR_APPROVAL', createSppMintOperatorApprovalHandler({ keyManager }));
   router.registerHandler('SPP_MINT_PAYMENT_APPROVAL', createSppMintPaymentApprovalHandler({ keyManager }));
@@ -291,6 +296,47 @@ function initBackgroundSynchronous() {
     // spp-host ↔ SW bridge: lifecycle events update the registry; sign + Nym
     // fetch are answered here; execute requests are answered by the host page.
     if (isSppHostBridgeMessage(message)) {
+      if (message && typeof message === 'object' && (message as { type?: unknown }).type === 'SPP_HOST_PROVER_CAPTURE') {
+        const workerUrl = typeof sender?.url === 'string' ? sender.url : '';
+        let workerPath = '';
+        try { workerPath = new URL(workerUrl).pathname; } catch { workerPath = ''; }
+        let workerOrigin = '';
+        let extensionOrigin = '';
+        try {
+          workerOrigin = new URL(workerUrl).origin;
+          extensionOrigin = new URL(browser.runtime.getURL('/')).origin;
+        } catch {
+          workerOrigin = '';
+        }
+        const fromOpeningsWorker = workerPath === '/spp-prover-openings-worker.js'
+          && workerOrigin === extensionOrigin;
+        // Dedicated workers cannot use chrome.runtime; the spp-host page relays
+        // captures received on the MessagePort of the worker it created.
+        if (
+          sender?.id !== browser.runtime.id
+          || !(fromOpeningsWorker || isSppHostDocumentSender(sender))
+        ) {
+          return Promise.resolve({ ok: false, code: 'UNAUTHORIZED' });
+        }
+        const payload = (message as { payload?: { outputAmounts?: unknown; recipientNoteKeys?: unknown; samples?: unknown } }).payload;
+        if (
+          payload
+          && Array.isArray(payload.outputAmounts)
+          && payload.outputAmounts.length === 2
+          && Array.isArray(payload.recipientNoteKeys)
+          && Array.isArray(payload.samples)
+        ) {
+          rememberSppProverCapture({
+            outputAmounts: [String(payload.outputAmounts[0]), String(payload.outputAmounts[1])],
+            recipientNoteKeys: [
+              payload.recipientNoteKeys[0] == null ? null : String(payload.recipientNoteKeys[0]),
+              payload.recipientNoteKeys[1] == null ? null : String(payload.recipientNoteKeys[1]),
+            ],
+            samples: payload.samples as number[][],
+          });
+        }
+        return Promise.resolve({ ok: true });
+      }
       if (!isSppHostDocumentSender(sender)) {
         const requestId = message && typeof message === 'object' && 'id' in message
           && typeof (message as { id?: unknown }).id === 'string'

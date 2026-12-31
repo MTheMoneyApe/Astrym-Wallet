@@ -154,9 +154,10 @@ export class NymGatewayConfigService {
     if (!current.gatewayOrigins.includes(validation.origin)) {
       current.gatewayOrigins = [...current.gatewayOrigins, validation.origin];
     }
-    if (!current.selectedGateway) {
-      current.selectedGateway = validation.origin;
-    }
+    // A newly saved gateway becomes the selected WSS origin. Keeping the
+    // previous origin while replacing identityKey pairs the new identity
+    // with the old gateway.
+    current.selectedGateway = validation.origin;
     if (identity) {
       current.identityKey = identity.identityKey;
     }

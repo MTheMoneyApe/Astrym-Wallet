@@ -81,6 +81,20 @@ describe('NymGatewayConfigService', () => {
     });
   });
 
+  it('selects the new WSS origin together with a replacement identity key', async () => {
+    const svc = new NymGatewayConfigService(memoryStorage());
+    await svc.addGateway('wss://old.example:9000', 'q2A2cbooyC16YJzvdYaSMH9X3cSiieZNtfBr8cE8Fi1');
+    const replacementKey = 'q2A2cbooyC16YJzvdYaSMH9X3cSiieZNtfBr8cE8Fi2';
+    const { config } = await svc.addGateway(
+      'wss://new.example:9001',
+      replacementKey,
+    );
+    expect(config.selectedGateway).toBe('wss://new.example:9001');
+    expect(config.identityKey).toBe(replacementKey);
+    expect(config.identityKey).not.toBe('q2A2cbooyC16YJzvdYaSMH9X3cSiieZNtfBr8cE8Fi1');
+    expect(config.gatewayOrigins).toEqual(['wss://old.example:9000', 'wss://new.example:9001']);
+  });
+
   it('persists verified DevRel identity and WSS separately', async () => {
     const store = memoryStorage();
     const svc = new NymGatewayConfigService(store);

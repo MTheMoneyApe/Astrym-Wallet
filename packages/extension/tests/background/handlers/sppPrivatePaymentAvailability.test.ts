@@ -26,9 +26,18 @@ vi.mock('webextension-polyfill', () => ({
   },
 }));
 
-vi.mock('@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js', () => ({
-  isSppTestnetBroadcastAuthorized: () => spies.broadcastAuthorized(),
-}));
+vi.mock('@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js')>();
+  return {
+    ...actual,
+    isSppTestnetBroadcastAuthorized: () => spies.broadcastAuthorized(),
+    isSppBroadcastOpenForTarget: () => spies.broadcastAuthorized(),
+    isSppAstrymTestnetPinnedTarget: () => false,
+    astrymTestnetPinInputForPool: (poolContract: string | null | undefined) => ({
+      poolContract: poolContract ?? null,
+    }),
+  };
+});
 
 vi.mock('../../../src/background/spp/sppBoundAccount.js', () => ({
   resolveActiveStellarAddress: async () => ({

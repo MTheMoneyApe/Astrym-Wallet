@@ -9,6 +9,8 @@ import { ensureWebappSppHostAndPrepare } from './sppHostWebappEmbed.js';
 export type OpenSppHostOptions = {
   /** When false, open a background tab (extension) or embed host when on webapp. */
   active?: boolean;
+  /** Reload an existing host tab so a stuck prepare cannot block the new generation. */
+  reload?: boolean;
 };
 
 function sppHostUrl(): string {
@@ -61,7 +63,7 @@ export function resetSppHostOpenLockForTests(): void {
  * requires the broad "tabs" permission or matching host permission. Astrym does
  * not request either, so Chrome may ignore that filter and return unrelated tabs.
  */
-function openOrFocusExtensionSppHost(active: boolean): Promise<void> {
+function openOrFocusExtensionSppHost(active: boolean, reload: boolean): Promise<void> {
   if (extensionSppHostOpenInFlight) return extensionSppHostOpenInFlight;
 
   const opening = (async () => {
@@ -105,7 +107,10 @@ function openOrFocusExtensionSppHost(active: boolean): Promise<void> {
           await chrome.windows.update(existing.windowId, { focused: true });
         }
       }
-      // Soft reuse: the host listens for storage auto-prepare; never reload it.
+      // A hung prepare ignores a newer intent. Reload so the new generation boots.
+      if (reload && typeof chrome.tabs.reload === 'function') {
+        await chrome.tabs.reload(existingTabId);
+      }
       return;
     }
 
@@ -132,7 +137,7 @@ function openOrFocusExtensionSppHost(active: boolean): Promise<void> {
 export function openSppHostInternal(options?: OpenSppHostOptions): Promise<void> {
   const active = options?.active === true;
   if (isExtensionHost()) {
-    return openOrFocusExtensionSppHost(active);
+    return openOrFocusExtensionSppHost(active, options?.reload === true);
   }
 
   // Webapp / PWA: never rely on window.open after async Nym connect (popup blockers).

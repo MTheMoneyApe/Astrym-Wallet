@@ -40,13 +40,21 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { ed25519 } from '@noble/curves/ed25519.js';
 import { hashSep53Message } from './sep53.js';
-import { isSppTestnetBroadcastAuthorized } from './sppBroadcastGate.js';
+import {
+  astrymTestnetPinInputForContract,
+  astrymTestnetPinInputForPool,
+  isSppAstrymTestnetPaymentsOptedIn,
+  isSppAstrymTestnetPinnedTarget,
+  isSppTestnetBroadcastAuthorized,
+} from './sppBroadcastGate.js';
 import { sppPaymentIdentityChecksEnabled } from './sppPaymentIdentityChecks.js';
 import { NETHERMIND_PUBLIC_KDF_DOMAIN } from './nethermind/nethermindPublicTestnet.js';
 import {
   SPP_PROPOSED_MAX_FEE_STROOPS,
   assertFeeWithinCeiling,
+  assertSppTestnetPaymentAmountBound,
   maxFeeStroopsForOperation,
   poolApplicationFeeStroops,
   type SppFeeOperation,
@@ -58,6 +66,7 @@ import {
   decodeTransactEconomics,
   sppFieldPublicAmount,
   sppPaymentIntentDigest,
+  type SppNoteOpening,
   type SppPoolEconomicsBinding,
 } from './sppEconomicsBinding.js';
 
@@ -178,11 +187,23 @@ export function assertSppSignatureStillPermitted(
   if (epoch !== permissionEpoch) {
     throw new SppSignerError('SPP approval was revoked before signing');
   }
-  if (!allowApprovedKeyDerivation && !isSppTestnetBroadcastAuthorized()) {
+  if (
+    !allowApprovedKeyDerivation
+    && !isSppTestnetBroadcastAuthorized()
+    && !astrymTestnetSignOpen
+  ) {
     permissionEpoch += 1;
     pending.length = 0;
     throw new SppSignerError('SPP_BROADCAST_AWAITING_APPROVAL: execution permission is off');
   }
+}
+
+/** Set while a pinned Astrym Testnet signature is in flight. Cleared after each sign. */
+let astrymTestnetSignOpen = false;
+
+/** Close the Astrym Testnet sign window after one signature attempt. */
+export function clearSppAstrymTestnetSignOpen(): void {
+  astrymTestnetSignOpen = false;
 }
 
 type UsedSlots = Record<SppSignatureKind, boolean>;
@@ -200,6 +221,17 @@ type StoredApproval = {
    * pair with a separate auth-entry signature.
    */
   authorizationId: string | null;
+  /** Openings bound at sign time for a no-economics Astrym Testnet approval. */
+  noteOpenings: SppBoundNoteOpenings | null;
+};
+
+/** Output openings verified against the transaction being signed. */
+export type SppBoundNoteOpenings = {
+  ownNoteKeyHex: string;
+  recipientNoteKeyHex: string;
+  expectedChangeStroops: string;
+  output0: SppNoteOpening;
+  output1: SppNoteOpening;
 };
 
 const pending: StoredApproval[] = [];
@@ -527,6 +559,65 @@ export function bindSppRegistrationBeforeMint(input: {
   return verifiedRegistrationIntent(input);
 }
 
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) hex += bytes[i]!.toString(16).padStart(2, '0');
+  return hex;
+}
+
+/**
+ * RFC 8032 public-key decode. ZIP-215 would accept small-order and
+ * non-canonical encodings, including the identity key `0x01 || 0^31`.
+ */
+function assertCanonicalRegistrationEncryptionKey(candidateHex: string): void {
+  let point: ReturnType<typeof ed25519.Point.fromHex>;
+  try {
+    point = ed25519.Point.fromHex(candidateHex);
+  } catch {
+    throw new SppSignerError('Registration challenge encryption key is not a canonical Ed25519 point');
+  }
+  if (point.isSmallOrder() || !point.isTorsionFree()) {
+    throw new SppSignerError('Registration challenge encryption key is small-order or not torsion-free');
+  }
+}
+
+/**
+ * The SDK challenge carries the Ed25519 encryption key. The review panel may
+ * show the matching X25519 key. Accept the challenge key only when it is the
+ * reviewed key or its Montgomery form.
+ */
+export function resolveBoundRegistrationEd25519Key(
+  value: string,
+  registry: string,
+  account: string,
+  noteKeyHex: string,
+  reviewedX25519Hex: string,
+): string {
+  const prefix = [
+    'Privacy Pool Key Registration [v1]',
+    `Registry: ${registry}`,
+    `Account: ${account}`,
+    `Note key: 0x${noteKeyHex.toLowerCase()}`,
+    'Encryption key (Ed25519): 0x',
+  ].join('\n');
+  if (!value.startsWith(prefix)) {
+    throw new SppSignerError('Expected a single exact Registration v1 challenge');
+  }
+  const candidate = value.slice(prefix.length);
+  if (!/^[0-9a-f]{64}$/.test(candidate)) {
+    throw new SppSignerError('Registration challenge encryption key must be 64 lowercase hex');
+  }
+  if (sppRegistrationMessage(registry, account, noteKeyHex, candidate) !== value) {
+    throw new SppSignerError('Expected a single exact Registration v1 challenge');
+  }
+  assertCanonicalRegistrationEncryptionKey(candidate);
+  const reviewed = reviewedX25519Hex.toLowerCase();
+  if (candidate === reviewed) return candidate;
+  const montgomery = bytesToHex(ed25519.utils.toMontgomery(hexToBytes(candidate, 'encryption key')));
+  if (montgomery === reviewed) return candidate;
+  throw new SppSignerError('Registration challenge encryption key does not match the reviewed key');
+}
+
 function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistrationBeforeMint>[0]): SppSignIntent {
   const message = sppRegistrationMessage(
     input.registryContractId,
@@ -536,8 +627,7 @@ function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistration
   );
   const digest = sppRegistrationDigest(message);
   const ownerSig = hexToBytes(input.ownerSignatureHex, 'owner_signature');
-  const owner = Keypair.fromPublicKey(input.account);
-  if (!owner.verify(Buffer.from(digest), Buffer.from(ownerSig))) {
+  if (ownerSig.byteLength !== 64 || !ed25519.verify(ownerSig, digest, StrKey.decodeEd25519PublicKey(input.account), { zip215: false })) {
     throw new SppSignerError('owner signature is not Registration [v1]', 'INVALID_REQUEST');
   }
   const encryptionSig = hexToBytes(input.encryptionKeySignatureHex, 'encryption_key_signature');
@@ -545,9 +635,8 @@ function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistration
   if (encryptionRaw.byteLength !== 32) {
     throw new SppSignerError('encryption key must be 32 bytes', 'INVALID_REQUEST');
   }
-  const encryption = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(encryptionRaw));
   const challenge = sppEncryptionKeyChallenge(digest);
-  if (!encryption.verify(Buffer.from(challenge), Buffer.from(encryptionSig))) {
+  if (encryptionSig.byteLength !== 64 || !ed25519.verify(encryptionSig, challenge, encryptionRaw, { zip215: false })) {
     throw new SppSignerError('encryption key signature is not Registration [v1]', 'INVALID_REQUEST');
   }
   return {
@@ -719,6 +808,108 @@ function rethrowEconomics(error: unknown): never {
   throw new SppSignerError(message, 'INVALID_REQUEST');
 }
 
+/**
+ * Sign-time public economics for the pinned Astrym Testnet pool.
+ * Matches the live C2 checks: amount ceiling, pool fee, deposit/transfer
+ * recipient = pool, withdraw recipient = approved G address.
+ * Note openings stay on the full E1 path when the approval carries them.
+ */
+export function assertSppAstrymPublicPaymentEconomics(
+  intent: SppSignIntent,
+  evidence: {
+    kind: SppSignatureKind;
+    envelopeXdr: string | null;
+    authTreeXdr: string | null;
+    transactArgs: xdr.ScVal[] | null;
+    contractId: string | null;
+  },
+  boundOpenings: SppBoundNoteOpenings | null = null,
+): void {
+  if (
+    intent.operation !== 'deposit'
+    && intent.operation !== 'transfer'
+    && intent.operation !== 'withdraw'
+  ) {
+    return;
+  }
+  if (!isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: public economics are limited to the pinned Astrym Testnet pool',
+      'INVALID_REQUEST',
+    );
+  }
+  try {
+    assertSppTestnetPaymentAmountBound(intent.operation, intent.amountStroops);
+  } catch (error) {
+    rethrowEconomics(error);
+  }
+  if (evidence.contractId && evidence.contractId !== intent.poolContractId) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: signed contract is not the approved pool',
+      'INVALID_REQUEST',
+    );
+  }
+  try {
+    let quoted: SppPoolEconomicsBinding;
+    if (evidence.kind === 'transaction') {
+      if (!evidence.envelopeXdr) {
+        throw new SppEconomicsError('transaction is missing its envelope');
+      }
+      quoted = readSppPaymentEconomicsQuote(
+        evidence.envelopeXdr,
+        intent.account,
+        intent.operation,
+        intent.tokenContractId,
+      );
+    } else if (evidence.kind === 'auth_entry') {
+      if (!evidence.transactArgs || evidence.transactArgs.length !== 3 || !evidence.authTreeXdr) {
+        throw new SppEconomicsError('auth entry is missing its invocation');
+      }
+      const decoded = decodeTransactEconomics(
+        evidence.transactArgs[0]!,
+        evidence.transactArgs[1]!,
+        evidence.transactArgs[2]!,
+        intent.account,
+      );
+      quoted = bindingFromDecoded(
+        decoded,
+        intent.operation,
+        intent.maxFeeStroops,
+        evidence.authTreeXdr,
+        evidence.envelopeXdr ?? '',
+      );
+    } else {
+      throw new SppEconomicsError('a payment approval cannot sign a SEP-53 message');
+    }
+    assertEconomicsAgrees(intent, quoted);
+    if (
+      intent.operation === 'deposit'
+      || intent.operation === 'transfer'
+      || intent.operation === 'withdraw'
+    ) {
+      const openings = boundOpenings ?? intent.economics;
+      if (!openings?.output0 || !openings.output1) {
+        throw new SppEconomicsError('missing note opening');
+      }
+      assertSppOutputOpenings({
+        operation: intent.operation,
+        approvedAmount: BigInt(intent.amountStroops ?? '0'),
+        ownNoteKeyHex: openings.ownNoteKeyHex,
+        recipientNoteKeyHex: openings.recipientNoteKeyHex,
+        expectedChangeStroops: BigInt(openings.expectedChangeStroops),
+        output0: openings.output0,
+        output1: openings.output1,
+        commitment0Hex: quoted.outputCommitment0Hex,
+        commitment1Hex: quoted.outputCommitment1Hex,
+        encryptedOutput0Sha256: quoted.encryptedOutput0Sha256,
+        encryptedOutput1Sha256: quoted.encryptedOutput1Sha256,
+      });
+    }
+  } catch (error) {
+    rethrowEconomics(error);
+  }
+}
+
 function approvedRecipientOf(intent: SppSignIntent): string {
   switch (intent.operation) {
     case 'deposit':
@@ -810,6 +1001,15 @@ function assertEconomicsAgrees(intent: SppSignIntent, binding: SppPoolEconomicsB
   }
   switch (intent.operation) {
     case 'deposit':
+      if (isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))) {
+        if (binding.extRecipient !== intent.poolContractId) {
+          throw new SppSignerError(
+            'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit recipient must be the pool',
+            'INVALID_REQUEST',
+          );
+        }
+        return;
+      }
       if (binding.extRecipient !== intent.account) {
         throw new SppSignerError(
           'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit recipient must be the bound account',
@@ -1058,6 +1258,10 @@ export function verifySppPaymentEconomicsIntent(intent: SppSignIntent): SppSignI
 export function mintSppSignApproval(intent: SppSignIntent, nowMs: number = Date.now()): string {
   if (
     !sppPaymentIdentityChecksEnabled()
+    && !(
+      isSppAstrymTestnetPaymentsOptedIn()
+      && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))
+    )
     && (intent.operation === 'deposit' || intent.operation === 'transfer' || intent.operation === 'withdraw')
   ) {
     throw new SppSignerError(
@@ -1074,20 +1278,135 @@ export function mintSppSignApproval(intent: SppSignIntent, nowMs: number = Date.
     expiresAtMs: nowMs + APPROVAL_TTL_MS,
     used: { message: false, transaction: false, auth_entry: false },
     authorizationId: null,
+    noteOpenings: null,
   });
   return id;
+}
+
+/**
+ * Bind verified output openings onto the single unused Astrym payment approval.
+ * The openings must open the commitments in the payload being signed.
+ */
+export function bindSppAstrymPendingPaymentOpenings(input: {
+  account: string;
+  kind: 'transaction' | 'auth_entry';
+  payload: string;
+  openings: SppBoundNoteOpenings;
+}): void {
+  const nowMs = Date.now();
+  for (let i = pending.length - 1; i >= 0; i -= 1) {
+    if (pending[i]!.expiresAtMs <= nowMs) pending.splice(i, 1);
+  }
+  const matches = pending.filter((row) => (
+    row.intent.account === input.account
+    && !row.intent.economics
+    && (row.intent.operation === 'deposit' || row.intent.operation === 'transfer' || row.intent.operation === 'withdraw')
+    && !row.used[input.kind]
+  ));
+  if (matches.length !== 1) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: payment openings need exactly one unused approval',
+      'INVALID_REQUEST',
+    );
+  }
+  const row = matches[0]!;
+  if (!isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(row.intent.poolContractId))) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: openings are limited to the pinned Astrym Testnet pool',
+      'INVALID_REQUEST',
+    );
+  }
+  const prepared = prepareSignature(input.kind, input.payload, input.account, Networks.TESTNET);
+  const facts = prepared.facts;
+  if (!facts.transactArgs || facts.transactArgs.length !== 3) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: signed payload is missing transact arguments',
+      'INVALID_REQUEST',
+    );
+  }
+  let quotedCommitments: { outputCommitment0Hex: string; outputCommitment1Hex: string; encryptedOutput0Sha256: string; encryptedOutput1Sha256: string };
+  try {
+    const decoded = decodeTransactEconomics(
+      facts.transactArgs[0]!,
+      facts.transactArgs[1]!,
+      facts.transactArgs[2]!,
+      input.account,
+    );
+    quotedCommitments = decoded;
+    if (
+      row.intent.operation !== 'deposit'
+      && row.intent.operation !== 'transfer'
+      && row.intent.operation !== 'withdraw'
+    ) {
+      throw new SppSignerError(
+        'SPP_POOL_ECONOMICS_NOT_VERIFIED: openings apply only to pool payments',
+        'INVALID_REQUEST',
+      );
+    }
+    assertSppOutputOpenings({
+      operation: row.intent.operation,
+      approvedAmount: BigInt(row.intent.amountStroops ?? '0'),
+      ownNoteKeyHex: input.openings.ownNoteKeyHex,
+      recipientNoteKeyHex: input.openings.recipientNoteKeyHex,
+      expectedChangeStroops: BigInt(input.openings.expectedChangeStroops),
+      output0: input.openings.output0,
+      output1: input.openings.output1,
+      commitment0Hex: quotedCommitments.outputCommitment0Hex,
+      commitment1Hex: quotedCommitments.outputCommitment1Hex,
+      encryptedOutput0Sha256: quotedCommitments.encryptedOutput0Sha256,
+      encryptedOutput1Sha256: quotedCommitments.encryptedOutput1Sha256,
+    });
+  } catch (error) {
+    rethrowEconomics(error);
+  }
+  const normalized: SppBoundNoteOpenings = {
+    ownNoteKeyHex: input.openings.ownNoteKeyHex.toLowerCase(),
+    recipientNoteKeyHex: input.openings.recipientNoteKeyHex.toLowerCase(),
+    expectedChangeStroops: input.openings.expectedChangeStroops,
+    output0: {
+      notePublicKeyHex: input.openings.output0.notePublicKeyHex.toLowerCase(),
+      amountStroops: input.openings.output0.amountStroops,
+      blindingHex: input.openings.output0.blindingHex.toLowerCase(),
+    },
+    output1: {
+      notePublicKeyHex: input.openings.output1.notePublicKeyHex.toLowerCase(),
+      amountStroops: input.openings.output1.amountStroops,
+      blindingHex: input.openings.output1.blindingHex.toLowerCase(),
+    },
+  };
+  if (row.noteOpenings && JSON.stringify(row.noteOpenings) !== JSON.stringify(normalized)) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: payment openings changed between signatures',
+      'INVALID_REQUEST',
+    );
+  }
+  row.noteOpenings = normalized;
+}
+
+/** Unused Astrym payment approval for the account, or null when there is not exactly one. */
+export function readSppPendingAstrymPaymentIntent(account: string): SppSignIntent | null {
+  const nowMs = Date.now();
+  const matches = pending.filter((row) => (
+    row.intent.account === account
+    && !row.intent.economics
+    && (row.intent.operation === 'deposit' || row.intent.operation === 'transfer' || row.intent.operation === 'withdraw')
+    && row.expiresAtMs > nowMs
+  ));
+  return matches.length === 1 ? matches[0]!.intent : null;
 }
 
 /** Test-only. Production has no message that clears used approvals. */
 export function resetSppSignApprovalsForTests(): void {
   pending.length = 0;
   permissionEpoch = 0;
+  astrymTestnetSignOpen = false;
   resetSppKeyDerivationApprovalsForTests();
 }
 
 /** Drop pending approvals so a disabled broadcast cannot be signed later. */
 export function revokeSppSignApprovals(account?: string): number {
   permissionEpoch += 1;
+  astrymTestnetSignOpen = false;
   revokeSppKeyDerivationApprovals();
   if (account === undefined) {
     const removed = pending.length;
@@ -1117,19 +1436,28 @@ export function authorizeSppSignature(args: {
   nowMs?: number;
 }): SppSignAuthorization {
   assertStellarTestnetPassphrase(args.networkPassphrase);
-  if (!isSppTestnetBroadcastAuthorized()) {
+  if (args.boundAccount.length === 0 || !StrKey.isValidEd25519PublicKey(args.boundAccount)) {
+    throw new SppSignerError('Bound account must be a G… address', 'INVALID_REQUEST');
+  }
+  const nowMs = args.nowMs ?? Date.now();
+  const prepared = prepareSignature(args.kind, args.input, args.boundAccount, args.networkPassphrase);
+  const pinnedAstrym = isSppAstrymTestnetPaymentsOptedIn()
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForContract(prepared.facts.contractId));
+  if (!isSppTestnetBroadcastAuthorized() && !pinnedAstrym) {
     revokeSppSignApprovals(args.boundAccount);
     throw new SppSignerError(
       'SPP_BROADCAST_AWAITING_APPROVAL: signing is disabled. No signature was produced.',
       'UNAUTHORIZED',
     );
   }
-  if (args.boundAccount.length === 0 || !StrKey.isValidEd25519PublicKey(args.boundAccount)) {
-    throw new SppSignerError('Bound account must be a G… address', 'INVALID_REQUEST');
+  let approval: StoredApproval;
+  try {
+    approval = consumeMatchingApproval(prepared.facts, args.kind, nowMs, args.boundAccount);
+  } catch (cause) {
+    astrymTestnetSignOpen = false;
+    throw cause;
   }
-  const nowMs = args.nowMs ?? Date.now();
-  const prepared = prepareSignature(args.kind, args.input, args.boundAccount, args.networkPassphrase);
-  const approval = consumeMatchingApproval(prepared.facts, args.kind, nowMs, args.boundAccount);
+  if (pinnedAstrym) astrymTestnetSignOpen = true;
   const context: SignatureAuthContext = {
     kind: args.kind,
     account: args.boundAccount,
@@ -1165,10 +1493,14 @@ export async function signDigestWithSppGate(args: {
     networkPassphrase: args.networkPassphrase,
     ...(args.nowMs !== undefined ? { nowMs: args.nowMs } : {}),
   });
-  assertSppSignatureStillPermitted(authorization.permissionEpoch);
-  const signature = await args.signer.signDigest(authorization.digest);
-  assertSppSignatureStillPermitted(authorization.permissionEpoch);
-  return { signature, authorization };
+  try {
+    assertSppSignatureStillPermitted(authorization.permissionEpoch);
+    const signature = await args.signer.signDigest(authorization.digest);
+    assertSppSignatureStillPermitted(authorization.permissionEpoch);
+    return { signature, authorization };
+  } finally {
+    clearSppAstrymTestnetSignOpen();
+  }
 }
 
 /**
@@ -2030,13 +2362,26 @@ function consumeSignatureSlot(chosen: StoredApproval, facts: SignatureFacts, kin
     || chosen.intent.operation === 'transfer'
     || chosen.intent.operation === 'withdraw'
   ) {
-    assertSppPoolPaymentEconomicsBound(chosen.intent.operation, {
-      intent: chosen.intent,
-      kind,
-      envelopeXdr: facts.envelopeXdr,
-      authTreeXdr: facts.economicTreeXdr,
-      transactArgs: facts.transactArgs,
-    });
+    if (
+      !chosen.intent.economics
+      && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(chosen.intent.poolContractId))
+    ) {
+      assertSppAstrymPublicPaymentEconomics(chosen.intent, {
+        kind,
+        envelopeXdr: facts.envelopeXdr,
+        authTreeXdr: facts.economicTreeXdr,
+        transactArgs: facts.transactArgs,
+        contractId: facts.contractId,
+      }, chosen.noteOpenings);
+    } else {
+      assertSppPoolPaymentEconomicsBound(chosen.intent.operation, {
+        intent: chosen.intent,
+        kind,
+        envelopeXdr: facts.envelopeXdr,
+        authTreeXdr: facts.economicTreeXdr,
+        transactArgs: facts.transactArgs,
+      });
+    }
   }
   if (kind === 'transaction' || kind === 'auth_entry') {
     if (!facts.authorizationId) {
@@ -2086,6 +2431,10 @@ function envelopeMatchesIntent(facts: SignatureFacts, intent: SppSignIntent): bo
       return false;
     }
   }
+  const onChain = astrymOnChainEffect(intent);
+  if (onChain) {
+    return facts.amountStroops === onChain.amount && facts.recipient === onChain.recipient;
+  }
   if (facts.amountStroops === null || facts.amountStroops !== BigInt(intent.amountStroops ?? '0')) {
     return false;
   }
@@ -2121,10 +2470,17 @@ function assertInvocationAgainstIntent(
     return;
   }
   const ext = readTransactArgs(invocation.args, account);
+  const onChain = intent.economics ? null : astrymOnChainEffect(intent);
   const expectedAmount = intent.economics
     ? BigInt(intent.economics.extAmountStroops)
-    : BigInt(intent.amountStroops ?? '0');
-  const expectedTo = intent.economics ? intent.economics.extRecipient : expectedRecipient(intent);
+    : onChain
+      ? onChain.amount
+      : BigInt(intent.amountStroops ?? '0');
+  const expectedTo = intent.economics
+    ? intent.economics.extRecipient
+    : onChain
+      ? onChain.recipient
+      : expectedRecipient(intent);
   if (ext.amount !== expectedAmount || ext.recipient !== expectedTo) {
     throw new SppSignerError('Invocation amount or recipient does not match the approved intent');
   }
@@ -2171,6 +2527,39 @@ function contractForOperation(intent: SppSignIntent): string {
         throw new SppSignerError('Pool intent is missing poolContractId', 'INVALID_REQUEST');
       }
       return intent.poolContractId;
+    default: {
+      const unexpected: never = intent.operation;
+      throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
+    }
+  }
+}
+
+/**
+ * On-chain transact effect for a no-economics Astrym Testnet approval.
+ * Logical UI amounts are not the ext_amount the pool invocation carries.
+ */
+function astrymOnChainEffect(
+  intent: SppSignIntent,
+): { amount: bigint; recipient: string } | null {
+  if (
+    intent.economics
+    || !isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))
+    || intent.amountStroops === null
+    || !intent.poolContractId
+  ) {
+    return null;
+  }
+  const logical = BigInt(intent.amountStroops);
+  const fee = BigInt(poolApplicationFeeStroops(intent.operation));
+  switch (intent.operation) {
+    case 'deposit':
+      return { amount: logical + fee, recipient: intent.poolContractId };
+    case 'transfer':
+      return { amount: 0n, recipient: intent.poolContractId };
+    case 'withdraw':
+      return { amount: -logical, recipient: intent.recipient ?? intent.account };
+    case 'register_public_keys':
+      return null;
     default: {
       const unexpected: never = intent.operation;
       throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
@@ -2443,31 +2832,40 @@ export function registrationVerifier(input: {
   account: string; registryContractId: string; noteKeyHex: string;
   encryptionKeyHex: string; maxFeeStroops: string; id: string; expiresAtMs: number;
 }) {
-  const message = sppRegistrationMessage(input.registryContractId, input.account, input.noteKeyHex, input.encryptionKeyHex);
   let ownerRequested = false;
+  let boundEncryptionKeyHex: string | null = null;
   let approval: StoredApproval | undefined;
   return (kind: SppSignatureKind, value: string): SppSignAuthorization => {
     const prepared = prepareSignature(kind, value, input.account, Networks.TESTNET);
     const f = prepared.facts;
     if (kind === 'message') {
-      if (ownerRequested || value !== message) throw new SppSignerError('Expected a single exact Registration v1 challenge');
+      if (ownerRequested) throw new SppSignerError('Expected a single exact Registration v1 challenge');
+      boundEncryptionKeyHex = resolveBoundRegistrationEd25519Key(
+        value,
+        input.registryContractId,
+        input.account,
+        input.noteKeyHex,
+        input.encryptionKeyHex,
+      );
       ownerRequested = true;
     } else {
-      if (!ownerRequested || approval?.used.transaction || f.functionName !== 'register' ||
+      if (!ownerRequested || !boundEncryptionKeyHex || approval?.used.transaction || f.functionName !== 'register' ||
           f.contractId !== input.registryContractId || f.registerOwner !== input.account ||
-          f.registerNoteKeyHex !== input.noteKeyHex || f.registerEncryptionKeyHex !== input.encryptionKeyHex ||
+          f.registerNoteKeyHex !== input.noteKeyHex || f.registerEncryptionKeyHex !== boundEncryptionKeyHex ||
           !f.registerNoteKeyProofHex || !f.registerOwnerSignatureHex || !f.registerEncryptionKeySignatureHex) {
         throw new SppSignerError('Registration does not match the reviewed account and keys');
       }
       if (!approval) {
         const intent = verifiedRegistrationIntent({
-          ...input, noteKeyProofHex: f.registerNoteKeyProofHex,
+          ...input, encryptionKeyHex: boundEncryptionKeyHex,
+          noteKeyProofHex: f.registerNoteKeyProofHex,
           ownerSignatureHex: f.registerOwnerSignatureHex,
           encryptionKeySignatureHex: f.registerEncryptionKeySignatureHex,
         });
         approval = {
           id: input.id, intent: freezeIntent(intent), mintedAtMs: Date.now(), expiresAtMs: input.expiresAtMs,
           used: { message: true, transaction: false, auth_entry: false }, authorizationId: null,
+          noteOpenings: null,
         };
       }
       if (!factsMatchIntent(f, approval.intent, kind)) throw new SppSignerError('Registration proof changed');

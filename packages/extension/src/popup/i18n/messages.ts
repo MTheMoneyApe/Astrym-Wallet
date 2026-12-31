@@ -1751,6 +1751,16 @@ export const messages: Record<string, MessageRow> = {
   },
   'Private send': { en: 'Private send', es: 'Envío privado', 'zh-CN': '隐私发送' },
   'Private balance': { en: 'Private balance', es: 'Saldo privado', 'zh-CN': '隐私余额' },
+  'Enable Testnet private payments': {
+    en: 'Enable Testnet private payments',
+    es: 'Activar pagos privados en Testnet',
+    'zh-CN': '启用测试网隐私付款',
+  },
+  'Disable Testnet private payments': {
+    en: 'Disable Testnet private payments',
+    es: 'Desactivar pagos privados en Testnet',
+    'zh-CN': '停用测试网隐私付款',
+  },
   'Use private send': {
     en: 'Use private send',
     es: 'Usar envío privado',

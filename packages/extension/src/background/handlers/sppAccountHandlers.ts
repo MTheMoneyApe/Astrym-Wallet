@@ -310,7 +310,7 @@ export function createSppRegisterPublicKeysHandler(deps: {
       const km = requiredKeyManager(deps.keyManager);
       const nym = requireNymAndWritePool();
       const registry = config.public_key_registry;
-      const sync = await querySppHostAccount({ ...nym, action: 'sync' });
+      const sync = await querySppHostAccount({ ...nym, action: 'snapshot' });
       if (!sync.ok) mapHostFailure(sync);
       const snapshot = sync.snapshot;
       if (!sync.rpcRoutedViaNym || snapshot?.userAddress !== address ||

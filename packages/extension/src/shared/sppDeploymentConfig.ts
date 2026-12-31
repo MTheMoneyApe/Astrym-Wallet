@@ -28,6 +28,10 @@ export const DEFAULT_SPP_DEPLOYMENT_TARGET: SppDeploymentTarget = 'astrym-testne
 
 export const SPP_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 
+/** Hosted Astrym Testnet historical-sync bootnode. Public RPC no longer serves the deploy ledger. */
+export const ASTRYM_TESTNET_DEFAULT_BOOTNODE_URL =
+  'https://astrym-testnet-bootnode-astrym.vercel.app';
+
 export type SppResolvedDeploymentConfig = {
   target: SppDeploymentTarget;
   contractConfig: SppContractConfigInput;
@@ -146,7 +150,10 @@ function deploymentLedgerForPool(
 function defaultBootnodeUrl(target: SppDeploymentTarget): string | null {
   switch (target) {
     case 'astrym-testnet': {
-      const resolved = resolveAstrymTestnetBootnodeUrl({ bootnodeRequired: false });
+      const resolved = resolveAstrymTestnetBootnodeUrl({
+        bootnodeRequired: false,
+        configuredBootnodeUrl: ASTRYM_TESTNET_DEFAULT_BOOTNODE_URL,
+      });
       if (!resolved.bootnodeUrl) return null;
       return validateSppBootnodeUrl(resolved.bootnodeUrl);
     }

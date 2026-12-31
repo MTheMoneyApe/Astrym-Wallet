@@ -1,10 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Networks } from '@stellar/stellar-sdk';
+import { Keypair, Networks } from '@stellar/stellar-sdk';
 import {
   isSppTestnetBroadcastAuthorized,
   resetSppBroadcastGateForTests,
+  setSppAstrymTestnetPaymentsOptIn,
   setSppTestnetBroadcastAuthorized,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  Account,
+  Address,
+  Asset,
+  Operation,
+  TransactionBuilder,
+  xdr,
+} from '@stellar/stellar-sdk';
+import { ASTRYM_TESTNET_XLM_POOL_CONTRACT } from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import {
   mintSppSignApproval,
@@ -244,5 +254,99 @@ describe('handleSppHostNymFetchRequest', () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('UNAUTHORIZED');
+  });
+
+  it('forwards an opted-in Astrym Testnet pool transact and refuses any other submit', async () => {
+    const { handleSppHostNymFetchRequest } = await import(
+      '../../../src/background/spp/sppHostBridgeHandlers.js'
+    );
+    const { getNymRuntimeController } = await import(
+      '../../../src/background/nym/NymRuntimeController.js'
+    );
+    const fetchImpl = getNymRuntimeController().getStellarFetch() as ReturnType<typeof vi.fn>;
+    const keypair = Keypair.random();
+    const account = keypair.publicKey();
+    const built = new TransactionBuilder(new Account(account, '10'), {
+      fee: '100',
+      networkPassphrase: Networks.TESTNET,
+    }).addOperation(Operation.invokeContractFunction({
+      contract: ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+      function: 'transact',
+      args: [
+        xdr.ScVal.scvBytes(Buffer.from([1])),
+        xdr.ScVal.scvMap([]),
+        Address.fromString(account).toScVal(),
+      ],
+    })).setTimeout(30).build();
+    built.sign(keypair);
+    const tx = built.toXDR();
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'sendTransaction',
+      params: { transaction: tx },
+    });
+    const call = () => handleSppHostNymFetchRequest({
+      channel: SPP_HOST_BRIDGE_CHANNEL,
+      type: 'SPP_HOST_NYM_FETCH',
+      id: 'req-send',
+      payload: {
+        rpcUrl: STELLAR_SOROBAN_TESTNET_RPC,
+        url: STELLAR_SOROBAN_TESTNET_RPC,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      },
+    }, HOST_SENDER);
+
+    fetchImpl.mockClear();
+    const closed = await call();
+    expect(closed.ok).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    setSppAstrymTestnetPaymentsOptIn(true);
+    fetchImpl.mockClear();
+    const unsigned = await call();
+    expect(unsigned.ok).toBe(false);
+    const { recordSppSignedPaymentEnvelope } = await import(
+      '../../../src/background/spp/sppSignedPaymentSubmission.js'
+    );
+    recordSppSignedPaymentEnvelope(tx, account);
+    fetchImpl.mockClear();
+    const opened = await call();
+    expect(opened.ok).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    fetchImpl.mockClear();
+    const replay = await call();
+    expect(replay.ok).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const payment = new TransactionBuilder(new Account(account, '11'), {
+      fee: '100',
+      networkPassphrase: Networks.TESTNET,
+    }).addOperation(Operation.payment({
+      destination: account,
+      asset: Asset.native(),
+      amount: '1',
+    })).setTimeout(30).build().toXDR();
+    fetchImpl.mockClear();
+    const refused = await handleSppHostNymFetchRequest({
+      channel: SPP_HOST_BRIDGE_CHANNEL,
+      type: 'SPP_HOST_NYM_FETCH',
+      id: 'req-pay',
+      payload: {
+        rpcUrl: STELLAR_SOROBAN_TESTNET_RPC,
+        url: STELLAR_SOROBAN_TESTNET_RPC,
+        method: 'POST',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'sendTransaction',
+          params: { transaction: payment },
+        }),
+      },
+    }, HOST_SENDER);
+    expect(refused.ok).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

@@ -16,7 +16,18 @@ import {
   type SppPaymentApprovalSession,
   type SppPaymentApprovalView,
 } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
-import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  astrymTestnetPinInputForPool,
+  isSppAstrymTestnetPinnedTarget,
+  isSppTestnetBroadcastAuthorized,
+} from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import { assertSppTestnetPaymentAmountBound } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
+import {
+  consumeSppAstrymPaymentConfirmation,
+  mintSppAstrymPaymentConfirmation,
+  verifySppAstrymPaymentConfirmation,
+} from './sppAstrymPaymentConfirmation.js';
+import { hydrateSppActiveDeploymentPin } from './sppActiveDeploymentPin.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
@@ -136,6 +147,29 @@ export async function mintTrustedSppPaymentApproval(
     unauthorized('SPP payment approval account does not match the live session');
   }
   assertLiveApprovalLease();
+  await hydrateSppActiveDeploymentPin();
+  if (
+    !request.intent.economics
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))
+  ) {
+    if (
+      request.intent.operation !== 'deposit'
+      && request.intent.operation !== 'transfer'
+      && request.intent.operation !== 'withdraw'
+    ) {
+      unauthorized('SPP payment confirmation is limited to pool payments');
+    }
+    try {
+      assertSppTestnetPaymentAmountBound(request.intent.operation, request.intent.amountStroops);
+    } catch (cause) {
+      unauthorized(cause instanceof Error ? cause.message : 'SPP_AMOUNT_BOUND');
+    }
+    return {
+      approvalId: mintSppAstrymPaymentConfirmation(request.intent, session, nowMs),
+      broadcastAuthorized: false,
+      paymentsAvailable: false,
+    };
+  }
   const approvalId = mintSppPaymentApproval(request.intent, session, nowMs);
   return {
     approvalId,
@@ -155,6 +189,18 @@ export async function verifyTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
+  await hydrateSppActiveDeploymentPin();
+  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))) {
+    verifySppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
+    return {
+      id: approvalId,
+      intent: request.intent,
+      session,
+      mintedAtMs: nowMs,
+      expiresAtMs: nowMs,
+      consumed: false,
+    };
+  }
   return verifySppPaymentApproval(approvalId, presentationOf(request.intent, session), nowMs);
 }
 
@@ -169,6 +215,18 @@ export async function consumeTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
+  await hydrateSppActiveDeploymentPin();
+  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))) {
+    consumeSppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
+    return {
+      id: approvalId,
+      intent: request.intent,
+      session,
+      mintedAtMs: nowMs,
+      expiresAtMs: nowMs,
+      consumed: true,
+    };
+  }
   return consumeSppPaymentApproval(
     approvalId,
     presentationOf(request.intent, session),

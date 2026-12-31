@@ -48,6 +48,7 @@ import {
   assertStellarTestnetPassphrase,
   authorizeSppKeyDerivationSignature,
   authorizeSppSignature,
+  clearSppAstrymTestnetSignOpen,
   type SppDigestSigner,
 } from './sppSignGate.js';
 
@@ -360,6 +361,7 @@ export class SppWalletSignerAdapter implements WalletSigner {
       return result;
     } finally {
       this._gate.end(lease);
+      clearSppAstrymTestnetSignOpen();
     }
   }
 

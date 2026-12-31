@@ -9,6 +9,7 @@ const tabs = {
   create: vi.fn(),
   update: vi.fn(),
   get: vi.fn(),
+  reload: vi.fn(),
 };
 const runtime = {
   getContexts: vi.fn(),
@@ -21,6 +22,7 @@ beforeEach(() => {
   tabs.create.mockReset();
   tabs.update.mockReset();
   tabs.get.mockReset();
+  tabs.reload.mockReset();
   runtime.getContexts.mockReset();
   windows.update.mockReset();
   (globalThis as { chrome?: unknown }).chrome = {
@@ -35,6 +37,7 @@ beforeEach(() => {
       query: tabs.query,
       update: tabs.update,
       get: tabs.get,
+      reload: tabs.reload,
     },
     windows,
   };
@@ -53,6 +56,18 @@ describe('openSppHostInternal tab reuse', () => {
     await openSppHostInternal({ active: true });
     expect(tabs.create).not.toHaveBeenCalled();
     expect(tabs.update).toHaveBeenCalledWith(42, { active: true });
+    expect(tabs.reload).not.toHaveBeenCalled();
+  });
+
+  it('reloads an existing spp-host tab when prepare starts again', async () => {
+    runtime.getContexts.mockResolvedValue([{ tabId: 42 }]);
+    tabs.get.mockResolvedValue({ id: 42, windowId: 7 });
+    tabs.update.mockResolvedValue({});
+    tabs.reload.mockResolvedValue(undefined);
+    windows.update.mockResolvedValue({});
+    await openSppHostInternal({ active: true, reload: true });
+    expect(tabs.create).not.toHaveBeenCalled();
+    expect(tabs.reload).toHaveBeenCalledWith(42);
   });
 
   it('coalesces concurrent open requests while the host lookup is pending', async () => {

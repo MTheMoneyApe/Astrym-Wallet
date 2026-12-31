@@ -210,6 +210,70 @@ describe('NymOffscreenRuntime', () => {
     expect(after.status).toBe(200);
   });
 
+  it('serializes concurrent POST requests to the same URL so mixFetch never overlaps', async () => {
+    let overlap = 0;
+    let maxOverlap = 0;
+    const mixFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      overlap += 1;
+      maxOverlap = Math.max(maxOverlap, overlap);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      overlap -= 1;
+      const body = typeof init?.body === 'string' ? init.body : '';
+      return new Response(body, { status: 200 });
+    });
+    const disconnectMixFetch = vi.fn(async () => undefined);
+    const createMixFetch = vi.fn(async () => ({ mixFetch, disconnectMixFetch }));
+    const rt = new NymOffscreenRuntime({
+      bootstrapApiOrigins: ['https://validator.nymtech.net'],
+      gatewayOrigins: [DOC_WSS],
+    });
+    (rt as unknown as { ensureModule: () => Promise<unknown> }).ensureModule = async () => ({
+      createMixFetch,
+      disconnectMixFetch,
+    });
+    (rt as unknown as { probePackagedAssets: () => Promise<boolean> }).probePackagedAssets =
+      async () => true;
+    await rt.connect({ preferredGateway: DOC_IDENTITY });
+
+    const url = 'https://soroban-testnet.stellar.org';
+    const [first, second] = await Promise.all([
+      rt.performProtectedRequest(url, { method: 'POST', bodyText: '{"id":1}' }),
+      rt.performProtectedRequest(url, { method: 'POST', bodyText: '{"id":2}' }),
+    ]);
+    expect(maxOverlap).toBe(1);
+    expect(atob(first.bodyBase64)).toBe('{"id":1}');
+    expect(atob(second.bodyBase64)).toBe('{"id":2}');
+  });
+
+  it('executes concurrent POSTs to the same URL separately when bodies differ', async () => {
+    const mixFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      return new Response(body, { status: 200 });
+    });
+    const disconnectMixFetch = vi.fn(async () => undefined);
+    const createMixFetch = vi.fn(async () => ({ mixFetch, disconnectMixFetch }));
+    const rt = new NymOffscreenRuntime({
+      bootstrapApiOrigins: ['https://validator.nymtech.net'],
+      gatewayOrigins: [DOC_WSS],
+    });
+    (rt as unknown as { ensureModule: () => Promise<unknown> }).ensureModule = async () => ({
+      createMixFetch,
+      disconnectMixFetch,
+    });
+    (rt as unknown as { probePackagedAssets: () => Promise<boolean> }).probePackagedAssets =
+      async () => true;
+    await rt.connect({ preferredGateway: DOC_IDENTITY });
+
+    const url = 'https://soroban-testnet.stellar.org';
+    const [first, second] = await Promise.all([
+      rt.performProtectedRequest(url, { method: 'POST', bodyText: '{"id":1}' }),
+      rt.performProtectedRequest(url, { method: 'POST', bodyText: '{"id":2}' }),
+    ]);
+    expect(mixFetch).toHaveBeenCalledTimes(2);
+    expect(atob(first.bodyBase64)).toBe('{"id":1}');
+    expect(atob(second.bodyBase64)).toBe('{"id":2}');
+  });
+
   it('cleans up inflightRequests entry when a mixFetch request fails so retries run fresh', async () => {
     let rejectFirst!: (err: Error) => void;
     const firstGate = new Promise<Response>((_, reject) => {

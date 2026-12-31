@@ -74,7 +74,7 @@ describe('sppDeploymentConfig', () => {
     expect(resolved?.kdfDomain).toBe('Astrym');
     expect(resolved?.publicKeyRegistry).toBe(ASTRYM_REGISTRY);
     expect(resolved?.deploymentLedger).toBe(6364732);
-    expect(resolved?.bootnodeUrl).toBeNull();
+    expect(resolved?.bootnodeUrl).toBe('https://astrym-testnet-bootnode-astrym.vercel.app');
     expect(getDefaultSppDeploymentConfig().xlmPoolContract).toBe(ASTRYM_POOL);
     expect(getDefaultSppDeploymentConfig().kdfDomain).toBe('Astrym');
   });
@@ -113,7 +113,7 @@ describe('sppDeploymentConfig', () => {
     expect(resolved?.publicKeyRegistry).toBe(ASTRYM_REGISTRY);
     expect(resolved?.kdfDomain).toBe('Astrym');
     expect(resolved?.deploymentLedger).toBe(6364732);
-    expect(resolved?.bootnodeUrl).toBeNull();
+    expect(resolved?.bootnodeUrl).toBe('https://astrym-testnet-bootnode-astrym.vercel.app');
     expect(inferSppDeploymentTargetFromConfig(astrym)).toBe('astrym-testnet');
     expect(resolveSppXlmPoolForConfig(astrym)).toBe(ASTRYM_POOL);
     expect(resolveSppContractConfigForPool(ASTRYM_POOL).public_key_registry).toBe(ASTRYM_REGISTRY);
@@ -157,6 +157,9 @@ describe('sppDeploymentConfig', () => {
   it('validates bootnode URLs fail-closed', () => {
     expect(validateSppBootnodeUrl('https://bootnode.astrym.xyz')).toBe(
       'https://bootnode.astrym.xyz',
+    );
+    expect(validateSppBootnodeUrl('https://astrym-testnet-bootnode-astrym.vercel.app')).toBe(
+      'https://astrym-testnet-bootnode-astrym.vercel.app',
     );
     expect(validateSppBootnodeUrl('http://127.0.0.1:8080')).toBe('http://127.0.0.1:8080');
     expect(validateSppBootnodeUrl('http://localhost:8080')).toBe('http://localhost:8080');

@@ -1,11 +1,18 @@
 import { registrationFor, recordRegistrationEnvelope, takeRegistrationSubmission } from './sppRegistrationSession.js';
+import { hydrateSppTestnetPaymentsOptIn } from './sppTestnetPaymentsOptIn.js';
+import { hydrateSppActiveDeploymentPin } from './sppActiveDeploymentPin.js';
+import { openingsForSwSign } from './sppSwProverOpenings.js';
+import {
+  recordSppSignedPaymentEnvelope,
+  takeSppSignedPaymentEnvelope,
+} from './sppSignedPaymentSubmission.js';
 /**
  * SW-side handlers for spp-host bridge requests that must touch the vault or Nym.
  * Signatures and HTTP bodies only — never seeds or private keys on the wire.
  */
 
 import browser from 'webextension-polyfill';
-import { Address, xdr } from '@stellar/stellar-sdk';
+import { Address, Networks, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
 import type { SoftwareSigner } from '@solanym/wallet-core/src/signer/SoftwareSigner.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { SppWalletSignerAdapter } from '@solanym/wallet-core/src/stellar/spp/SppWalletSignerAdapter.js';
@@ -13,14 +20,28 @@ import { createContextualSignatureGate } from '@solanym/wallet-core/src/stellar/
 import {
   SppSignerError,
   assertStellarTestnetPassphrase,
+  bindSppAstrymPendingPaymentOpenings,
+  readSppPendingAstrymPaymentIntent,
   revokeSppSignApprovals,
   sppKeyDerivationDomainFromMessage,
   waitForSppKeyDerivationApproval,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
-import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  isSppAstrymTestnetPaymentsOptedIn,
+  isSppBroadcastOpenForTarget,
+  isSppTestnetBroadcastAuthorized,
+} from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
+  ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+} from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 import { NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import {
+  resolveStoredSppContractConfig,
+  resolveSppXlmPoolForConfig,
+} from '../../shared/sppDeploymentConfig.js';
 import { ASTRYM_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import {
@@ -36,10 +57,34 @@ import { parseSppStorageUnlockMessage, sppStorageUnlockOriginFromUrl } from '@so
 import { resolveActiveStellarAddress } from './sppBoundAccount.js';
 import {
   SPP_AUTO_PREPARE_INTENT_KEY,
+  SPP_CONTRACT_CONFIG_KEY,
+  SPP_POOL_CONTRACT_KEY,
   SPP_PREPARE_STATUS_KEY,
   type SppAutoPrepareIntent,
   type SppPrepareStatus,
 } from '../../shared/sppPrepareStatus.js';
+
+async function liveSppBroadcastOpen(): Promise<boolean> {
+  if (isSppTestnetBroadcastAuthorized()) return true;
+  await hydrateSppActiveDeploymentPin();
+  try {
+    const stored = await browser.storage.local.get([SPP_CONTRACT_CONFIG_KEY, SPP_POOL_CONTRACT_KEY]);
+    const config = resolveStoredSppContractConfig(stored[SPP_CONTRACT_CONFIG_KEY] ?? null);
+    const pool = typeof stored[SPP_POOL_CONTRACT_KEY] === 'string'
+      ? stored[SPP_POOL_CONTRACT_KEY]
+      : config
+        ? resolveSppXlmPoolForConfig(config)
+        : null;
+    return isSppBroadcastOpenForTarget({
+      poolContract: pool,
+      registryContractId: config?.public_key_registry ?? null,
+      deploymentLedger: config?.pools.find((entry) => entry.poolContractId === pool)?.deploymentLedger ?? null,
+      kdfDomain: config?.kdf_domain ?? null,
+    });
+  } catch {
+    return false;
+  }
+}
 
 /** Testnet passphrase (keep in sync with Networks.TESTNET). */
 const STELLAR_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
@@ -112,6 +157,52 @@ function classifySorobanBody(body: string | undefined): SorobanRpcClass {
   if (sawSend) return 'send';
   if (sawRead) return 'read';
   return 'unknown';
+}
+
+/** Allow one signed Astrym Testnet pool transact or registry register. */
+function allowlistedSppPaymentSubmission(body: string): string | null {
+  if (!isSppAstrymTestnetPaymentsOptedIn()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const entry = parsed as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown };
+  if (entry.jsonrpc !== '2.0' || entry.method !== 'sendTransaction') return null;
+  if (!entry.params || typeof entry.params !== 'object' || Array.isArray(entry.params)) return null;
+  const params = entry.params as { transaction?: unknown };
+  if (typeof params.transaction !== 'string' || params.transaction.length === 0) return null;
+  if (Object.keys(params).length !== 1) return null;
+  try {
+    const tx = TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET);
+    if (!('operations' in tx) || tx.operations.length !== 1) return null;
+    const op = tx.operations[0];
+    if (!op || op.type !== 'invokeHostFunction') return null;
+    const invoke = op.func as {
+      invokeContract?: { contractAddress: xdr.ScAddress; functionName: { toString(): string } }
+        | (() => { contractAddress: xdr.ScAddress; functionName: { toString(): string } });
+    };
+    const invoked = typeof invoke.invokeContract === 'function'
+      ? invoke.invokeContract()
+      : invoke.invokeContract;
+    if (!invoked) return null;
+    const contract = Address.fromScAddress(invoked.contractAddress).toString();
+    const fn = invoked.functionName.toString();
+    const poolPayment = contract === ASTRYM_TESTNET_XLM_POOL_CONTRACT && fn === 'transact';
+    const registryRegister = contract === ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY && fn === 'register';
+    if (!poolPayment && !registryRegister) return null;
+    if (poolPayment && !takeSppSignedPaymentEnvelope(params.transaction)) return null;
+    return JSON.stringify({
+      jsonrpc: '2.0',
+      id: entry.id,
+      method: 'sendTransaction',
+      params: { transaction: params.transaction },
+    });
+  } catch {
+    return null;
+  }
 }
 
 function isTrustedSorobanEndpoint(value: string): boolean {
@@ -460,14 +551,19 @@ export async function handleSppHostSignRequest(
       if (status?.phase !== 'ready' || status.generation !== generation ||
           intent?.autoRun !== true || intent.generation !== generation ||
           active.address !== address || active.index !== index || request.payload.address !== address ||
-          nym.mode !== 'nym' || !nym.connected || (!registration && !isSppTestnetBroadcastAuthorized())) {
+          nym.mode !== 'nym' || !nym.connected || (!registration && !(await liveSppBroadcastOpen()))) {
         revokeSppSignApprovals(address);
         revokeSppPaymentApprovals(address);
         revokeSppOperatorApprovals(address);
         throw new Error('SPP signing session expired or disconnected');
       }
     };
-    if (!registration && !kdfApprovalToken && !storageUnlockToken && !isSppTestnetBroadcastAuthorized()) {
+    if (
+      !registration
+      && !kdfApprovalToken
+      && !storageUnlockToken
+      && !(await liveSppBroadcastOpen())
+    ) {
       const revoked = revokeSppSignApprovals();
       revokeSppPaymentApprovals();
       revokeSppOperatorApprovals();
@@ -482,6 +578,30 @@ export async function handleSppHostSignRequest(
     }
 
     if (!kdfApprovalToken && !storageUnlockToken) await assertLiveSession();
+    if (
+      (kind === 'transaction' || kind === 'auth_entry')
+      && readSppPendingAstrymPaymentIntent(address)
+    ) {
+      const openings = await openingsForSwSign(kind, input, address);
+      if (
+        request.payload.noteOpenings
+        && (
+          request.payload.noteOpenings.ownNoteKeyHex.toLowerCase() !== openings.ownNoteKeyHex
+          || request.payload.noteOpenings.recipientNoteKeyHex.toLowerCase() !== openings.recipientNoteKeyHex
+        )
+      ) {
+        throw new SppSignerError(
+          'SPP_POOL_ECONOMICS_NOT_VERIFIED: host note keys do not match the pinned registry',
+          'INVALID_REQUEST',
+        );
+      }
+      bindSppAstrymPendingPaymentOpenings({
+        account: address,
+        kind,
+        payload: input,
+        openings,
+      });
+    }
     const gate = createContextualSignatureGate('require-prior-approval');
     const adapter = new SppWalletSignerAdapter({
       signer: deps.signer,
@@ -559,6 +679,7 @@ export async function handleSppHostSignRequest(
         const result = await adapter.signTransaction(input, { address, networkPassphrase });
         signatureBase64 =
           typeof result === 'string' ? result : result.signedTxXdr;
+        recordSppSignedPaymentEnvelope(signatureBase64, address);
         break;
       }
       case 'auth_entry': {
@@ -680,9 +801,11 @@ export async function handleSppHostNymFetchRequest(
       };
     }
 
+    await hydrateSppTestnetPaymentsOptIn();
     const rpcClass = classifySorobanBody(body);
     const submission = rpcClass === 'send' && body && request.payload.method === 'POST'
-      ? await takeRegistrationSubmission(body) : null;
+      ? (await takeRegistrationSubmission(body)) ?? allowlistedSppPaymentSubmission(body)
+      : null;
     if (!submission && rpcClass !== 'read') {
       if (rpcClass === 'send' || rpcClass === 'mixed') {
         revokeSppSignApprovals();

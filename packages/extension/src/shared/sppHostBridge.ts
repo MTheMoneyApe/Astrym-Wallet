@@ -109,6 +109,21 @@ export const SppHostSignRequestSchema = z.object({
     prepareGeneration: z.number().int().positive(),
     authorization: z.enum(['standard', 'storage_unlock']).optional(),
     storageUnlockApprovalToken: z.string().uuid().optional(),
+    noteOpenings: z.object({
+      ownNoteKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      recipientNoteKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+      expectedChangeStroops: z.string().regex(/^[0-9]+$/),
+      output0: z.object({
+        notePublicKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+        amountStroops: z.string().regex(/^[0-9]+$/),
+        blindingHex: z.string().regex(/^[0-9a-f]{64}$/),
+      }),
+      output1: z.object({
+        notePublicKeyHex: z.string().regex(/^[0-9a-f]{64}$/),
+        amountStroops: z.string().regex(/^[0-9]+$/),
+        blindingHex: z.string().regex(/^[0-9a-f]{64}$/),
+      }),
+    }).optional(),
   }),
 });
 

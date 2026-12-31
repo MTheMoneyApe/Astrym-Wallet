@@ -74,6 +74,28 @@ export function maxFeeStroopsForOperation(operation: SppFeeOperation): string {
  */
 export const SPP_POOL_APPLICATION_FEE_STROOPS = 1_000_000;
 
+/**
+ * Per-transaction Testnet amount ceiling, matching the C2 live runner
+ * (10 XLM). Amounts above this fail closed before prove or broadcast.
+ */
+export const SPP_TESTNET_MAX_AMOUNT_STROOPS = 100_000_000n;
+
+export function assertSppTestnetPaymentAmountBound(
+  operation: SppFeeOperation,
+  amountStroops: string | null,
+): void {
+  if (operation === 'register_public_keys') return;
+  if (amountStroops === null || !/^[1-9][0-9]*$/.test(amountStroops)) {
+    throw new Error('SPP_AMOUNT_BOUND: payment amount must be a positive stroop integer');
+  }
+  const fee = BigInt(poolApplicationFeeStroops(operation));
+  if (BigInt(amountStroops) + fee > SPP_TESTNET_MAX_AMOUNT_STROOPS) {
+    throw new Error(
+      `SPP_AMOUNT_BOUND: payment amount plus the pool fee exceeds the Testnet ceiling of ${SPP_TESTNET_MAX_AMOUNT_STROOPS.toString()} stroops`,
+    );
+  }
+}
+
 export function poolApplicationFeeStroops(operation: SppFeeOperation): string {
   switch (operation) {
     case 'register_public_keys':

@@ -844,6 +844,14 @@ export const MessageSchemas = {
       approvalToken: z.string().uuid(),
     }),
   },
+  SPP_SET_TESTNET_PAYMENTS_OPT_IN: {
+    request: z.strictObject({
+      enabled: z.boolean(),
+    }),
+    response: z.object({
+      enabled: z.boolean(),
+    }),
+  },
   SPP_RETRY_PREPARE: {
     request: z.object({}),
     response: z.object({

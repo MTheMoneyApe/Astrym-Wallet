@@ -18,7 +18,16 @@ import {
   type SppOperatorApprovalView,
 } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import type { SppPaymentApprovalPresentation } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
-import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  astrymTestnetPinInputForPool,
+  isSppAstrymTestnetPinnedTarget,
+  isSppTestnetBroadcastAuthorized,
+} from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  consumeSppAstrymPaymentConfirmation,
+  verifySppAstrymPaymentConfirmation,
+} from './sppAstrymPaymentConfirmation.js';
+import { hydrateSppActiveDeploymentPin } from './sppActiveDeploymentPin.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
@@ -142,7 +151,10 @@ function paymentPresentationOf(
     case 'deposit':
     case 'transfer':
     case 'withdraw': {
-      if (!request.paymentIntent || !request.binding.paymentApprovalId) {
+      if (!request.paymentIntent) {
+        unauthorized('SPP operator approval for a payment requires a live E2 payment approval');
+      }
+      if (!request.binding.paymentApprovalId && request.paymentIntent.economics) {
         unauthorized('SPP operator approval for a payment requires a live E2 payment approval');
       }
       return {
@@ -198,6 +210,26 @@ export async function mintTrustedSppOperatorApproval(
     unauthorized('SPP operator approval is Testnet-only; Public network is rejected');
   }
   assertLiveApprovalLease(startedEpoch, session.account);
+  await hydrateSppActiveDeploymentPin();
+  if (
+    request.paymentIntent
+    && !request.paymentIntent.economics
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.paymentIntent.poolContractId))
+  ) {
+    if (!request.binding.paymentApprovalId) {
+      unauthorized('SPP operator approval for a payment requires a live payment confirmation');
+    }
+    consumeSppAstrymPaymentConfirmation(
+      request.binding.paymentApprovalId,
+      request.paymentIntent,
+      {
+        generation: request.binding.generation,
+        account: session.account,
+        networkPassphrase: Networks.TESTNET,
+      },
+      nowMs,
+    );
+  }
   const approvalId = mintSppOperatorApproval(
     { ...request.binding, account: session.account, networkPassphrase: Networks.TESTNET },
     nowMs,
@@ -233,6 +265,24 @@ export async function verifyTrustedSppOperatorApproval(
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
   assertBindingMatchesLiveSession(request, session.account);
   assertLiveApprovalLease(startedEpoch, session.account);
+  await hydrateSppActiveDeploymentPin();
+  if (
+    request.paymentIntent
+    && !request.paymentIntent.economics
+    && request.binding.paymentApprovalId
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.paymentIntent.poolContractId))
+  ) {
+    verifySppAstrymPaymentConfirmation(
+      request.binding.paymentApprovalId,
+      request.paymentIntent,
+      {
+        generation: request.binding.generation,
+        account: session.account,
+        networkPassphrase: Networks.TESTNET,
+      },
+      nowMs,
+    );
+  }
   return verifySppOperatorApproval(
     approvalId,
     { ...request.binding, account: session.account },
