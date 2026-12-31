@@ -220,6 +220,42 @@ describe('sppAccountHandlers IPC', () => {
     }
   });
 
+  it('checks registration keys with a snapshot instead of a full sync', async () => {
+    queryMock.mockResolvedValue({
+      ok: true,
+      action: 'snapshot',
+      snapshot: {
+        userAddress: 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6',
+        poolContract: getAstrymTestnetContractConfig().pools[0]?.poolContractId,
+        registered: true,
+        privateBalanceStroops: '0',
+        noteCount: 0,
+      },
+      rpcRoutedViaNym: true,
+      id: '4',
+      channel: 'astrym-spp-host-bridge',
+      type: 'SPP_HOST_ACCOUNT_QUERY_RESULT',
+    });
+    await expect(
+      createSppRegisterPublicKeysHandler({
+        keyManager: {} as never,
+        resolveAccount: async () => 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6',
+      })({
+        source: 'sdk-v1',
+        acknowledgeBroadcast: true,
+        noteKeyHex: 'ab'.repeat(32),
+        encryptionKeyHex: 'cd'.repeat(32),
+        operatorApprovalId: '11111111-1111-4111-8111-111111111111',
+        prepareGeneration: 1,
+      }, {
+        id: 'test-extension-id',
+        url: 'chrome-extension://test-extension-id/popup.html',
+      } as never),
+    ).rejects.toThrow(/matching local keys/);
+    expect(queryMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'snapshot' }));
+    expect(queryMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'sync' }));
+  });
+
   it('keeps registration held when gates are off even with a valid operator approval', async () => {
     resetSppBroadcastGateForTests();
     resetSppSignApprovalsForTests();
