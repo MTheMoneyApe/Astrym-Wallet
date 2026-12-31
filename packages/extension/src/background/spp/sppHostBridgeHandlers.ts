@@ -63,6 +63,8 @@ async function liveSppBroadcastOpen(): Promise<boolean> {
     return isSppBroadcastOpenForTarget({
       poolContract: pool,
       registryContractId: config?.public_key_registry ?? null,
+      deploymentLedger: config?.pools.find((entry) => entry.poolContractId === pool)?.deploymentLedger ?? null,
+      kdfDomain: config?.kdf_domain ?? null,
     });
   } catch {
     return false;

@@ -11,6 +11,8 @@
  */
 
 import {
+  ASTRYM_TESTNET_DEPLOYMENT_LEDGER,
+  ASTRYM_TESTNET_KDF_DOMAIN,
   ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
   ASTRYM_TESTNET_XLM_POOL_CONTRACT,
 } from './nethermind/astrymTestnet.js';
@@ -33,32 +35,74 @@ export type SppBroadcastApprovalPacket = {
 
 /** Process-local authorization. Remains false until setSppTestnetBroadcastAuthorized(true). */
 let authorized = false;
+/** Persisted UI opt-in. Empty storage leaves this false. */
+let astrymTestnetPaymentsOptIn = false;
 let lastPacket: SppBroadcastApprovalPacket | null = null;
 
 export function isSppTestnetBroadcastAuthorized(): boolean {
   return authorized;
 }
 
-/** True only for the pinned Astrym Testnet pool or public-key registry. */
-export function isSppAstrymTestnetPinnedTarget(input: {
+export type SppAstrymTestnetPinInput = {
   poolContract?: string | null;
   registryContractId?: string | null;
-}): boolean {
+  deploymentLedger?: number | null;
+  kdfDomain?: string | null;
+};
+
+/** Fill the pinned Astrym Testnet deployment fields when the contract is the pool or registry. */
+export function astrymTestnetPinInputForContract(contractId: string | null | undefined): SppAstrymTestnetPinInput {
+  if (
+    contractId === ASTRYM_TESTNET_XLM_POOL_CONTRACT
+    || contractId === ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY
+  ) {
+    return {
+      poolContract: ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+      registryContractId: ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
+      deploymentLedger: ASTRYM_TESTNET_DEPLOYMENT_LEDGER,
+      kdfDomain: ASTRYM_TESTNET_KDF_DOMAIN,
+    };
+  }
+  return { poolContract: contractId ?? null };
+}
+
+/** Fill the pinned Astrym Testnet deployment fields when the pool is the pin. */
+export function astrymTestnetPinInputForPool(poolContract: string | null | undefined): SppAstrymTestnetPinInput {
+  if (poolContract !== ASTRYM_TESTNET_XLM_POOL_CONTRACT) {
+    return { poolContract: poolContract ?? null };
+  }
+  return {
+    poolContract: ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+    registryContractId: ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
+    deploymentLedger: ASTRYM_TESTNET_DEPLOYMENT_LEDGER,
+    kdfDomain: ASTRYM_TESTNET_KDF_DOMAIN,
+  };
+}
+
+/** True only when pool, registry, deployment ledger, and KDF all match the Astrym Testnet pin. */
+export function isSppAstrymTestnetPinnedTarget(input: SppAstrymTestnetPinInput): boolean {
   return (
     input.poolContract === ASTRYM_TESTNET_XLM_POOL_CONTRACT
-    || input.registryContractId === ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY
+    && input.registryContractId === ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY
+    && input.deploymentLedger === ASTRYM_TESTNET_DEPLOYMENT_LEDGER
+    && input.kdfDomain === ASTRYM_TESTNET_KDF_DOMAIN
   );
 }
 
+export function isSppAstrymTestnetPaymentsOptedIn(): boolean {
+  return astrymTestnetPaymentsOptIn;
+}
+
+export function setSppAstrymTestnetPaymentsOptIn(value: boolean): void {
+  astrymTestnetPaymentsOptIn = value === true;
+}
+
 /**
- * Process-local authorization, or the pinned Astrym Testnet target.
- * Nethermind and unknown contracts stay closed while the flag is off.
+ * Process-local authorization, or an opted-in pinned Astrym Testnet deployment.
+ * Empty storage and Nethermind stay closed while the flags are off.
  */
-export function isSppBroadcastOpenForTarget(input: {
-  poolContract?: string | null;
-  registryContractId?: string | null;
-}): boolean {
-  return authorized || isSppAstrymTestnetPinnedTarget(input);
+export function isSppBroadcastOpenForTarget(input: SppAstrymTestnetPinInput): boolean {
+  return authorized || (astrymTestnetPaymentsOptIn && isSppAstrymTestnetPinnedTarget(input));
 }
 
 export function setSppTestnetBroadcastAuthorized(value: boolean): void {
@@ -80,7 +124,7 @@ export function assertSppTestnetBroadcastAuthorized(
   packet: SppBroadcastApprovalPacket,
 ): void {
   rememberSppBroadcastApprovalPacket(packet);
-  if (!isSppBroadcastOpenForTarget({ poolContract: packet.poolContract })) {
+  if (!isSppBroadcastOpenForTarget(astrymTestnetPinInputForPool(packet.poolContract))) {
     throw new Error(
       [
         'SPP_BROADCAST_AWAITING_APPROVAL:',
@@ -103,5 +147,6 @@ export function assertSppTestnetBroadcastAuthorized(
 /** Test helper — resets gate + remembered packet. */
 export function resetSppBroadcastGateForTests(): void {
   authorized = false;
+  astrymTestnetPaymentsOptIn = false;
   lastPacket = null;
 }

@@ -19,6 +19,7 @@ import {
 } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import type { SppPaymentApprovalPresentation } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import {
+  astrymTestnetPinInputForPool,
   isSppAstrymTestnetPinnedTarget,
   isSppTestnetBroadcastAuthorized,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
@@ -211,7 +212,7 @@ export async function mintTrustedSppOperatorApproval(
   if (
     request.paymentIntent
     && !request.paymentIntent.economics
-    && isSppAstrymTestnetPinnedTarget({ poolContract: request.paymentIntent.poolContractId })
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.paymentIntent.poolContractId))
   ) {
     if (!request.binding.paymentApprovalId) {
       unauthorized('SPP operator approval for a payment requires a live payment confirmation');
@@ -266,7 +267,7 @@ export async function verifyTrustedSppOperatorApproval(
     request.paymentIntent
     && !request.paymentIntent.economics
     && request.binding.paymentApprovalId
-    && isSppAstrymTestnetPinnedTarget({ poolContract: request.paymentIntent.poolContractId })
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.paymentIntent.poolContractId))
   ) {
     verifySppAstrymPaymentConfirmation(
       request.binding.paymentApprovalId,

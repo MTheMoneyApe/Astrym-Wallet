@@ -10,6 +10,8 @@ export const SPP_POOL_CONTRACT_KEY = 'astrym_spp_pool_contract' as const;
 export const SPP_CONTRACT_CONFIG_KEY = 'astrym_spp_contract_config' as const;
 /** Optional operator-supplied historical-sync bootnode URL (never invented). */
 export const SPP_BOOTNODE_URL_KEY = 'astrym_spp_bootnode_url' as const;
+/** Explicit user opt-in for Testnet private payments. Absent means off. */
+export const SPP_TESTNET_PAYMENTS_OPT_IN_KEY = 'astrym_spp_testnet_payments_opt_in' as const;
 export const SPP_AUTO_PREPARE_INTENT_KEY = 'astrym_spp_auto_prepare_intent' as const;
 
 export type SppPreparePhase =

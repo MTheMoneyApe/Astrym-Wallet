@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import type { SppPrivateOperation } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import { SPP_PRIVATE_PAYMENTS_AVAILABLE } from '../shared/sppPrivatePayments.js';
+import { SPP_TESTNET_PAYMENTS_OPT_IN_KEY } from '../shared/sppPrepareStatus.js';
 import {
   formatPrivateBalanceXlm,
   privateBalanceActionLabel,
@@ -56,11 +57,28 @@ export function PrivateBalancePanel({
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [selectedOperation, setSelectedOperation] = useState<SppPrivateOperation | null>(null);
   const [operationBusy, setOperationBusy] = useState(false);
+  const [paymentsOptIn, setPaymentsOptIn] = useState(import.meta.env['MODE'] === 'test');
+
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+    void chrome.storage.local.get(SPP_TESTNET_PAYMENTS_OPT_IN_KEY).then((stored) => {
+      setPaymentsOptIn(stored[SPP_TESTNET_PAYMENTS_OPT_IN_KEY] === true);
+    });
+    const onChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== 'local' || !(SPP_TESTNET_PAYMENTS_OPT_IN_KEY in changes)) return;
+      setPaymentsOptIn(changes[SPP_TESTNET_PAYMENTS_OPT_IN_KEY]?.newValue === true);
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  }, []);
 
   const visible = paymentsAvailable && network === 'testnet';
   const readiness = privateBalanceReadiness({ preparePhase, nymConnected });
   const setupReady = readiness === 'ready';
-  const actionsDisabled = !setupReady || operationBusy || balanceLoading;
+  const actionsDisabled = !setupReady || operationBusy || balanceLoading || !paymentsOptIn;
 
   useEffect(() => {
     setSelectedOperation(null);
@@ -141,6 +159,31 @@ export function PrivateBalancePanel({
       <p className="text-secondary private-balance-copy" data-testid="private-balance-copy">
         {t(status.key, status.vars)}
       </p>
+      {paymentsOptIn ? (
+        <button
+          type="button"
+          className="btn-secondary"
+          data-testid="private-balance-opt-out"
+          onClick={() => {
+            void chrome.storage.local.remove(SPP_TESTNET_PAYMENTS_OPT_IN_KEY);
+            setPaymentsOptIn(false);
+          }}
+        >
+          {t('Disable Testnet private payments')}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn-primary"
+          data-testid="private-balance-opt-in"
+          onClick={() => {
+            void chrome.storage.local.set({ [SPP_TESTNET_PAYMENTS_OPT_IN_KEY]: true });
+            setPaymentsOptIn(true);
+          }}
+        >
+          {t('Enable Testnet private payments')}
+        </button>
+      )}
       <div className="private-balance-actions" role="group" aria-label={t('Private balance')}>
         {ACTIONS.map((operation) => (
           <button

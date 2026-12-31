@@ -58,6 +58,7 @@ import {
 import { createSppReconcileSubmissionsHandler } from './handlers/sppReconcileSubmissionsHandler.js';
 import { noteSppHostLifecycle } from './spp/sppPrivatePoolRegistry.js';
 import { installSppPrepareGenerationGuard } from './spp/sppAutoPrepare.js';
+import { installSppTestnetPaymentsOptInSync } from './spp/sppTestnetPaymentsOptIn.js';
 import {
   installChromeUnresolvedSubmissionStore,
   reconcileStoredUnresolvedSubmissions,
@@ -107,6 +108,7 @@ import {
 function initBackgroundSynchronous() {
   installChromeUnresolvedSubmissionStore();
   installSppPrepareGenerationGuard();
+  installSppTestnetPaymentsOptInSync();
   // 1. Initialize Chrome Adapters synchronously
   const alarmService = new ChromeAlarmService((lock) => stateCoordinator.runLockOperation(lock));
   const persistentStorage = new ChromePersistentStorage(browser.storage.local);

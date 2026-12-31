@@ -25,7 +25,10 @@ import {
   sppSignPermissionEpoch,
   type SppSignIntent,
 } from '../../../src/stellar/spp/sppSignGate.js';
-import { resetSppBroadcastGateForTests } from '../../../src/stellar/spp/sppBroadcastGate.js';
+import {
+  resetSppBroadcastGateForTests,
+  setSppAstrymTestnetPaymentsOptIn,
+} from '../../../src/stellar/spp/sppBroadcastGate.js';
 
 const ACCOUNT = 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6';
 const OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
@@ -38,6 +41,10 @@ afterEach(() => {
   resetSppSignApprovalsForTests();
   resetSppBroadcastGateForTests();
 });
+
+function optIn(): void {
+  setSppAstrymTestnetPaymentsOptIn(true);
+}
 
 function scMap(entries: Array<[string, xdr.ScVal]>): xdr.ScVal {
   const sorted = [...entries].sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
@@ -189,6 +196,7 @@ function intentOf(operation: 'deposit' | 'transfer' | 'withdraw'): SppSignIntent
 }
 
 function authorize(operation: 'deposit' | 'transfer' | 'withdraw', tx: string): void {
+  optIn();
   mintSppSignApproval(intentOf(operation));
   authorizeSppSignature({
     kind: 'transaction',
@@ -205,6 +213,7 @@ describe('Astrym Testnet on-chain approval matching', () => {
   });
 
   it('rejects a deposit whose ext_amount or recipient does not match the pool effect', () => {
+    optIn();
     mintSppSignApproval(intentOf('deposit'));
     expect(() => authorizeSppSignature({
       kind: 'transaction',
@@ -213,6 +222,7 @@ describe('Astrym Testnet on-chain approval matching', () => {
       networkPassphrase: Networks.TESTNET,
     })).toThrow(/no matching prior approval|does not match/);
     resetSppSignApprovalsForTests();
+    optIn();
     mintSppSignApproval(intentOf('deposit'));
     expect(() => authorizeSppSignature({
       kind: 'transaction',
@@ -237,6 +247,7 @@ describe('Astrym Testnet on-chain approval matching', () => {
       output0,
       output1,
     };
+    optIn();
     mintSppSignApproval(intent);
     expect(() => authorizeSppSignature({
       kind: 'transaction',
@@ -270,6 +281,7 @@ describe('Astrym Testnet on-chain approval matching', () => {
   });
 
   it('rejects a transfer whose recipient is the private G address instead of the pool', () => {
+    optIn();
     mintSppSignApproval(intentOf('transfer'));
     expect(() => authorizeSppSignature({
       kind: 'transaction',
@@ -285,6 +297,7 @@ describe('Astrym Testnet on-chain approval matching', () => {
   });
 
   it('rejects a withdraw whose recipient does not match the approved public address', () => {
+    optIn();
     mintSppSignApproval(intentOf('withdraw'));
     expect(() => authorizeSppSignature({
       kind: 'transaction',
@@ -296,6 +309,7 @@ describe('Astrym Testnet on-chain approval matching', () => {
 
   it('clears the Astrym Testnet sign window after one authorization', () => {
     const built = shape('withdraw');
+    optIn();
     mintSppSignApproval(intentOf('withdraw'));
     const authorization = authorizeSppSignature({
       kind: 'transaction',

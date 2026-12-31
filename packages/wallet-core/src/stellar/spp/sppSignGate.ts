@@ -42,6 +42,9 @@ import {
 import { sha256 } from '@noble/hashes/sha2.js';
 import { hashSep53Message } from './sep53.js';
 import {
+  astrymTestnetPinInputForContract,
+  astrymTestnetPinInputForPool,
+  isSppAstrymTestnetPaymentsOptedIn,
   isSppAstrymTestnetPinnedTarget,
   isSppTestnetBroadcastAuthorized,
 } from './sppBroadcastGate.js';
@@ -758,7 +761,7 @@ export function assertSppAstrymPublicPaymentEconomics(
   ) {
     return;
   }
-  if (!isSppAstrymTestnetPinnedTarget({ poolContract: intent.poolContractId })) {
+  if (!isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))) {
     throw new SppSignerError(
       'SPP_POOL_ECONOMICS_NOT_VERIFIED: public economics are limited to the pinned Astrym Testnet pool',
       'INVALID_REQUEST',
@@ -1171,7 +1174,10 @@ export function verifySppPaymentEconomicsIntent(intent: SppSignIntent): SppSignI
 export function mintSppSignApproval(intent: SppSignIntent, nowMs: number = Date.now()): string {
   if (
     !sppPaymentIdentityChecksEnabled()
-    && !isSppAstrymTestnetPinnedTarget({ poolContract: intent.poolContractId })
+    && !(
+      isSppAstrymTestnetPaymentsOptedIn()
+      && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))
+    )
     && (intent.operation === 'deposit' || intent.operation === 'transfer' || intent.operation === 'withdraw')
   ) {
     throw new SppSignerError(
@@ -1238,10 +1244,8 @@ export function authorizeSppSignature(args: {
   }
   const nowMs = args.nowMs ?? Date.now();
   const prepared = prepareSignature(args.kind, args.input, args.boundAccount, args.networkPassphrase);
-  const pinnedAstrym = isSppAstrymTestnetPinnedTarget({
-    poolContract: prepared.facts.contractId,
-    registryContractId: prepared.facts.contractId,
-  });
+  const pinnedAstrym = isSppAstrymTestnetPaymentsOptedIn()
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForContract(prepared.facts.contractId));
   if (!isSppTestnetBroadcastAuthorized() && !pinnedAstrym) {
     revokeSppSignApprovals(args.boundAccount);
     throw new SppSignerError(
@@ -2163,7 +2167,7 @@ function consumeSignatureSlot(chosen: StoredApproval, facts: SignatureFacts, kin
   ) {
     if (
       !chosen.intent.economics
-      && isSppAstrymTestnetPinnedTarget({ poolContract: chosen.intent.poolContractId })
+      && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(chosen.intent.poolContractId))
     ) {
       assertSppAstrymPublicPaymentEconomics(chosen.intent, {
         kind,
@@ -2342,7 +2346,7 @@ function astrymOnChainEffect(
 ): { amount: bigint; recipient: string } | null {
   if (
     intent.economics
-    || !isSppAstrymTestnetPinnedTarget({ poolContract: intent.poolContractId })
+    || !isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))
     || intent.amountStroops === null
     || !intent.poolContractId
   ) {

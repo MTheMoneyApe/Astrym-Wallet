@@ -17,6 +17,7 @@ import {
   type SppPaymentApprovalView,
 } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import {
+  astrymTestnetPinInputForPool,
   isSppAstrymTestnetPinnedTarget,
   isSppTestnetBroadcastAuthorized,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
@@ -147,7 +148,7 @@ export async function mintTrustedSppPaymentApproval(
   assertLiveApprovalLease();
   if (
     !request.intent.economics
-    && isSppAstrymTestnetPinnedTarget({ poolContract: request.intent.poolContractId })
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))
   ) {
     if (
       request.intent.operation !== 'deposit'
@@ -186,7 +187,7 @@ export async function verifyTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
-  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget({ poolContract: request.intent.poolContractId })) {
+  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))) {
     verifySppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
     return {
       id: approvalId,
@@ -211,7 +212,7 @@ export async function consumeTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
-  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget({ poolContract: request.intent.poolContractId })) {
+  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))) {
     consumeSppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
     return {
       id: approvalId,

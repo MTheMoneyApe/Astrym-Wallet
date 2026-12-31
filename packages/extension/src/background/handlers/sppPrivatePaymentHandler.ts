@@ -11,6 +11,7 @@ import {
   revokeSppSignApprovals,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import {
+  astrymTestnetPinInputForPool,
   isSppAstrymTestnetPinnedTarget,
   isSppBroadcastOpenForTarget,
   isSppTestnetBroadcastAuthorized,
@@ -33,6 +34,7 @@ import {
 } from '../spp/sppHostPoolProxy.js';
 import { getSppPrivatePool, getSppHostLifecycle } from '../spp/sppPrivatePoolRegistry.js';
 import { readAllowlistedGetTransactionStatus } from '../spp/sppSubmissionReconcile.js';
+import { hydrateSppTestnetPaymentsOptIn } from '../spp/sppTestnetPaymentsOptIn.js';
 
 export function createSppPrivatePaymentHandler(deps: {
   keyManager: KeyManager;
@@ -94,10 +96,11 @@ export function createSppPrivatePaymentHandler(deps: {
       });
     }
     assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
+    await hydrateSppTestnetPaymentsOptIn();
     const { address } = await resolveActiveStellarAddress(deps.keyManager);
     if (
       !isSppTestnetBroadcastAuthorized()
-      && !isSppBroadcastOpenForTarget({ poolContract: payload.poolContract })
+      && !isSppBroadcastOpenForTarget(astrymTestnetPinInputForPool(payload.poolContract))
     ) {
       revokeSppSignApprovals(address);
       throw Object.assign(
@@ -113,7 +116,7 @@ export function createSppPrivatePaymentHandler(deps: {
         { name: 'UNAUTHORIZED', code: 'BROADCAST_AWAITING_APPROVAL' },
       );
     }
-    if (isSppAstrymTestnetPinnedTarget({ poolContract: payload.poolContract })) {
+    if (isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(payload.poolContract))) {
       assertSppTestnetPaymentAmountBound(payload.operation, payload.amountStroops);
     } else {
       // Non-Astrym pools stay fail-closed until a quote binds recipient and fee.

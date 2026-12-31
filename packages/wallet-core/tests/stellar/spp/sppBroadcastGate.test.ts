@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   assertSppTestnetBroadcastAuthorized,
   getLastSppBroadcastApprovalPacket,
+  astrymTestnetPinInputForPool,
   isSppBroadcastOpenForTarget,
   isSppTestnetBroadcastAuthorized,
   resetSppBroadcastGateForTests,
+  setSppAstrymTestnetPaymentsOptIn,
   setSppTestnetBroadcastAuthorized,
 } from '../../../src/stellar/spp/sppBroadcastGate.js';
 import {
@@ -63,8 +65,15 @@ describe('sppBroadcastGate', () => {
 
   it('authorizes the pinned Astrym Testnet pool while the process-local flag stays off', () => {
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
-    expect(isSppBroadcastOpenForTarget({ poolContract: ASTRYM_TESTNET_XLM_POOL_CONTRACT })).toBe(true);
-    expect(isSppBroadcastOpenForTarget({ registryContractId: ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY })).toBe(true);
+    expect(isSppBroadcastOpenForTarget(astrymTestnetPinInputForPool(ASTRYM_TESTNET_XLM_POOL_CONTRACT))).toBe(false);
+    setSppAstrymTestnetPaymentsOptIn(true);
+    expect(isSppBroadcastOpenForTarget(astrymTestnetPinInputForPool(ASTRYM_TESTNET_XLM_POOL_CONTRACT))).toBe(true);
+    expect(isSppBroadcastOpenForTarget({
+      poolContract: ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+      registryContractId: ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
+      deploymentLedger: 6364732,
+      kdfDomain: 'Astrym',
+    })).toBe(true);
     expect(() =>
       assertSppTestnetBroadcastAuthorized({
         network: 'testnet',
@@ -86,6 +95,23 @@ describe('sppBroadcastGate', () => {
   it('keeps Nethermind and unknown pools fail-closed while the process-local flag stays off', () => {
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
     expect(isSppBroadcastOpenForTarget({ poolContract: NETHERMIND_PUBLIC_XLM_POOL_CONTRACT })).toBe(false);
+    expect(isSppBroadcastOpenForTarget({ poolContract: 'CUNKNOWNPOOLCONTRACTID000000000000000000000000000000001' })).toBe(false);
+    expect(() =>
+      assertSppTestnetBroadcastAuthorized({
+        network: 'testnet',
+        operation: 'deposit',
+        poolContract: 'CUNKNOWNPOOLCONTRACTID000000000000000000000000000000001',
+        amountXlm: '1.0000000',
+        amountStroops: '10000000',
+        senderAddress: 'G'.padEnd(56, 'A'),
+        recipientAddress: null,
+        feeNote: 'sdk',
+        maxFeeStroops: '15000000',
+        rpcUrl: 'https://soroban-testnet.stellar.org',
+        transport: 'nym',
+        preparedAt: '2026-12-31T00:00:00.000Z',
+      }),
+    ).toThrow(/SPP_BROADCAST_AWAITING_APPROVAL/);
     expect(() =>
       assertSppTestnetBroadcastAuthorized({
         network: 'testnet',

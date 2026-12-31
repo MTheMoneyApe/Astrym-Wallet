@@ -13,7 +13,10 @@ import {
   verifySppPaymentEconomicsIntent,
   type SppSignIntent,
 } from './sppSignGate.js';
-import { isSppAstrymTestnetPinnedTarget } from './sppBroadcastGate.js';
+import {
+  astrymTestnetPinInputForPool,
+  isSppAstrymTestnetPinnedTarget,
+} from './sppBroadcastGate.js';
 import { assertSppTestnetPaymentAmountBound } from './sppFeePolicy.js';
 import {
   verifySppPaymentApproval,
@@ -268,7 +271,7 @@ function normalizePayment(
   if (
     payment
     && !payment.intent.economics
-    && isSppAstrymTestnetPinnedTarget({ poolContract: payment.intent.poolContractId })
+    && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(payment.intent.poolContractId))
   ) {
     return normalizeAstrymPaymentConfirmation(binding, payment);
   }

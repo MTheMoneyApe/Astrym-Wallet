@@ -13,12 +13,28 @@
  */
 
 import { Networks } from '@stellar/stellar-sdk';
+import { setSppAstrymTestnetPaymentsOptIn } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import { SPP_TESTNET_PAYMENTS_OPT_IN_KEY } from '../shared/sppPrepareStatus.js';
+
+async function hydrateHostPaymentsOptIn(): Promise<void> {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+      setSppAstrymTestnetPaymentsOptIn(false);
+      return;
+    }
+    const stored = await chrome.storage.local.get(SPP_TESTNET_PAYMENTS_OPT_IN_KEY);
+    setSppAstrymTestnetPaymentsOptIn(stored[SPP_TESTNET_PAYMENTS_OPT_IN_KEY] === true);
+  } catch {
+    setSppAstrymTestnetPaymentsOptIn(false);
+  }
+}
 import type {
   SppPrivateOperation,
   SppPrivatePool,
   SppPrivatePoolResult,
 } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import {
+  astrymTestnetPinInputForPool,
   isSppAstrymTestnetPinnedTarget,
   assertSppTestnetBroadcastAuthorized,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
@@ -285,6 +301,8 @@ export async function executeSppHostWritePool(
     sequenceBegun = begun.begun;
   }
 
+  await hydrateHostPaymentsOptIn();
+
   try {
     assertSppTestnetBroadcastAuthorized({
       network: 'testnet',
@@ -311,7 +329,7 @@ export async function executeSppHostWritePool(
   }
 
   try {
-    if (isSppAstrymTestnetPinnedTarget({ poolContract: payload.poolContract })) {
+    if (isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(payload.poolContract))) {
       assertSppTestnetPaymentAmountBound(operation, payload.amountStroops);
     } else {
       assertSppPoolPaymentEconomicsBound(operation);

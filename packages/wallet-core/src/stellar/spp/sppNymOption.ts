@@ -16,7 +16,10 @@ import {
 import { assertSppTestnetBroadcastAuthorized } from './sppBroadcastGate.js';
 import { assertSppPoolPaymentEconomicsBound } from './sppSignGate.js';
 import { assertFeeWithinCeiling, assertSppTestnetPaymentAmountBound, maxFeeStroopsForOperation } from './sppFeePolicy.js';
-import { isSppAstrymTestnetPinnedTarget } from './sppBroadcastGate.js';
+import {
+  astrymTestnetPinInputForPool,
+  isSppAstrymTestnetPinnedTarget,
+} from './sppBroadcastGate.js';
 
 export const STELLAR_SOROBAN_TESTNET_RPC = 'https://soroban-testnet.stellar.org';
 
@@ -378,7 +381,7 @@ export async function executeSppPrivatePayment(input: {
   }
 
   try {
-    if (isSppAstrymTestnetPinnedTarget({ poolContract: request.poolContract })) {
+    if (isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.poolContract))) {
       assertSppTestnetPaymentAmountBound(request.operation, request.amount.toString());
     } else {
       assertSppPoolPaymentEconomicsBound(request.operation);
