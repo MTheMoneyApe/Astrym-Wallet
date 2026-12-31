@@ -42,7 +42,7 @@
     }
   ],
     "content_security_policy": {
-      "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self'; connect-src 'self' https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org https://rpc.ankr.com https://astrym-testnet-bootnode-astrym.vercel.app https://validator.nymtech.net https://nym-node-cli.devrel.nymte.ch:9001 wss://nym-node-cli.devrel.nymte.ch:9001 http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*"
+      "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self'; connect-src 'self' https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org https://rpc.ankr.com https://astrym-testnet-bootnode-astrym.vercel.app https://validator.nymtech.net https://nym-node-cli.devrel.nymte.ch:9001 wss://nym-node-cli.devrel.nymte.ch:9001 http://127.0.0.1:8080 http://localhost:8080 http://127.0.0.1:4173 http://localhost:4173"
     },
   "icons": {
     "16": "icons/icon16.png",

@@ -1,11 +1,12 @@
 import { registrationFor, recordRegistrationEnvelope, takeRegistrationSubmission } from './sppRegistrationSession.js';
+import { hydrateSppTestnetPaymentsOptIn } from './sppTestnetPaymentsOptIn.js';
 /**
  * SW-side handlers for spp-host bridge requests that must touch the vault or Nym.
  * Signatures and HTTP bodies only — never seeds or private keys on the wire.
  */
 
 import browser from 'webextension-polyfill';
-import { Address, xdr } from '@stellar/stellar-sdk';
+import { Address, Networks, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
 import type { SoftwareSigner } from '@solanym/wallet-core/src/signer/SoftwareSigner.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { SppWalletSignerAdapter } from '@solanym/wallet-core/src/stellar/spp/SppWalletSignerAdapter.js';
@@ -20,9 +21,14 @@ import {
 import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import {
+  isSppAstrymTestnetPaymentsOptedIn,
   isSppBroadcastOpenForTarget,
   isSppTestnetBroadcastAuthorized,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
+  ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+} from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 import { NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import {
   resolveStoredSppContractConfig,
@@ -142,6 +148,51 @@ function classifySorobanBody(body: string | undefined): SorobanRpcClass {
   if (sawSend) return 'send';
   if (sawRead) return 'read';
   return 'unknown';
+}
+
+/** Allow one signed Astrym Testnet pool transact or registry register. */
+function allowlistedSppPaymentSubmission(body: string): string | null {
+  if (!isSppAstrymTestnetPaymentsOptedIn()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const entry = parsed as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown };
+  if (entry.jsonrpc !== '2.0' || entry.method !== 'sendTransaction') return null;
+  if (!entry.params || typeof entry.params !== 'object' || Array.isArray(entry.params)) return null;
+  const params = entry.params as { transaction?: unknown };
+  if (typeof params.transaction !== 'string' || params.transaction.length === 0) return null;
+  if (Object.keys(params).length !== 1) return null;
+  try {
+    const tx = TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET);
+    if (!('operations' in tx) || tx.operations.length !== 1) return null;
+    const op = tx.operations[0];
+    if (!op || op.type !== 'invokeHostFunction') return null;
+    const invoke = op.func as {
+      invokeContract?: { contractAddress: xdr.ScAddress; functionName: { toString(): string } }
+        | (() => { contractAddress: xdr.ScAddress; functionName: { toString(): string } });
+    };
+    const invoked = typeof invoke.invokeContract === 'function'
+      ? invoke.invokeContract()
+      : invoke.invokeContract;
+    if (!invoked) return null;
+    const contract = Address.fromScAddress(invoked.contractAddress).toString();
+    const fn = invoked.functionName.toString();
+    const poolPayment = contract === ASTRYM_TESTNET_XLM_POOL_CONTRACT && fn === 'transact';
+    const registryRegister = contract === ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY && fn === 'register';
+    if (!poolPayment && !registryRegister) return null;
+    return JSON.stringify({
+      jsonrpc: '2.0',
+      id: entry.id,
+      method: 'sendTransaction',
+      params: { transaction: params.transaction },
+    });
+  } catch {
+    return null;
+  }
 }
 
 function isTrustedSorobanEndpoint(value: string): boolean {
@@ -715,9 +766,11 @@ export async function handleSppHostNymFetchRequest(
       };
     }
 
+    await hydrateSppTestnetPaymentsOptIn();
     const rpcClass = classifySorobanBody(body);
     const submission = rpcClass === 'send' && body && request.payload.method === 'POST'
-      ? await takeRegistrationSubmission(body) : null;
+      ? (await takeRegistrationSubmission(body)) ?? allowlistedSppPaymentSubmission(body)
+      : null;
     if (!submission && rpcClass !== 'read') {
       if (rpcClass === 'send' || rpcClass === 'mixed') {
         revokeSppSignApprovals();

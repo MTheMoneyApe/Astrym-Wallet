@@ -9,6 +9,7 @@ import { SPP_TESTNET_PAYMENTS_OPT_IN_KEY } from '../../shared/sppPrepareStatus.j
 
 export async function hydrateSppTestnetPaymentsOptIn(): Promise<boolean> {
   try {
+    if (!browser.storage?.local) return false;
     const stored = await browser.storage.local.get(SPP_TESTNET_PAYMENTS_OPT_IN_KEY);
     const enabled = stored[SPP_TESTNET_PAYMENTS_OPT_IN_KEY] === true;
     setSppAstrymTestnetPaymentsOptIn(enabled);
