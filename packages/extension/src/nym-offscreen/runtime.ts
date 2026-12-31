@@ -430,6 +430,9 @@ export class NymOffscreenRuntime {
     }
 
     const method = (init?.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      return this.executeProtectedRequest(url, init);
+    }
     const requestKey = `${method}:${url}`;
     const existing = this.inflightRequests.get(requestKey);
     if (existing) {
