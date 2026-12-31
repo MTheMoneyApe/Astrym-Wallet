@@ -123,6 +123,7 @@ export class NymOffscreenRuntime {
   private _allowlist: NymNetworkAllowlistConfig;
   private readonly _resolveAssetUrl: NymAssetUrlResolver | null;
   private readonly inflightRequests = new Map<string, Promise<NymOffscreenFetchResult>>();
+  private readonly urlWriteQueues = new Map<string, Promise<unknown>>();
 
   constructor(
     allowlist: NymNetworkAllowlistConfig = DEFAULT_NYM_NETWORK_ALLOWLIST,
@@ -408,6 +409,7 @@ export class NymOffscreenRuntime {
     } finally {
       this._instance = null;
       this.inflightRequests.clear();
+      this.urlWriteQueues.clear();
       clearMixFetchGlobalSingleton();
       // Retryable — a later connect() may call createMixFetch again.
       this._state = 'disconnected';
@@ -431,7 +433,15 @@ export class NymOffscreenRuntime {
 
     const method = (init?.method ?? 'GET').toUpperCase();
     if (method !== 'GET' && method !== 'HEAD') {
-      return this.executeProtectedRequest(url, init);
+      const prev = this.urlWriteQueues.get(url);
+      const next = prev
+        ? prev.catch(() => undefined).then(() => this.executeProtectedRequest(url, init))
+        : this.executeProtectedRequest(url, init);
+      const cleanup = next.finally(() => {
+        if (this.urlWriteQueues.get(url) === cleanup) this.urlWriteQueues.delete(url);
+      });
+      this.urlWriteQueues.set(url, cleanup);
+      return next;
     }
     const requestKey = `${method}:${url}`;
     const existing = this.inflightRequests.get(requestKey);
