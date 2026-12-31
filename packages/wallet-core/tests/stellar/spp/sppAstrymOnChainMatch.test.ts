@@ -15,9 +15,12 @@ import {
   ASTRYM_TESTNET_XLM_POOL_CONTRACT,
 } from '../../../src/stellar/spp/nethermind/astrymTestnet.js';
 import {
+  assertSppSignatureStillPermitted,
   authorizeSppSignature,
+  clearSppAstrymTestnetSignOpen,
   mintSppSignApproval,
   resetSppSignApprovalsForTests,
+  sppSignPermissionEpoch,
   type SppSignIntent,
 } from '../../../src/stellar/spp/sppSignGate.js';
 import { resetSppBroadcastGateForTests } from '../../../src/stellar/spp/sppBroadcastGate.js';
@@ -225,6 +228,20 @@ describe('Astrym Testnet on-chain approval matching', () => {
       boundAccount: ACCOUNT,
       networkPassphrase: Networks.TESTNET,
     })).toThrow(/no matching prior approval|does not match|recipient/);
+  });
+
+  it('clears the Astrym Testnet sign window after one authorization', () => {
+    const built = shape('withdraw');
+    mintSppSignApproval(intentOf('withdraw'));
+    const authorization = authorizeSppSignature({
+      kind: 'transaction',
+      input: txOf('withdraw', built.extAmount, built.recipient),
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    });
+    expect(() => assertSppSignatureStillPermitted(authorization.permissionEpoch)).not.toThrow();
+    clearSppAstrymTestnetSignOpen();
+    expect(() => assertSppSignatureStillPermitted(sppSignPermissionEpoch())).toThrow(/execution permission is off/);
   });
 });
 

@@ -193,8 +193,13 @@ export function assertSppSignatureStillPermitted(
   }
 }
 
-/** Set while a pinned Astrym Testnet signature is in flight. Cleared on revoke. */
+/** Set while a pinned Astrym Testnet signature is in flight. Cleared after each sign. */
 let astrymTestnetSignOpen = false;
+
+/** Close the Astrym Testnet sign window after one signature attempt. */
+export function clearSppAstrymTestnetSignOpen(): void {
+  astrymTestnetSignOpen = false;
+}
 
 type UsedSlots = Record<SppSignatureKind, boolean>;
 
@@ -1226,7 +1231,13 @@ export function authorizeSppSignature(args: {
     );
   }
   if (pinnedAstrym) astrymTestnetSignOpen = true;
-  const approval = consumeMatchingApproval(prepared.facts, args.kind, nowMs, args.boundAccount);
+  let approval: StoredApproval;
+  try {
+    approval = consumeMatchingApproval(prepared.facts, args.kind, nowMs, args.boundAccount);
+  } catch (cause) {
+    astrymTestnetSignOpen = false;
+    throw cause;
+  }
   const context: SignatureAuthContext = {
     kind: args.kind,
     account: args.boundAccount,
@@ -1262,10 +1273,14 @@ export async function signDigestWithSppGate(args: {
     networkPassphrase: args.networkPassphrase,
     ...(args.nowMs !== undefined ? { nowMs: args.nowMs } : {}),
   });
-  assertSppSignatureStillPermitted(authorization.permissionEpoch);
-  const signature = await args.signer.signDigest(authorization.digest);
-  assertSppSignatureStillPermitted(authorization.permissionEpoch);
-  return { signature, authorization };
+  try {
+    assertSppSignatureStillPermitted(authorization.permissionEpoch);
+    const signature = await args.signer.signDigest(authorization.digest);
+    assertSppSignatureStillPermitted(authorization.permissionEpoch);
+    return { signature, authorization };
+  } finally {
+    clearSppAstrymTestnetSignOpen();
+  }
 }
 
 /**
