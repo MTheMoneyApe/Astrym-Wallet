@@ -40,6 +40,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { ed25519 } from '@noble/curves/ed25519.js';
 import { hashSep53Message } from './sep53.js';
 import {
   astrymTestnetPinInputForContract,
@@ -556,6 +557,48 @@ export function bindSppRegistrationBeforeMint(input: {
     );
   }
   return verifiedRegistrationIntent(input);
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) hex += bytes[i]!.toString(16).padStart(2, '0');
+  return hex;
+}
+
+/**
+ * The SDK challenge carries the Ed25519 encryption key. The review panel may
+ * show the matching X25519 key. Accept the challenge key only when it is the
+ * reviewed key or its Montgomery form.
+ */
+export function resolveBoundRegistrationEd25519Key(
+  value: string,
+  registry: string,
+  account: string,
+  noteKeyHex: string,
+  reviewedX25519Hex: string,
+): string {
+  const prefix = [
+    'Privacy Pool Key Registration [v1]',
+    `Registry: ${registry}`,
+    `Account: ${account}`,
+    `Note key: 0x${noteKeyHex.toLowerCase()}`,
+    'Encryption key (Ed25519): 0x',
+  ].join('\n');
+  if (!value.startsWith(prefix)) {
+    throw new SppSignerError('Expected a single exact Registration v1 challenge');
+  }
+  const candidate = value.slice(prefix.length);
+  if (!/^[0-9a-f]{64}$/.test(candidate)) {
+    throw new SppSignerError('Registration challenge encryption key must be 64 lowercase hex');
+  }
+  if (sppRegistrationMessage(registry, account, noteKeyHex, candidate) !== value) {
+    throw new SppSignerError('Expected a single exact Registration v1 challenge');
+  }
+  const reviewed = reviewedX25519Hex.toLowerCase();
+  if (candidate === reviewed) return candidate;
+  const montgomery = bytesToHex(ed25519.utils.toMontgomery(hexToBytes(candidate, 'encryption key')));
+  if (montgomery === reviewed) return candidate;
+  throw new SppSignerError('Registration challenge encryption key does not match the reviewed key');
 }
 
 function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistrationBeforeMint>[0]): SppSignIntent {
@@ -2774,25 +2817,33 @@ export function registrationVerifier(input: {
   account: string; registryContractId: string; noteKeyHex: string;
   encryptionKeyHex: string; maxFeeStroops: string; id: string; expiresAtMs: number;
 }) {
-  const message = sppRegistrationMessage(input.registryContractId, input.account, input.noteKeyHex, input.encryptionKeyHex);
   let ownerRequested = false;
+  let boundEncryptionKeyHex: string | null = null;
   let approval: StoredApproval | undefined;
   return (kind: SppSignatureKind, value: string): SppSignAuthorization => {
     const prepared = prepareSignature(kind, value, input.account, Networks.TESTNET);
     const f = prepared.facts;
     if (kind === 'message') {
-      if (ownerRequested || value !== message) throw new SppSignerError('Expected a single exact Registration v1 challenge');
+      if (ownerRequested) throw new SppSignerError('Expected a single exact Registration v1 challenge');
+      boundEncryptionKeyHex = resolveBoundRegistrationEd25519Key(
+        value,
+        input.registryContractId,
+        input.account,
+        input.noteKeyHex,
+        input.encryptionKeyHex,
+      );
       ownerRequested = true;
     } else {
-      if (!ownerRequested || approval?.used.transaction || f.functionName !== 'register' ||
+      if (!ownerRequested || !boundEncryptionKeyHex || approval?.used.transaction || f.functionName !== 'register' ||
           f.contractId !== input.registryContractId || f.registerOwner !== input.account ||
-          f.registerNoteKeyHex !== input.noteKeyHex || f.registerEncryptionKeyHex !== input.encryptionKeyHex ||
+          f.registerNoteKeyHex !== input.noteKeyHex || f.registerEncryptionKeyHex !== boundEncryptionKeyHex ||
           !f.registerNoteKeyProofHex || !f.registerOwnerSignatureHex || !f.registerEncryptionKeySignatureHex) {
         throw new SppSignerError('Registration does not match the reviewed account and keys');
       }
       if (!approval) {
         const intent = verifiedRegistrationIntent({
-          ...input, noteKeyProofHex: f.registerNoteKeyProofHex,
+          ...input, encryptionKeyHex: boundEncryptionKeyHex,
+          noteKeyProofHex: f.registerNoteKeyProofHex,
           ownerSignatureHex: f.registerOwnerSignatureHex,
           encryptionKeySignatureHex: f.registerEncryptionKeySignatureHex,
         });

@@ -36,11 +36,14 @@ import {
   revokeSppSignApprovals,
   sppEncryptionKeyChallenge,
   sppRegistrationDigest,
+  registrationVerifier,
+  resolveBoundRegistrationEd25519Key,
   sppRegistrationMessage,
   sppStaleKeyDerivationMessageV2,
   type SppSignIntent,
 } from '../../../src/stellar/spp/sppSignGate.js';
 import { hashSep53Message } from '../../../src/stellar/spp/sep53.js';
+import { ed25519 } from '@noble/curves/ed25519.js';
 import {
   resetSppBroadcastGateForTests,
   setSppTestnetBroadcastAuthorized,
@@ -1405,6 +1408,45 @@ describe('SPP sign gate attack cases', () => {
       boundAccount: ACCOUNT,
       networkPassphrase: Networks.TESTNET,
     })).toThrow(/no matching prior approval/);
+  });
+
+  it('accepts a registration challenge whose Ed25519 key matches the reviewed Montgomery key', () => {
+    const encryption = Keypair.random();
+    const ed25519Hex = Buffer.from(encryption.rawPublicKey()).toString('hex');
+    const montgomeryHex = Buffer.from(ed25519.utils.toMontgomery(encryption.rawPublicKey())).toString('hex');
+    const challenge = sppRegistrationMessage(REGISTRY, ACCOUNT, NOTE_KEY, ed25519Hex);
+    expect(resolveBoundRegistrationEd25519Key(
+      challenge,
+      REGISTRY,
+      ACCOUNT,
+      NOTE_KEY,
+      montgomeryHex,
+    )).toBe(ed25519Hex);
+    const other = Keypair.random();
+    const otherChallenge = sppRegistrationMessage(
+      REGISTRY,
+      ACCOUNT,
+      NOTE_KEY,
+      Buffer.from(other.rawPublicKey()).toString('hex'),
+    );
+    expect(() => resolveBoundRegistrationEd25519Key(
+      otherChallenge,
+      REGISTRY,
+      ACCOUNT,
+      NOTE_KEY,
+      montgomeryHex,
+    )).toThrow(/does not match the reviewed key/);
+    const verify = registrationVerifier({
+      account: ACCOUNT,
+      registryContractId: REGISTRY,
+      noteKeyHex: NOTE_KEY,
+      encryptionKeyHex: montgomeryHex,
+      maxFeeStroops: '5000000',
+      id: 'reg-1',
+      expiresAtMs: Date.now() + 60_000,
+    });
+    expect(() => verify('message', challenge)).not.toThrow();
+    expect(() => verify('message', otherChallenge)).toThrow(/Registration v1 challenge/);
   });
 
   it('does not sign a register envelope against a transfer approval', () => {
