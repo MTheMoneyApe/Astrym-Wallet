@@ -808,6 +808,25 @@ export function assertSppAstrymPublicPaymentEconomics(
       throw new SppEconomicsError('a payment approval cannot sign a SEP-53 message');
     }
     assertEconomicsAgrees(intent, quoted);
+    if (intent.operation === 'transfer') {
+      const openings = intent.economics;
+      if (!openings?.output0 || !openings.output1) {
+        throw new SppEconomicsError('missing note opening');
+      }
+      assertSppOutputOpenings({
+        operation: 'transfer',
+        approvedAmount: BigInt(intent.amountStroops ?? '0'),
+        ownNoteKeyHex: openings.ownNoteKeyHex,
+        recipientNoteKeyHex: openings.recipientNoteKeyHex,
+        expectedChangeStroops: BigInt(openings.expectedChangeStroops),
+        output0: openings.output0,
+        output1: openings.output1,
+        commitment0Hex: quoted.outputCommitment0Hex,
+        commitment1Hex: quoted.outputCommitment1Hex,
+        encryptedOutput0Sha256: quoted.encryptedOutput0Sha256,
+        encryptedOutput1Sha256: quoted.encryptedOutput1Sha256,
+      });
+    }
   } catch (error) {
     rethrowEconomics(error);
   }

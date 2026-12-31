@@ -8,7 +8,8 @@ import {
   nativeToScVal,
   xdr,
 } from '@stellar/stellar-sdk';
-import { sppFieldPublicAmount } from '../../../src/stellar/spp/sppEconomicsBinding.js';
+import { sppFieldPublicAmount, type SppNoteOpening } from '../../../src/stellar/spp/sppEconomicsBinding.js';
+import { sppNoteCommitment } from '../../../src/stellar/spp/sppNoteCommitment.js';
 import { SPP_POOL_APPLICATION_FEE_STROOPS } from '../../../src/stellar/spp/sppFeePolicy.js';
 import {
   ASTRYM_TESTNET_TOKEN_CONTRACT,
@@ -19,6 +20,7 @@ import {
   authorizeSppSignature,
   clearSppAstrymTestnetSignOpen,
   mintSppSignApproval,
+  readSppPaymentEconomicsQuote,
   resetSppSignApprovalsForTests,
   sppSignPermissionEpoch,
   type SppSignIntent,
@@ -45,7 +47,7 @@ function scMap(entries: Array<[string, xdr.ScVal]>): xdr.ScVal {
   })));
 }
 
-function proofOf(extAmount: bigint): xdr.ScVal {
+function proofOf(extAmount: bigint, commitment0 = 11n, commitment1 = 12n): xdr.ScVal {
   return scMap([
     ['asp_membership_root', nativeToScVal(5n, { type: 'u256' })],
     ['asp_non_membership_root', nativeToScVal(6n, { type: 'u256' })],
@@ -54,8 +56,8 @@ function proofOf(extAmount: bigint): xdr.ScVal {
       nativeToScVal(3n, { type: 'u256' }),
       nativeToScVal(4n, { type: 'u256' }),
     ])],
-    ['output_commitment0', nativeToScVal(11n, { type: 'u256' })],
-    ['output_commitment1', nativeToScVal(12n, { type: 'u256' })],
+    ['output_commitment0', nativeToScVal(commitment0, { type: 'u256' })],
+    ['output_commitment1', nativeToScVal(commitment1, { type: 'u256' })],
     ['proof', scMap([
       ['a', xdr.ScVal.scvBytes(Buffer.alloc(64, 1))],
       ['b', xdr.ScVal.scvBytes(Buffer.alloc(128, 2))],
@@ -94,13 +96,33 @@ function shape(operation: 'deposit' | 'transfer' | 'withdraw'): {
   }
 }
 
+function leKey(byte: number): string {
+  const bytes = Buffer.alloc(32);
+  bytes[0] = byte;
+  return bytes.toString('hex');
+}
+
+function opening(notePublicKeyHex: string, amount: bigint, blindingHex: string): SppNoteOpening {
+  return { notePublicKeyHex, amountStroops: amount.toString(), blindingHex };
+}
+
+function commit(note: SppNoteOpening): bigint {
+  return sppNoteCommitment(
+    BigInt(note.amountStroops),
+    Buffer.from(note.notePublicKeyHex, 'hex'),
+    Buffer.from(note.blindingHex, 'hex'),
+  );
+}
+
 function txOf(
   operation: 'deposit' | 'transfer' | 'withdraw',
   extAmount: bigint,
   recipient: string,
+  commitment0 = 11n,
+  commitment1 = 12n,
 ): string {
   const sender = Address.fromString(ACCOUNT).toScVal();
-  const proof = proofOf(extAmount);
+  const proof = proofOf(extAmount, commitment0, commitment1);
   const ext = extOf(extAmount, recipient);
   const subs = operation === 'deposit'
     ? [new xdr.SorobanAuthorizedInvocation({
@@ -202,7 +224,49 @@ describe('Astrym Testnet on-chain approval matching', () => {
 
   it('matches a transfer approval to ext_amount 0 and pool recipient', () => {
     const built = shape('transfer');
-    expect(() => authorize('transfer', txOf('transfer', built.extAmount, built.recipient))).not.toThrow();
+    const output0 = opening(leKey(5), LOGICAL, leKey(3));
+    const output1 = opening(leKey(2), 7n, leKey(4));
+    const tx = txOf('transfer', built.extAmount, built.recipient, commit(output0), commit(output1));
+    const quoted = readSppPaymentEconomicsQuote(tx, ACCOUNT, 'transfer', null);
+    const intent = intentOf('transfer');
+    intent.economics = {
+      ...quoted,
+      ownNoteKeyHex: leKey(2),
+      recipientNoteKeyHex: leKey(5),
+      expectedChangeStroops: '7',
+      output0,
+      output1,
+    };
+    mintSppSignApproval(intent);
+    expect(() => authorizeSppSignature({
+      kind: 'transaction',
+      input: tx,
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    })).not.toThrow();
+  });
+
+  it('rejects a transfer whose output commitment does not match the opened note', () => {
+    const built = shape('transfer');
+    const output0 = opening(leKey(5), LOGICAL, leKey(3));
+    const output1 = opening(leKey(2), 7n, leKey(4));
+    const tx = txOf('transfer', built.extAmount, built.recipient, commit(output0), commit(output1));
+    const quoted = readSppPaymentEconomicsQuote(tx, ACCOUNT, 'transfer', null);
+    const intent = intentOf('transfer');
+    intent.economics = {
+      ...quoted,
+      ownNoteKeyHex: leKey(2),
+      recipientNoteKeyHex: leKey(5),
+      expectedChangeStroops: '7',
+      output0: opening(leKey(5), LOGICAL + 1n, leKey(3)),
+      output1,
+    };
+    expect(() => mintSppSignApproval(intent)).toThrow(/commitment|opening|SPP_POOL_ECONOMICS/);
+  });
+
+  it('fails closed on transfer when note openings are missing', () => {
+    const built = shape('transfer');
+    expect(() => authorize('transfer', txOf('transfer', built.extAmount, built.recipient))).toThrow(/missing note opening/);
   });
 
   it('rejects a transfer whose recipient is the private G address instead of the pool', () => {
