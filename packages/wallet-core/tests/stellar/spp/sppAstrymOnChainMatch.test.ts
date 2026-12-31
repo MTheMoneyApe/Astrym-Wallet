@@ -195,6 +195,38 @@ function intentOf(operation: 'deposit' | 'transfer' | 'withdraw'): SppSignIntent
   };
 }
 
+function authorizeOpened(operation: 'deposit' | 'transfer' | 'withdraw'): void {
+  const built = shape(operation);
+  const recipientAmount = operation === 'withdraw' ? 0n : LOGICAL;
+  const recipientKey = operation === 'transfer' ? leKey(5) : leKey(2);
+  const output0 = opening(recipientKey, recipientAmount, leKey(3));
+  const output1 = opening(leKey(2), 7n, leKey(4));
+  const tx = txOf(operation, built.extAmount, built.recipient, commit(output0), commit(output1));
+  const quoted = readSppPaymentEconomicsQuote(
+    tx,
+    ACCOUNT,
+    operation,
+    operation === 'deposit' ? TOKEN : null,
+  );
+  const intent = intentOf(operation);
+  intent.economics = {
+    ...quoted,
+    ownNoteKeyHex: leKey(2),
+    recipientNoteKeyHex: recipientKey,
+    expectedChangeStroops: '7',
+    output0,
+    output1,
+  };
+  optIn();
+  mintSppSignApproval(intent);
+  authorizeSppSignature({
+    kind: 'transaction',
+    input: tx,
+    boundAccount: ACCOUNT,
+    networkPassphrase: Networks.TESTNET,
+  });
+}
+
 function authorize(operation: 'deposit' | 'transfer' | 'withdraw', tx: string): void {
   optIn();
   mintSppSignApproval(intentOf(operation));
@@ -208,8 +240,7 @@ function authorize(operation: 'deposit' | 'transfer' | 'withdraw', tx: string): 
 
 describe('Astrym Testnet on-chain approval matching', () => {
   it('matches a deposit approval to ext_amount logical plus pool fee and pool recipient', () => {
-    const built = shape('deposit');
-    expect(() => authorize('deposit', txOf('deposit', built.extAmount, built.recipient))).not.toThrow();
+    expect(() => authorizeOpened('deposit')).not.toThrow();
   });
 
   it('rejects a deposit whose ext_amount or recipient does not match the pool effect', () => {
@@ -292,8 +323,7 @@ describe('Astrym Testnet on-chain approval matching', () => {
   });
 
   it('matches a withdraw approval to negative logical ext_amount and the approved public recipient', () => {
-    const built = shape('withdraw');
-    expect(() => authorize('withdraw', txOf('withdraw', built.extAmount, built.recipient))).not.toThrow();
+    expect(() => authorizeOpened('withdraw')).not.toThrow();
   });
 
   it('rejects a withdraw whose recipient does not match the approved public address', () => {
@@ -307,17 +337,19 @@ describe('Astrym Testnet on-chain approval matching', () => {
     })).toThrow(/no matching prior approval|does not match|recipient/);
   });
 
+  it('fails closed on deposit or withdraw when note openings are missing', () => {
+    const deposit = shape('deposit');
+    expect(() => authorize('deposit', txOf('deposit', deposit.extAmount, deposit.recipient))).toThrow(/missing note opening/);
+    resetSppSignApprovalsForTests();
+    const withdraw = shape('withdraw');
+    expect(() => authorize('withdraw', txOf('withdraw', withdraw.extAmount, withdraw.recipient))).toThrow(/missing note opening/);
+  });
+
   it('clears the Astrym Testnet sign window after one authorization', () => {
-    const built = shape('withdraw');
-    optIn();
-    mintSppSignApproval(intentOf('withdraw'));
-    const authorization = authorizeSppSignature({
-      kind: 'transaction',
-      input: txOf('withdraw', built.extAmount, built.recipient),
-      boundAccount: ACCOUNT,
-      networkPassphrase: Networks.TESTNET,
-    });
+    authorizeOpened('withdraw');
+    const authorization = { permissionEpoch: sppSignPermissionEpoch() };
     expect(() => assertSppSignatureStillPermitted(authorization.permissionEpoch)).not.toThrow();
+    clearSppAstrymTestnetSignOpen();
     clearSppAstrymTestnetSignOpen();
     expect(() => assertSppSignatureStillPermitted(sppSignPermissionEpoch())).toThrow(/execution permission is off/);
   });

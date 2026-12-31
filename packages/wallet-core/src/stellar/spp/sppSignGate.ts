@@ -811,13 +811,17 @@ export function assertSppAstrymPublicPaymentEconomics(
       throw new SppEconomicsError('a payment approval cannot sign a SEP-53 message');
     }
     assertEconomicsAgrees(intent, quoted);
-    if (intent.operation === 'transfer') {
+    if (
+      intent.operation === 'deposit'
+      || intent.operation === 'transfer'
+      || intent.operation === 'withdraw'
+    ) {
       const openings = intent.economics;
       if (!openings?.output0 || !openings.output1) {
         throw new SppEconomicsError('missing note opening');
       }
       assertSppOutputOpenings({
-        operation: 'transfer',
+        operation: intent.operation,
         approvedAmount: BigInt(intent.amountStroops ?? '0'),
         ownNoteKeyHex: openings.ownNoteKeyHex,
         recipientNoteKeyHex: openings.recipientNoteKeyHex,
@@ -926,9 +930,18 @@ function assertEconomicsAgrees(intent: SppSignIntent, binding: SppPoolEconomicsB
   }
   switch (intent.operation) {
     case 'deposit':
-      if (binding.extRecipient !== intent.poolContractId) {
+      if (isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(intent.poolContractId))) {
+        if (binding.extRecipient !== intent.poolContractId) {
+          throw new SppSignerError(
+            'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit recipient must be the pool',
+            'INVALID_REQUEST',
+          );
+        }
+        return;
+      }
+      if (binding.extRecipient !== intent.account) {
         throw new SppSignerError(
-          'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit recipient must be the pool',
+          'SPP_POOL_ECONOMICS_NOT_VERIFIED: deposit recipient must be the bound account',
           'INVALID_REQUEST',
         );
       }
@@ -1253,7 +1266,6 @@ export function authorizeSppSignature(args: {
       'UNAUTHORIZED',
     );
   }
-  if (pinnedAstrym) astrymTestnetSignOpen = true;
   let approval: StoredApproval;
   try {
     approval = consumeMatchingApproval(prepared.facts, args.kind, nowMs, args.boundAccount);
@@ -1261,6 +1273,7 @@ export function authorizeSppSignature(args: {
     astrymTestnetSignOpen = false;
     throw cause;
   }
+  if (pinnedAstrym) astrymTestnetSignOpen = true;
   const context: SignatureAuthContext = {
     kind: args.kind,
     account: args.boundAccount,
