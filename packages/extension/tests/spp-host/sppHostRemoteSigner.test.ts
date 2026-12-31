@@ -243,4 +243,57 @@ it('tightens an over-cap register envelope before forwarding it for signature', 
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]![0].payload.input).toBe(liveRegister);
   });
+it('tightens an over-cap deposit transact envelope under the 15,000,000 cap before forwarding', async () => {
+    const env = xdr.TransactionEnvelope.fromXDR(txXdr('100'), 'base64') as unknown as {
+      v1: { tx: { fee: number; ext: xdr.TransactionExt } };
+    };
+    const contract = Address.fromString(POOL).toScAddress();
+    const readOnly: xdr.LedgerKey[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      readOnly.push(xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.alloc(32, i + 1) })));
+    }
+    env.v1.tx.fee = 23_684_653;
+    env.v1.tx.ext = xdr.TransactionExt.sorobanData(
+      new xdr.SorobanTransactionData({
+        ext: xdr.SorobanTransactionDataExt.v0(),
+        resources: new xdr.SorobanResources({
+          footprint: new xdr.LedgerFootprint({ readOnly, readWrite: [] }),
+          instructions: 1,
+          diskReadBytes: 0,
+          writeBytes: 0,
+        }),
+        resourceFee: 23_684_553n,
+      }),
+    );
+    const overCap = (env as unknown as xdr.TransactionEnvelope).toXDR('base64');
+    const send = vi.fn().mockImplementation(async (message: { id: string }) => ({
+      channel: SPP_HOST_BRIDGE_CHANNEL,
+      type: 'SPP_HOST_SIGN_RESULT',
+      id: message.id,
+      ok: true,
+      kind: 'transaction',
+      signatureBase64: 'signed-deposit-xdr',
+      signerAddress: stellarAddress,
+    }));
+    const signer = new SppHostRemoteSigner({
+      stellarAddress,
+      networkPassphrase: Networks.TESTNET,
+      prepareGeneration: 84,
+      send,
+    });
+    await runWithSppHostFeeScope({
+      operation: 'deposit',
+      approvedMaxFeeStroops: '15000000',
+      minResourceFeeStroops: null,
+      allowedContractId: POOL,
+      networkPassphrase: Networks.TESTNET,
+    }, () => signer.signTransaction(overCap));
+    expect(send).toHaveBeenCalledOnce();
+    const forwarded = send.mock.calls[0]![0].payload.input as string;
+    const tx = (xdr.TransactionEnvelope.fromXDR(forwarded, 'base64') as unknown as {
+      v1: { tx: { fee: number; ext: { sorobanData: { resourceFee: bigint } } } };
+    }).v1.tx;
+    expect(tx.fee).toBe(15_000_000);
+    expect(tx.ext.sorobanData.resourceFee).toBe(14_999_900n);
+  });
 });

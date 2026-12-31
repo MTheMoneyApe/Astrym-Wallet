@@ -22,7 +22,7 @@
  */
 
 import { xdr } from '@stellar/stellar-sdk';
-import { SPP_PROPOSED_MAX_FEE_STROOPS } from './sppFeePolicy.js';
+import { SPP_PROPOSED_MAX_FEE_STROOPS, type SppFeeOperation } from './sppFeePolicy.js';
 
 /** Mirrors CODE_RENT_MARGIN in the SDK assembler. */
 export const SPP_SDK_CODE_RENT_MARGIN_STROOPS = 1_500_000n;
@@ -79,10 +79,25 @@ function sdkRentMargin(footprint: xdr.LedgerFootprint): bigint {
  * {@link SppRegisterFeeError} when the envelope cannot be brought under the cap
  * without going below the simulated resource fee plus the modest margin.
  */
-export function tightenSppRegisterEnvelopeFee(
+function expectedFunctionForOperation(operation: SppFeeOperation): 'register' | 'transact' {
+  return operation === 'register_public_keys' ? 'register' : 'transact';
+}
+
+/**
+ * Returns an unsigned SPP envelope (`register` or `transact`) with its fee
+ * tightened under the per-operation cap, or the input unchanged when no
+ * tightening is needed. Throws {@link SppRegisterFeeError} when the envelope
+ * cannot be brought under the cap without going below the recovered
+ * minResourceFee plus the modest margin.
+ */
+export function tightenSppEnvelopeFee(
   envelopeXdr: string,
-  capStroops: bigint = BigInt(SPP_PROPOSED_MAX_FEE_STROOPS.register_public_keys),
+  operation: SppFeeOperation,
+  capStroops: bigint = BigInt(SPP_PROPOSED_MAX_FEE_STROOPS[operation]),
 ): SppRegisterFeeTightening {
+  const expectedFn = expectedFunctionForOperation(operation);
+  const policyCap = BigInt(SPP_PROPOSED_MAX_FEE_STROOPS[operation]);
+  const effectiveCap = capStroops < policyCap ? capStroops : policyCap;
   let envelope: xdr.TransactionEnvelope;
   try {
     envelope = xdr.TransactionEnvelope.fromXDR(envelopeXdr, 'base64');
@@ -103,40 +118,40 @@ export function tightenSppRegisterEnvelopeFee(
   }
   const hostFunction = body.invokeHostFunctionOp.hostFunction;
   if (hostFunction.type !== 'hostFunctionTypeInvokeContract'
-      || symbolText(hostFunction.invokeContract.functionName) !== 'register') {
-    return { changed: false, xdr: envelopeXdr, reason: 'not a register call' };
+      || symbolText(hostFunction.invokeContract.functionName) !== expectedFn) {
+    return { changed: false, xdr: envelopeXdr, reason: `not a ${expectedFn} call` };
   }
   const txFee = BigInt(tx.fee);
-  if (txFee <= capStroops) {
-    return { changed: false, xdr: envelopeXdr, reason: 'already within the register cap' };
+  if (txFee <= effectiveCap) {
+    return { changed: false, xdr: envelopeXdr, reason: `already within the ${expectedFn} cap` };
   }
-  // Past this point the envelope is a register call above the cap: fail closed
-  // on anything unexpected rather than signing a fee we cannot justify.
+  // Past this point the envelope is an expected SPP call above the cap: fail
+  // closed on anything unexpected rather than signing a fee we cannot justify.
   if (v1.signatures.length !== 0) {
-    throw new SppRegisterFeeError('register envelope above the fee cap is already signed');
+    throw new SppRegisterFeeError(`${expectedFn} envelope above the fee cap is already signed`);
   }
   if (tx.ext.type !== 'sorobanData') {
-    throw new SppRegisterFeeError('register envelope above the fee cap has no Soroban data');
+    throw new SppRegisterFeeError(`${expectedFn} envelope above the fee cap has no Soroban data`);
   }
   const sorobanData = tx.ext.sorobanData;
   const resourceFee = BigInt(sorobanData.resourceFee.toString());
   const inclusionFee = txFee - resourceFee;
   if (inclusionFee <= 0n) {
-    throw new SppRegisterFeeError('register envelope inclusion fee is not positive');
+    throw new SppRegisterFeeError(`${expectedFn} envelope inclusion fee is not positive`);
   }
   const margin = sdkRentMargin(sorobanData.resources.footprint);
   if (margin <= 0n || resourceFee <= margin) {
-    throw new SppRegisterFeeError('register envelope resource fee does not carry the SDK rent margin');
+    throw new SppRegisterFeeError(`${expectedFn} envelope resource fee does not carry the SDK rent margin`);
   }
   const minResourceFee = resourceFee - margin;
   const modest = minResourceFee + (minResourceFee * SPP_REGISTER_MIN_RESOURCE_MARGIN_PERCENT) / 100n;
   const floorResourceFee = modest < resourceFee ? modest : resourceFee;
-  if (inclusionFee + floorResourceFee > capStroops) {
+  if (inclusionFee + floorResourceFee > effectiveCap) {
     throw new SppRegisterFeeError(
-      `register minResourceFee ${minResourceFee.toString()} plus margin cannot fit under the ${capStroops.toString()} stroop cap`,
+      `${expectedFn} minResourceFee ${minResourceFee.toString()} plus margin cannot fit under the ${effectiveCap.toString()} stroop cap`,
     );
   }
-  const targetTxFee = capStroops;
+  const targetTxFee = effectiveCap;
   const targetResourceFee = targetTxFee - inclusionFee;
   (tx as { fee: number }).fee = Number(targetTxFee);
   (sorobanData as { resourceFee: bigint }).resourceFee = targetResourceFee;
@@ -151,4 +166,11 @@ export function tightenSppRegisterEnvelopeFee(
     txFeeStroops: targetTxFee.toString(),
     resourceFeeStroops: targetResourceFee.toString(),
   };
+}
+
+export function tightenSppRegisterEnvelopeFee(
+  envelopeXdr: string,
+  capStroops: bigint = BigInt(SPP_PROPOSED_MAX_FEE_STROOPS.register_public_keys),
+): SppRegisterFeeTightening {
+  return tightenSppEnvelopeFee(envelopeXdr, 'register_public_keys', capStroops);
 }

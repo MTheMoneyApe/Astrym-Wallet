@@ -11,6 +11,7 @@ import {
 import {
   SPP_REGISTER_MIN_RESOURCE_MARGIN_PERCENT,
   SppRegisterFeeError,
+  tightenSppEnvelopeFee,
   tightenSppRegisterEnvelopeFee,
 } from '../../../src/stellar/spp/sppRegisterFeeTighten.js';
 
@@ -138,5 +139,51 @@ describe('tightenSppRegisterEnvelopeFee', () => {
     const env = xdr.TransactionEnvelope.fromXDR(LIVE_REGISTER_XDR, 'base64');
     (env as unknown as { v1: any }).v1.signatures.push(new xdr.DecoratedSignature({ hint: Buffer.alloc(4), signature: Buffer.alloc(64) }));
     expect(() => tightenSppRegisterEnvelopeFee(env.toXDR('base64'))).toThrow(/already signed/);
+  });
+it('tightens an over-cap deposit transact envelope under the 15,000,000 cap when SDK rent margin inflated tx.fee', () => {
+    // Mirrors the live Testnet deposit envelope (tx.fee 23,684,653, 8 code entries + 12 persistent entries = 12,300,000 margin -> minResourceFee 11,384,553).
+    const xdrIn = synthetic({
+      fn: 'transact',
+      fee: 23_684_653,
+      resourceFee: 23_684_553n,
+      codeEntries: 8,
+      persistentEntries: 12,
+    });
+    const result = tightenSppEnvelopeFee(xdrIn, 'deposit');
+    expect(result.changed).toBe(true);
+    if (!result.changed) return;
+    expect(result.sdkRentMarginStroops).toBe('12300000');
+    expect(result.minResourceFeeStroops).toBe('11384553');
+    expect(result.txFeeStroops).toBe('15000000');
+    expect(result.resourceFeeStroops).toBe('14999900');
+    const out = decode(result.xdr);
+    expect(out.tx.fee).toBe(15_000_000);
+    expect(out.tx.ext.sorobanData.resourceFee).toBe(14_999_900n);
+  });
+
+  it('refuses a transact envelope when recovered minResourceFee plus 15% exceeds the 15,000,000 cap', () => {
+    // margin = 1,500,000; resourceFee 16,000,000 -> minResourceFee 14,500,000; +15% = 16,675,000 > 15,000,000.
+    const xdrIn = synthetic({
+      fn: 'transact',
+      fee: 16_000_100,
+      resourceFee: 16_000_000n,
+      codeEntries: 1,
+    });
+    expect(() => tightenSppEnvelopeFee(xdrIn, 'deposit')).toThrow(SppRegisterFeeError);
+    expect(() => tightenSppEnvelopeFee(xdrIn, 'deposit')).toThrow(/cannot fit under the 15000000 stroop cap/);
+  });
+
+  it('respects a tighter approvedMaxFeeStroops than the policy ceiling', () => {
+    const xdrIn = synthetic({
+      fn: 'transact',
+      fee: 14_000_100,
+      resourceFee: 14_000_000n,
+      codeEntries: 4,
+    });
+    const result = tightenSppEnvelopeFee(xdrIn, 'transfer', 12_000_000n);
+    expect(result.changed).toBe(true);
+    if (!result.changed) return;
+    expect(result.txFeeStroops).toBe('12000000');
+    expect(result.resourceFeeStroops).toBe('11999900');
   });
 });
