@@ -50,6 +50,7 @@ export function installSppHostProverOpeningCapture(): void {
       if (!data || !Array.isArray(data.outputAmounts) || !Array.isArray(data.samples)) return;
       captures.push(data);
       if (captures.length > 4) captures.shift();
+      relaySppProverCaptureToServiceWorker(data);
     });
   }
   const NativeWorker = Worker;
@@ -69,6 +70,28 @@ export function installSppHostProverOpeningCapture(): void {
   } as unknown as typeof Worker;
   Wrapped.prototype = NativeWorker.prototype;
   globalThis.Worker = Wrapped;
+}
+
+/**
+ * The openings worker cannot reach the service worker directly (dedicated
+ * workers have no chrome.runtime). The host page forwards each capture over
+ * the host bridge; the SW accepts it only from the spp-host document.
+ */
+function relaySppProverCaptureToServiceWorker(data: CapturedPlan): void {
+  try {
+    if (typeof chrome === 'undefined' || typeof chrome.runtime?.sendMessage !== 'function') return;
+    void Promise.resolve(chrome.runtime.sendMessage({
+      channel: 'astrym-spp-host-bridge',
+      type: 'SPP_HOST_PROVER_CAPTURE',
+      payload: {
+        outputAmounts: data.outputAmounts,
+        recipientNoteKeys: data.recipientNoteKeys,
+        samples: data.samples,
+      },
+    })).catch(() => undefined);
+  } catch {
+    // Best effort: a missing capture still fails closed at signing.
+  }
 }
 
 export function resetSppHostProverOpeningsForTests(): void {

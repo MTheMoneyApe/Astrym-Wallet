@@ -308,10 +308,13 @@ function initBackgroundSynchronous() {
         } catch {
           workerOrigin = '';
         }
+        const fromOpeningsWorker = workerPath === '/spp-prover-openings-worker.js'
+          && workerOrigin === extensionOrigin;
+        // Dedicated workers cannot use chrome.runtime; the spp-host page relays
+        // captures published by the openings worker over BroadcastChannel.
         if (
           sender?.id !== browser.runtime.id
-          || workerPath !== '/spp-prover-openings-worker.js'
-          || workerOrigin !== extensionOrigin
+          || !(fromOpeningsWorker || isSppHostDocumentSender(sender))
         ) {
           return Promise.resolve({ ok: false, code: 'UNAUTHORIZED' });
         }

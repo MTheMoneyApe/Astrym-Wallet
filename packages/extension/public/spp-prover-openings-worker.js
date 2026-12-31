@@ -40,15 +40,19 @@ self.addEventListener('message', (event) => {
 const originalPost = self.postMessage.bind(self);
 self.postMessage = (message, transfer) => {
   if (plan) {
-    chrome.runtime.sendMessage({
-      channel: 'astrym-spp-host-bridge',
-      type: 'SPP_HOST_PROVER_CAPTURE',
-      payload: {
+    // Dedicated workers have no chrome.runtime, so publish on the same-origin
+    // BroadcastChannel; the spp-host page relays the capture to the SW.
+    try {
+      const channel = new BroadcastChannel(CHANNEL);
+      channel.postMessage({
         outputAmounts: plan.outputAmounts,
         recipientNoteKeys: plan.recipientNoteKeys,
-        samples: samples.slice(),
-      },
-    });
+        samples: plan.outputBlindings.concat(samples.slice()),
+      });
+      channel.close();
+    } catch {
+      // Capture must not block the prover response.
+    }
     plan = null;
     samples.length = 0;
   }
@@ -62,39 +66,61 @@ function decodeTransactPlan(data) {
   if (!bytes) return null;
   try {
     const reader = new Reader(bytes);
+    // gloo-worker request: u32 tag, u64 handler id, correlation string, request enum.
     const variant = reader.u32();
     if (variant !== 1) return null;
-    const afterHandler = reader.offset;
     reader.u64();
     reader.string();
-    let requestVariant = reader.u32();
-    if (requestVariant !== 1) {
-      reader.offset = afterHandler;
-      reader.u32();
-      reader.string();
-      requestVariant = reader.u32();
-      if (requestVariant !== 1) return null;
-    }
+    const requestVariant = reader.u32();
+    // ProverWorkerRequest::Transact
+    if (requestVariant !== 1) return null;
+    // priv_key, encryption_pubkey, pool_root
     reader.string();
     reader.string();
-    reader.option(() => reader.string());
-    reader.u32();
+    reader.string();
+    // pool_address, token_address, ext_recipient, ext_amount, fee
     reader.string();
     reader.string();
     reader.string();
     reader.string();
     reader.string();
-    reader.string();
-    reader.u32();
     const inputCount = Number(reader.u64());
     if (inputCount > 2) return null;
-    for (let i = 0; i < inputCount; i += 1) reader.string();
-    const outputAmounts = [reader.string(), reader.string()];
-    const recipientNoteKeys = [reader.option(() => reader.string()), reader.option(() => reader.string())];
-    return { outputAmounts, recipientNoteKeys };
+    for (let i = 0; i < inputCount; i += 1) {
+      reader.string();
+      reader.string();
+      const pathLen = Number(reader.u64());
+      if (pathLen > 64) return null;
+      for (let j = 0; j < pathLen; j += 1) reader.string();
+      reader.string();
+    }
+    const outputCount = Number(reader.u64());
+    if (outputCount !== 2) return null;
+    const outputAmounts = [];
+    const recipientNoteKeys = [];
+    const outputBlindings = [];
+    for (let i = 0; i < 2; i += 1) {
+      outputAmounts.push(reader.string());
+      // Output blinding: 0x-prefixed big-endian hex. The openings are chosen
+      // before the request reaches this worker, so read them from the request.
+      const blinding = bigEndianHexToLittleEndianBytes(reader.string());
+      if (!blinding) return null;
+      outputBlindings.push(blinding);
+      recipientNoteKeys.push(reader.option(() => reader.string()));
+      reader.option(() => reader.string()); // recipient encryption key
+    }
+    return { outputAmounts, recipientNoteKeys, outputBlindings };
   } catch {
     return null;
   }
+}
+
+function bigEndianHexToLittleEndianBytes(value) {
+  const hex = String(value).replace(/^0x/i, '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(hex)) return null;
+  const out = [];
+  for (let i = 31; i >= 0; i -= 1) out.push(Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16));
+  return out;
 }
 
 function asBytes(data) {

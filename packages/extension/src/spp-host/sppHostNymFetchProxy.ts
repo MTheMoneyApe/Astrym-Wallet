@@ -29,6 +29,17 @@ function sameOrigin(url: string, rpcUrl: string): boolean {
   return new URL(url, globalThis.location?.href).origin === new URL(rpcUrl).origin;
 }
 
+// Compare parsed URLs: the deployment config uses a trailing slash on the
+// root Testnet RPC URL, while the payment handler default omits it.
+function sameRpcUrl(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
+}
+
 let active: { rpcUrl: string; send: SppHostNymFetchSender; count: number; restore: () => void } | undefined;
 
 function releaseProxy() {
@@ -48,7 +59,7 @@ export async function withSppHostNymFetchProxy<T>(
   send: SppHostNymFetchSender = defaultSend,
 ): Promise<T> {
   if (active) {
-    if (active.rpcUrl !== rpcUrl || active.send !== send) throw new Error('Conflicting Nym proxy scope');
+    if (!sameRpcUrl(active.rpcUrl, rpcUrl) || active.send !== send) throw new Error('Conflicting Nym proxy scope');
     active.count++;
     try { return await fn(); } finally { releaseProxy(); }
   }

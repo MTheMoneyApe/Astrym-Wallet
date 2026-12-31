@@ -115,3 +115,47 @@ it('preserves WASM Request bodies and never retries a refused RPC directly', asy
     expect(direct).not.toHaveBeenCalled();
   } finally { globalThis.fetch = saved; }
 });
+
+it('shares Nym routing across equivalent root RPC URLs with and without a trailing slash', async () => {
+  const saved = globalThis.fetch;
+  const direct = vi.fn();
+  globalThis.fetch = direct;
+  const send = vi.fn().mockImplementation(async (message: { id: string }) => ({
+    channel: SPP_HOST_BRIDGE_CHANNEL,
+    type: 'SPP_HOST_NYM_FETCH_RESULT',
+    id: message.id,
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    bodyText: 'private',
+  }));
+  try {
+    await withSppHostNymFetchProxy('https://soroban-testnet.stellar.org/', async () => {
+      const result = await withSppHostNymFetchProxy('https://soroban-testnet.stellar.org', async () => {
+        return (await fetch('https://soroban-testnet.stellar.org/', { method: 'POST', body: '{}' })).text();
+      }, send);
+      expect(result).toBe('private');
+      expect(globalThis.fetch).not.toBe(direct);
+
+      for (const different of [
+        'https://other.example.test/',
+        'https://soroban-testnet.stellar.org/other',
+        'https://soroban-testnet.stellar.org/?other=1',
+        'not-a-url',
+      ]) {
+        const rejected = vi.fn(async () => {});
+        await expect(withSppHostNymFetchProxy(different, rejected, send)).rejects.toThrow(/Conflicting/);
+        expect(rejected).not.toHaveBeenCalled();
+      }
+      await expect(
+        withSppHostNymFetchProxy('https://soroban-testnet.stellar.org', async () => {}, vi.fn()),
+      ).rejects.toThrow(/Conflicting/);
+    }, send);
+    expect(send).toHaveBeenCalledOnce();
+    expect(direct).not.toHaveBeenCalled();
+    expect(globalThis.fetch).toBe(direct);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
