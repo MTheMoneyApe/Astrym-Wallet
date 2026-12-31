@@ -49,7 +49,10 @@ export async function openingsForSwSign(
   const commitments = commitmentsOf(kind, input, account);
   for (let index = captures.length - 1; index >= 0; index -= 1) {
     const opened = openCapture(captures[index]!, commitments, ownNoteKeyHex, recipientNoteKeyHex, intent.operation);
-    if (opened) return opened;
+    if (opened) {
+      captures.splice(index, 1);
+      return opened;
+    }
   }
   throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: missing note opening');
 }

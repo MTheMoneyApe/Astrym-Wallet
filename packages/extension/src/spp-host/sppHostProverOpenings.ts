@@ -17,7 +17,7 @@ import type { SppBoundNoteOpenings } from '@solanym/wallet-core/src/stellar/spp/
 import { readSppHostFeeScope } from './sppHostFeeScope.js';
 import { readSppHostOpeningKeys } from './sppHostAccountSurface.js';
 
-const CHANNEL = 'astrym-spp-prover-openings';
+const PORT_HANDSHAKE = 'astrym-spp-openings-port';
 const BN254 = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 type CapturedPlan = {
@@ -43,16 +43,6 @@ function packagedWorkerUrl(scriptURL: string): URL | null {
 export function installSppHostProverOpeningCapture(): void {
   if (installed || typeof Worker === 'undefined') return;
   installed = true;
-  if (typeof BroadcastChannel !== 'undefined') {
-    const channel = new BroadcastChannel(CHANNEL);
-    channel.addEventListener('message', (event: MessageEvent<CapturedPlan>) => {
-      const data = event.data;
-      if (!data || !Array.isArray(data.outputAmounts) || !Array.isArray(data.samples)) return;
-      captures.push(data);
-      if (captures.length > 4) captures.shift();
-      relaySppProverCaptureToServiceWorker(data);
-    });
-  }
   const NativeWorker = Worker;
   const Wrapped = function (this: Worker, scriptURL: string | URL, options?: WorkerOptions) {
     const url = String(scriptURL);
@@ -61,7 +51,9 @@ export function installSppHostProverOpeningCapture(): void {
     if (pathname === '/spp/dist/workers/prover-worker.js') {
       const wrapper = new URL('/spp-prover-openings-worker.js', url);
       wrapper.searchParams.set('src', url);
-      return new NativeWorker(wrapper, { ...options, type: 'module' });
+      const worker = new NativeWorker(wrapper, { ...options, type: 'module' });
+      bindOpeningsPort(worker);
+      return worker;
     }
     if (pathname === '/spp/dist/workers/storage-worker.js') {
       return new NativeWorker(scriptURL, { ...options, type: 'module' });
@@ -70,6 +62,24 @@ export function installSppHostProverOpeningCapture(): void {
   } as unknown as typeof Worker;
   Wrapped.prototype = NativeWorker.prototype;
   globalThis.Worker = Wrapped;
+}
+
+/**
+ * Private capture port for one openings worker owned by this host page.
+ * Messages on any other port or channel are ignored.
+ */
+function bindOpeningsPort(worker: Worker): void {
+  if (typeof MessageChannel === 'undefined') return;
+  const channel = new MessageChannel();
+  channel.port1.addEventListener('message', (event: MessageEvent<CapturedPlan>) => {
+    const data = event.data;
+    if (!data || !Array.isArray(data.outputAmounts) || !Array.isArray(data.samples)) return;
+    captures.push(data);
+    if (captures.length > 4) captures.shift();
+    relaySppProverCaptureToServiceWorker(data);
+  });
+  channel.port1.start();
+  worker.postMessage({ type: PORT_HANDSHAKE }, [channel.port2]);
 }
 
 /**
@@ -96,6 +106,7 @@ function relaySppProverCaptureToServiceWorker(data: CapturedPlan): void {
 
 export function resetSppHostProverOpeningsForTests(): void {
   captures.length = 0;
+  installed = false;
 }
 
 export function rememberSppHostProverCaptureForTests(plan: CapturedPlan): void {
@@ -132,7 +143,10 @@ export async function openingsForSppHostSign(
       keys.ownNoteKeyHex,
       scope.operation,
     );
-    if (opened) return opened;
+    if (opened) {
+      captures.splice(index, 1);
+      return opened;
+    }
   }
   throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: missing note opening');
 }

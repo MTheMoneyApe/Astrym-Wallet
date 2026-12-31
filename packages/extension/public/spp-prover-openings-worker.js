@@ -3,7 +3,7 @@
  * Random samples stay in this worker until a transact proof finishes.
  * The SDK worker port is left unchanged.
  */
-const CHANNEL = 'astrym-spp-prover-openings';
+const PORT_HANDSHAKE = 'astrym-spp-openings-port';
 const source = new URL(self.location.href).searchParams.get('src');
 let sourceUrl = null;
 try {
@@ -21,6 +21,7 @@ if (
 
 const samples = [];
 let plan = null;
+let capturePort = null;
 const originalRandom = crypto.getRandomValues.bind(crypto);
 crypto.getRandomValues = (view) => {
   const result = originalRandom(view);
@@ -31,6 +32,11 @@ crypto.getRandomValues = (view) => {
 };
 
 self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === PORT_HANDSHAKE && event.ports && event.ports[0]) {
+    capturePort = event.ports[0];
+    event.stopImmediatePropagation();
+    return;
+  }
   const decoded = decodeTransactPlan(event.data);
   if (!decoded) return;
   plan = decoded;
@@ -40,16 +46,16 @@ self.addEventListener('message', (event) => {
 const originalPost = self.postMessage.bind(self);
 self.postMessage = (message, transfer) => {
   if (plan) {
-    // Dedicated workers have no chrome.runtime, so publish on the same-origin
-    // BroadcastChannel; the spp-host page relays the capture to the SW.
+    // Dedicated workers have no chrome.runtime. The owning host passes a
+    // MessagePort so only that host receives the openings it must relay.
     try {
-      const channel = new BroadcastChannel(CHANNEL);
-      channel.postMessage({
-        outputAmounts: plan.outputAmounts,
-        recipientNoteKeys: plan.recipientNoteKeys,
-        samples: plan.outputBlindings.concat(samples.slice()),
-      });
-      channel.close();
+      if (capturePort) {
+        capturePort.postMessage({
+          outputAmounts: plan.outputAmounts,
+          recipientNoteKeys: plan.recipientNoteKeys,
+          samples: samplesForVerification(plan, samples),
+        });
+      }
     } catch {
       // Capture must not block the prover response.
     }
@@ -113,6 +119,27 @@ function decodeTransactPlan(data) {
   } catch {
     return null;
   }
+}
+
+function sameSample(left, right) {
+  if (!left || !right || left.length !== 32 || right.length !== 32) return false;
+  for (let i = 0; i < 32; i += 1) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+function samplesForVerification(decoded, captured) {
+  const kept = decoded.outputBlindings.slice();
+  for (const sample of captured) {
+    if (
+      decoded.outputBlindings.some((blinding) => sameSample(sample, blinding))
+      && !kept.some((existing) => sameSample(existing, sample))
+    ) {
+      kept.push(sample);
+    }
+  }
+  return kept;
 }
 
 function bigEndianHexToLittleEndianBytes(value) {

@@ -311,7 +311,7 @@ function initBackgroundSynchronous() {
         const fromOpeningsWorker = workerPath === '/spp-prover-openings-worker.js'
           && workerOrigin === extensionOrigin;
         // Dedicated workers cannot use chrome.runtime; the spp-host page relays
-        // captures published by the openings worker over BroadcastChannel.
+        // captures received on the MessagePort of the worker it created.
         if (
           sender?.id !== browser.runtime.id
           || !(fromOpeningsWorker || isSppHostDocumentSender(sender))
