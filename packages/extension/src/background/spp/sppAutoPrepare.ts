@@ -185,7 +185,7 @@ export async function startSppAutoPrepareAfterNymConnect(): Promise<void> {
   try {
     // The host must be visible so its mandatory encrypted-storage consent dialog
     // can be reviewed. Existing tabs are reused/focused by openSppHostInternal.
-    await openSppHostInternal({ active: true });
+    await openSppHostInternal({ active: true, reload: true });
   } catch (cause) {
     await publishSppPrepareStatus({
       phase: 'failed',

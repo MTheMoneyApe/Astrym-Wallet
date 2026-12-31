@@ -29,23 +29,37 @@ type CapturedPlan = {
 const captures: CapturedPlan[] = [];
 let installed = false;
 
+function workerPathname(scriptURL: string): string | null {
+  try {
+    return new URL(scriptURL, globalThis.location?.href).pathname;
+  } catch {
+    return null;
+  }
+}
+
 export function installSppHostProverOpeningCapture(): void {
-  if (installed || typeof Worker === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+  if (installed || typeof Worker === 'undefined') return;
   installed = true;
-  const channel = new BroadcastChannel(CHANNEL);
-  channel.addEventListener('message', (event: MessageEvent<CapturedPlan>) => {
-    const data = event.data;
-    if (!data || !Array.isArray(data.outputAmounts) || !Array.isArray(data.samples)) return;
-    captures.push(data);
-    if (captures.length > 4) captures.shift();
-  });
+  if (typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel(CHANNEL);
+    channel.addEventListener('message', (event: MessageEvent<CapturedPlan>) => {
+      const data = event.data;
+      if (!data || !Array.isArray(data.outputAmounts) || !Array.isArray(data.samples)) return;
+      captures.push(data);
+      if (captures.length > 4) captures.shift();
+    });
+  }
   const NativeWorker = Worker;
   const Wrapped = function (this: Worker, scriptURL: string | URL, options?: WorkerOptions) {
     const url = String(scriptURL);
-    if (url.includes('/spp/dist/workers/prover-worker.js') && !url.includes('spp-prover-openings-worker.js')) {
+    const pathname = workerPathname(url);
+    if (pathname === '/spp/dist/workers/prover-worker.js') {
       const wrapper = new URL('/spp-prover-openings-worker.js', url);
       wrapper.searchParams.set('src', url);
       return new NativeWorker(wrapper, { ...options, type: 'module' });
+    }
+    if (pathname === '/spp/dist/workers/storage-worker.js') {
+      return new NativeWorker(scriptURL, { ...options, type: 'module' });
     }
     return new NativeWorker(scriptURL, options);
   } as unknown as typeof Worker;

@@ -148,6 +148,14 @@ jobs:
           set -o pipefail
           pnpm --filter @solanym/extension build 2>&1 | tee "$RUNNER_TEMP/spp-logs/build-mv3-extension.txt"
 
+      - name: Assert built pages and workers load ES modules correctly
+        run: |
+          set -euo pipefail
+          test -f packages/extension/dist/manifest.json
+          test -f packages/extension/dist/spp-host.html
+          test -f packages/extension/dist/content.js
+          SPP_REQUIRE_BUILT_MANIFEST=1 pnpm --filter @solanym/extension exec vitest run tests/spp-host/sppModulePackaging.test.ts tests/nym-offscreen/packagingAssert.test.ts
+
       - name: Extract actual cc-rs compiler evidence from the SPP build
         if: always()
         continue-on-error: true

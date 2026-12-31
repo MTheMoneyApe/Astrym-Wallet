@@ -5,7 +5,13 @@
  */
 const CHANNEL = 'astrym-spp-prover-openings';
 const source = new URL(self.location.href).searchParams.get('src');
-if (!source || !source.includes('/spp/dist/workers/prover-worker.js')) {
+let sourcePath = '';
+try {
+  sourcePath = source ? new URL(source).pathname : '';
+} catch {
+  sourcePath = '';
+}
+if (sourcePath !== '/spp/dist/workers/prover-worker.js') {
   throw new Error('SPP prover opening worker requires the packaged prover worker');
 }
 

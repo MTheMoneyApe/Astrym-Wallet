@@ -20,7 +20,7 @@
     "smoke:nym:public": "node scripts/smoke-nym-mixfetch-assets.mjs --public",
     "smoke:spp": "node scripts/smoke-spp-assets.mjs",
     "smoke:spp:public": "node scripts/smoke-spp-assets.mjs --dist-webapp",
-    "build": "node scripts/copy-spp-assets.mjs && node scripts/copy-nym-mixfetch-assets.mjs && vite build --config vite.config.ts && vite build --config vite.background.config.ts && node scripts/smoke-spp-assets.mjs && node scripts/smoke-nym-mixfetch-assets.mjs --dist",
+    "build": "node scripts/copy-spp-assets.mjs && node scripts/copy-nym-mixfetch-assets.mjs && vite build --config vite.config.ts && vite build --config vite.background.config.ts && vite build --config vite.content.config.ts && node scripts/smoke-spp-assets.mjs && node scripts/smoke-nym-mixfetch-assets.mjs --dist",
     "build:nym-dev": "node scripts/copy-nym-mixfetch-assets.mjs && vite build --config vite.config.ts && vite build --config vite.background.config.ts && node scripts/smoke-nym-mixfetch-assets.mjs --dist",
     "build:nym-live-smoke": "node scripts/build-nym-live-smoke.mjs",
     "build:spp-host": "vite build --config vite.spp-host.config.ts",
