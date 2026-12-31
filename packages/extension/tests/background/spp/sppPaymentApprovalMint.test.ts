@@ -36,6 +36,9 @@ import {
   SPP_AUTO_PREPARE_INTENT_KEY,
   SPP_PREPARE_STATUS_KEY,
 } from '../../../src/shared/sppPrepareStatus.js';
+import { ASTRYM_TESTNET_XLM_POOL_CONTRACT } from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
+import { MessageSchemas } from '../../../src/shared/ipcSchemas.js';
+import { resetSppAstrymPaymentConfirmationsForTests } from '../../../src/background/spp/sppAstrymPaymentConfirmation.js';
 
 const ACCOUNT = 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6';
 const OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
@@ -274,11 +277,13 @@ describe('trusted SPP payment approval path', () => {
     resetSppPaymentApprovalsForTests();
     resetSppSignApprovalsForTests();
     resetSppBroadcastGateForTests();
+    resetSppAstrymPaymentConfirmationsForTests();
   });
   afterEach(() => {
     resetSppPaymentApprovalsForTests();
     resetSppSignApprovalsForTests();
     resetSppBroadcastGateForTests();
+    resetSppAstrymPaymentConfirmationsForTests();
     storageDelay.ms = 0;
     embedded.role = undefined;
   });
@@ -504,5 +509,35 @@ describe('trusted SPP payment approval path', () => {
     expect(isSppTestnetBroadcastAuthorized()).toBe(false);
     expect(sppPaymentIdentityChecksEnabled()).toBe(false);
     expect(sppSignApprovalCount()).toBe(0);
+  });
+
+  it('mints a UUID Astrym Testnet confirmation that the IPC schema accepts and rejects replay', async () => {
+    const intent = transferIntent({
+      poolContractId: ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+      economics: null,
+    });
+    const minted = await mintTrustedSppPaymentApproval(
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    );
+    expect(MessageSchemas.SPP_MINT_PAYMENT_APPROVAL.response.parse({
+      approvalId: minted.approvalId,
+      broadcastAuthorized: false,
+      paymentsAvailable: false,
+    }).approvalId).toBe(minted.approvalId);
+    const consumed = await consumeTrustedSppPaymentApproval(
+      minted.approvalId,
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    );
+    expect(consumed.consumed).toBe(true);
+    await expect(consumeTrustedSppPaymentApproval(
+      minted.approvalId,
+      { intent, prepareGeneration: GENERATION },
+      POPUP,
+      keyManager,
+    )).rejects.toThrow(/already used/);
   });
 });

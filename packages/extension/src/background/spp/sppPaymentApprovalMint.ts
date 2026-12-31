@@ -21,6 +21,11 @@ import {
   isSppTestnetBroadcastAuthorized,
 } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { assertSppTestnetPaymentAmountBound } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
+import {
+  consumeSppAstrymPaymentConfirmation,
+  mintSppAstrymPaymentConfirmation,
+  verifySppAstrymPaymentConfirmation,
+} from './sppAstrymPaymentConfirmation.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
@@ -157,7 +162,7 @@ export async function mintTrustedSppPaymentApproval(
       unauthorized(cause instanceof Error ? cause.message : 'SPP_AMOUNT_BOUND');
     }
     return {
-      approvalId: `astrym-confirm-${request.prepareGeneration}-${request.intent.operation}`,
+      approvalId: mintSppAstrymPaymentConfirmation(request.intent, session, nowMs),
       broadcastAuthorized: false,
       paymentsAvailable: false,
     };
@@ -181,6 +186,17 @@ export async function verifyTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
+  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget({ poolContract: request.intent.poolContractId })) {
+    verifySppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
+    return {
+      id: approvalId,
+      intent: request.intent,
+      session,
+      mintedAtMs: nowMs,
+      expiresAtMs: nowMs,
+      consumed: false,
+    };
+  }
   return verifySppPaymentApproval(approvalId, presentationOf(request.intent, session), nowMs);
 }
 
@@ -195,6 +211,17 @@ export async function consumeTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
+  if (!request.intent.economics && isSppAstrymTestnetPinnedTarget({ poolContract: request.intent.poolContractId })) {
+    consumeSppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
+    return {
+      id: approvalId,
+      intent: request.intent,
+      session,
+      mintedAtMs: nowMs,
+      expiresAtMs: nowMs,
+      consumed: true,
+    };
+  }
   return consumeSppPaymentApproval(
     approvalId,
     presentationOf(request.intent, session),
