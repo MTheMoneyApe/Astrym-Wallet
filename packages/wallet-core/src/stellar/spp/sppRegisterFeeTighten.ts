@@ -14,6 +14,11 @@
  * register cap. It never raises a fee, never touches anything but `tx.fee`
  * and `sorobanData.resourceFee`, and refuses (fail-closed) when even
  * minResourceFee plus a modest margin cannot fit under the cap.
+ *
+ * The recovered minResourceFee is `resourceFee - sdkRentMargin`. It is not
+ * cross-checked against a fresh `simulateTransaction`: the register signing
+ * path records `minResourceFeeStroops: null`, and this helper has no RPC
+ * result available at signing time.
  */
 
 import { xdr } from '@stellar/stellar-sdk';

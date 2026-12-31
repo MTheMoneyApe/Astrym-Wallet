@@ -566,6 +566,22 @@ function bytesToHex(bytes: Uint8Array): string {
 }
 
 /**
+ * RFC 8032 public-key decode. ZIP-215 would accept small-order and
+ * non-canonical encodings, including the identity key `0x01 || 0^31`.
+ */
+function assertCanonicalRegistrationEncryptionKey(candidateHex: string): void {
+  let point: ReturnType<typeof ed25519.Point.fromHex>;
+  try {
+    point = ed25519.Point.fromHex(candidateHex);
+  } catch {
+    throw new SppSignerError('Registration challenge encryption key is not a canonical Ed25519 point');
+  }
+  if (point.isSmallOrder() || !point.isTorsionFree()) {
+    throw new SppSignerError('Registration challenge encryption key is small-order or not torsion-free');
+  }
+}
+
+/**
  * The SDK challenge carries the Ed25519 encryption key. The review panel may
  * show the matching X25519 key. Accept the challenge key only when it is the
  * reviewed key or its Montgomery form.
@@ -594,6 +610,7 @@ export function resolveBoundRegistrationEd25519Key(
   if (sppRegistrationMessage(registry, account, noteKeyHex, candidate) !== value) {
     throw new SppSignerError('Expected a single exact Registration v1 challenge');
   }
+  assertCanonicalRegistrationEncryptionKey(candidate);
   const reviewed = reviewedX25519Hex.toLowerCase();
   if (candidate === reviewed) return candidate;
   const montgomery = bytesToHex(ed25519.utils.toMontgomery(hexToBytes(candidate, 'encryption key')));
@@ -610,7 +627,7 @@ function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistration
   );
   const digest = sppRegistrationDigest(message);
   const ownerSig = hexToBytes(input.ownerSignatureHex, 'owner_signature');
-  if (ownerSig.byteLength !== 64 || !ed25519.verify(ownerSig, digest, StrKey.decodeEd25519PublicKey(input.account))) {
+  if (ownerSig.byteLength !== 64 || !ed25519.verify(ownerSig, digest, StrKey.decodeEd25519PublicKey(input.account), { zip215: false })) {
     throw new SppSignerError('owner signature is not Registration [v1]', 'INVALID_REQUEST');
   }
   const encryptionSig = hexToBytes(input.encryptionKeySignatureHex, 'encryption_key_signature');
@@ -619,7 +636,7 @@ function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistration
     throw new SppSignerError('encryption key must be 32 bytes', 'INVALID_REQUEST');
   }
   const challenge = sppEncryptionKeyChallenge(digest);
-  if (encryptionSig.byteLength !== 64 || !ed25519.verify(encryptionSig, challenge, encryptionRaw)) {
+  if (encryptionSig.byteLength !== 64 || !ed25519.verify(encryptionSig, challenge, encryptionRaw, { zip215: false })) {
     throw new SppSignerError('encryption key signature is not Registration [v1]', 'INVALID_REQUEST');
   }
   return {

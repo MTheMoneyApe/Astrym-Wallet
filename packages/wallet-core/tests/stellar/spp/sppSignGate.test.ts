@@ -1449,6 +1449,53 @@ describe('SPP sign gate attack cases', () => {
     expect(() => verify('message', otherChallenge)).toThrow(/Registration v1 challenge/);
   });
 
+  it('rejects a small-order registration encryption key with a zero signature', () => {
+    const owner = Keypair.random();
+    const note = 'ab'.repeat(32);
+    const encHex = `01${'00'.repeat(31)}`;
+    const message = sppRegistrationMessage(REGISTRY, owner.publicKey(), note, encHex);
+    const digest = sppRegistrationDigest(message);
+    expect(() => resolveBoundRegistrationEd25519Key(
+      message,
+      REGISTRY,
+      owner.publicKey(),
+      note,
+      encHex,
+    )).toThrow(/small-order or not torsion-free/);
+    expect(() => bindSppRegistrationBeforeMint({
+      account: owner.publicKey(),
+      registryContractId: REGISTRY,
+      noteKeyHex: note,
+      encryptionKeyHex: encHex,
+      noteKeyProofHex: 'cd'.repeat(8),
+      encryptionKeySignatureHex: '00'.repeat(64),
+      ownerSignatureHex: Buffer.from(owner.sign(digest)).toString('hex'),
+      maxFeeStroops: '5000000',
+    })).toThrow(/encryption key signature is not Registration/);
+  });
+
+  it('rejects a non-canonical registration signature', () => {
+    const owner = Keypair.random();
+    const encryption = Keypair.random();
+    const note = 'ab'.repeat(32);
+    const encHex = Buffer.from(encryption.rawPublicKey()).toString('hex');
+    const message = sppRegistrationMessage(REGISTRY, owner.publicKey(), note, encHex);
+    const digest = sppRegistrationDigest(message);
+    const ownerSig = Buffer.from(owner.sign(digest));
+    // ZIP-215 accepts y = p+1; RFC 8032 requires 0 <= y < p.
+    Buffer.from('eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f', 'hex').copy(ownerSig, 0);
+    expect(() => bindSppRegistrationBeforeMint({
+      account: owner.publicKey(),
+      registryContractId: REGISTRY,
+      noteKeyHex: note,
+      encryptionKeyHex: encHex,
+      noteKeyProofHex: 'cd'.repeat(8),
+      encryptionKeySignatureHex: Buffer.from(encryption.sign(sppEncryptionKeyChallenge(digest))).toString('hex'),
+      ownerSignatureHex: ownerSig.toString('hex'),
+      maxFeeStroops: '5000000',
+    })).toThrow(/owner signature is not Registration/);
+  });
+
   it('does not sign a register envelope against a transfer approval', () => {
     mintSppSignApproval(intent());
     const registerTx = registerXdr(NOTE_KEY, ENC_KEY);
