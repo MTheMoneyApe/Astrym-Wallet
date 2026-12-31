@@ -105,7 +105,8 @@ describe('sppBroadcastGate', () => {
   });
 
   it('rejects Astrym Testnet payment amounts above the 10 XLM ceiling', () => {
-    expect(() => assertSppTestnetPaymentAmountBound('deposit', '100000000')).not.toThrow();
+    expect(() => assertSppTestnetPaymentAmountBound('deposit', '99000000')).not.toThrow();
+    expect(() => assertSppTestnetPaymentAmountBound('deposit', '100000000')).toThrow(/SPP_AMOUNT_BOUND/);
     expect(() => assertSppTestnetPaymentAmountBound('transfer', '100000001')).toThrow(/SPP_AMOUNT_BOUND/);
     expect(() => assertSppTestnetPaymentAmountBound('withdraw', '0')).toThrow(/SPP_AMOUNT_BOUND/);
   });

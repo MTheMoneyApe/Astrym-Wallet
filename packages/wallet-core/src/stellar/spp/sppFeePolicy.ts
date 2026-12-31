@@ -88,9 +88,10 @@ export function assertSppTestnetPaymentAmountBound(
   if (amountStroops === null || !/^[1-9][0-9]*$/.test(amountStroops)) {
     throw new Error('SPP_AMOUNT_BOUND: payment amount must be a positive stroop integer');
   }
-  if (BigInt(amountStroops) > SPP_TESTNET_MAX_AMOUNT_STROOPS) {
+  const fee = BigInt(poolApplicationFeeStroops(operation));
+  if (BigInt(amountStroops) + fee > SPP_TESTNET_MAX_AMOUNT_STROOPS) {
     throw new Error(
-      `SPP_AMOUNT_BOUND: payment amount exceeds the Testnet ceiling of ${SPP_TESTNET_MAX_AMOUNT_STROOPS.toString()} stroops`,
+      `SPP_AMOUNT_BOUND: payment amount plus the pool fee exceeds the Testnet ceiling of ${SPP_TESTNET_MAX_AMOUNT_STROOPS.toString()} stroops`,
     );
   }
 }
