@@ -25,7 +25,9 @@ import {
 import {
   assertHostAssembledTransactionFee,
   assertHostAuthEntry,
+  readSppHostFeeScope,
 } from './sppHostFeeScope.js';
+import { tightenSppRegisterEnvelopeFee } from '@solanym/wallet-core/src/stellar/spp/sppRegisterFeeTighten.js';
 
 export type SppHostRemoteSignerOptions = {
   /** Bound G… address expected for this session. */
@@ -76,8 +78,16 @@ export class SppHostRemoteSigner implements WalletSigner {
   }
 
   async signTransaction(xdr: string, opts?: SignOptions): Promise<SignTransactionResult> {
-    this._assertHostTransaction(xdr);
-    const signed = await this._sign('transaction', xdr, opts);
+    // The SDK pads register envelopes with a refundable rent margin that can
+    // push tx.fee past the 5,000,000 register cap. Tighten only that fee,
+    // before signing, and only inside an active register fee scope. The
+    // unchanged fee assertion below still enforces the cap (fail-closed).
+    let toSign = xdr;
+    if (readSppHostFeeScope()?.operation === 'register_public_keys') {
+      toSign = tightenSppRegisterEnvelopeFee(xdr).xdr;
+    }
+    this._assertHostTransaction(toSign);
+    const signed = await this._sign('transaction', toSign, opts);
     return { signedTxXdr: signed.signatureBase64, signerAddress: signed.signerAddress };
   }
 
