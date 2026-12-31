@@ -81,4 +81,14 @@ describe('nym-mixfetch packaging assert', () => {
     // Repo allowlist stays empty — optional permission ≠ auto-configured allowlist.
     expect(DEFAULT_NYM_NETWORK_ALLOWLIST.gatewayOrigins).toEqual([]);
   });
+
+  it('built manifest connect-src contains the pinned gateway wss origin', () => {
+    const builtPath = resolve(__dirname, '../../dist/manifest.json');
+    expect(existsSync(builtPath), `missing ${builtPath}`).toBe(true);
+    const manifest = JSON.parse(readFileSync(builtPath, 'utf8'));
+    const csp = manifest.content_security_policy.extension_pages as string;
+    const connectSrc = csp.split(';').map((part: string) => part.trim()).find((part: string) => part.startsWith('connect-src '));
+    expect(connectSrc).toContain(NYM_VERIFIED_GATEWAY.wssOrigin);
+    expect(connectSrc).toContain('https://validator.nymtech.net');
+  });
 });
