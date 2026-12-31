@@ -610,8 +610,7 @@ function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistration
   );
   const digest = sppRegistrationDigest(message);
   const ownerSig = hexToBytes(input.ownerSignatureHex, 'owner_signature');
-  const owner = Keypair.fromPublicKey(input.account);
-  if (!owner.verify(Buffer.from(digest), Buffer.from(ownerSig))) {
+  if (ownerSig.byteLength !== 64 || !ed25519.verify(ownerSig, digest, StrKey.decodeEd25519PublicKey(input.account))) {
     throw new SppSignerError('owner signature is not Registration [v1]', 'INVALID_REQUEST');
   }
   const encryptionSig = hexToBytes(input.encryptionKeySignatureHex, 'encryption_key_signature');
@@ -619,9 +618,8 @@ function verifiedRegistrationIntent(input: Parameters<typeof bindSppRegistration
   if (encryptionRaw.byteLength !== 32) {
     throw new SppSignerError('encryption key must be 32 bytes', 'INVALID_REQUEST');
   }
-  const encryption = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(encryptionRaw));
   const challenge = sppEncryptionKeyChallenge(digest);
-  if (!encryption.verify(Buffer.from(challenge), Buffer.from(encryptionSig))) {
+  if (encryptionSig.byteLength !== 64 || !ed25519.verify(encryptionSig, challenge, encryptionRaw)) {
     throw new SppSignerError('encryption key signature is not Registration [v1]', 'INVALID_REQUEST');
   }
   return {
