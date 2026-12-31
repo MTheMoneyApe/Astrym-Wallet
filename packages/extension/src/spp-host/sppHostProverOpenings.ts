@@ -75,11 +75,16 @@ export function rememberSppHostProverCaptureForTests(plan: CapturedPlan): void {
   captures.push(plan);
 }
 
+export function readSppHostProverCapturesForTests(): CapturedPlan[] {
+  return captures.slice();
+}
+
 /** Build openings for the active payment, or null when this sign is not a payment. */
 export async function openingsForSppHostSign(
   kind: 'message' | 'transaction' | 'auth_entry',
   input: string,
   account: string,
+  recipient: string | null = null,
 ): Promise<SppBoundNoteOpenings | null> {
   const scope = readSppHostFeeScope();
   if (!scope || kind === 'message') return null;
@@ -92,7 +97,7 @@ export async function openingsForSppHostSign(
   } catch {
     return null;
   }
-  const keys = await readSppHostOpeningKeys(null);
+  const keys = await readSppHostOpeningKeys(recipient);
   for (let index = captures.length - 1; index >= 0; index -= 1) {
     const opened = openCapture(
       captures[index]!,

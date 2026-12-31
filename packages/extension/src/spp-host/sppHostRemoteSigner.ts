@@ -26,7 +26,6 @@ import {
   assertHostAssembledTransactionFee,
   assertHostAuthEntry,
 } from './sppHostFeeScope.js';
-import { openingsForSppHostSign } from './sppHostProverOpenings.js';
 
 export type SppHostRemoteSignerOptions = {
   /** Bound G… address expected for this session. */
@@ -117,9 +116,6 @@ export class SppHostRemoteSigner implements WalletSigner {
     }
 
     const id = crypto.randomUUID();
-    const noteOpenings = kind === 'message'
-      ? null
-      : await openingsForSppHostSign(kind, input, this._stellarAddress);
     const request: SppHostSignRequest = {
       channel: SPP_HOST_BRIDGE_CHANNEL,
       type: 'SPP_HOST_SIGN',
@@ -133,7 +129,6 @@ export class SppHostRemoteSigner implements WalletSigner {
         ...(authorization === 'storage_unlock'
           ? { authorization, storageUnlockApprovalToken }
           : {}),
-        ...(noteOpenings ? { noteOpenings } : {}),
       },
     };
 

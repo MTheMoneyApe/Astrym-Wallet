@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Networks } from '@stellar/stellar-sdk';
+import { Keypair, Networks } from '@stellar/stellar-sdk';
 import {
   isSppTestnetBroadcastAuthorized,
   resetSppBroadcastGateForTests,
@@ -264,8 +264,9 @@ describe('handleSppHostNymFetchRequest', () => {
       '../../../src/background/nym/NymRuntimeController.js'
     );
     const fetchImpl = getNymRuntimeController().getStellarFetch() as ReturnType<typeof vi.fn>;
-    const account = 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6';
-    const tx = new TransactionBuilder(new Account(account, '10'), {
+    const keypair = Keypair.random();
+    const account = keypair.publicKey();
+    const built = new TransactionBuilder(new Account(account, '10'), {
       fee: '100',
       networkPassphrase: Networks.TESTNET,
     }).addOperation(Operation.invokeContractFunction({
@@ -276,7 +277,9 @@ describe('handleSppHostNymFetchRequest', () => {
         xdr.ScVal.scvMap([]),
         Address.fromString(account).toScVal(),
       ],
-    })).setTimeout(30).build().toXDR();
+    })).setTimeout(30).build();
+    built.sign(keypair);
+    const tx = built.toXDR();
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -303,9 +306,20 @@ describe('handleSppHostNymFetchRequest', () => {
 
     setSppAstrymTestnetPaymentsOptIn(true);
     fetchImpl.mockClear();
+    const unsigned = await call();
+    expect(unsigned.ok).toBe(false);
+    const { recordSppSignedPaymentEnvelope } = await import(
+      '../../../src/background/spp/sppSignedPaymentSubmission.js'
+    );
+    recordSppSignedPaymentEnvelope(tx, account);
+    fetchImpl.mockClear();
     const opened = await call();
     expect(opened.ok).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    fetchImpl.mockClear();
+    const replay = await call();
+    expect(replay.ok).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
 
     const payment = new TransactionBuilder(new Account(account, '11'), {
       fee: '100',

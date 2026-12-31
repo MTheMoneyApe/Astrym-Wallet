@@ -1325,6 +1325,18 @@ export function bindSppAstrymPendingPaymentOpenings(input: {
   row.noteOpenings = normalized;
 }
 
+/** Unused Astrym payment approval for the account, or null when there is not exactly one. */
+export function readSppPendingAstrymPaymentIntent(account: string): SppSignIntent | null {
+  const nowMs = Date.now();
+  const matches = pending.filter((row) => (
+    row.intent.account === account
+    && !row.intent.economics
+    && (row.intent.operation === 'deposit' || row.intent.operation === 'transfer' || row.intent.operation === 'withdraw')
+    && row.expiresAtMs > nowMs
+  ));
+  return matches.length === 1 ? matches[0]!.intent : null;
+}
+
 /** Test-only. Production has no message that clears used approvals. */
 export function resetSppSignApprovalsForTests(): void {
   pending.length = 0;

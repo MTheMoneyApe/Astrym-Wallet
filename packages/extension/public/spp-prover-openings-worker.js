@@ -36,13 +36,15 @@ self.addEventListener('message', (event) => {
 const originalPost = self.postMessage.bind(self);
 self.postMessage = (message, transfer) => {
   if (plan) {
-    const channel = new BroadcastChannel(CHANNEL);
-    channel.postMessage({
-      outputAmounts: plan.outputAmounts,
-      recipientNoteKeys: plan.recipientNoteKeys,
-      samples: samples.slice(),
+    chrome.runtime.sendMessage({
+      channel: 'astrym-spp-host-bridge',
+      type: 'SPP_HOST_PROVER_CAPTURE',
+      payload: {
+        outputAmounts: plan.outputAmounts,
+        recipientNoteKeys: plan.recipientNoteKeys,
+        samples: samples.slice(),
+      },
     });
-    channel.close();
     plan = null;
     samples.length = 0;
   }

@@ -1,6 +1,11 @@
 import { registrationFor, recordRegistrationEnvelope, takeRegistrationSubmission } from './sppRegistrationSession.js';
 import { hydrateSppTestnetPaymentsOptIn } from './sppTestnetPaymentsOptIn.js';
 import { hydrateSppActiveDeploymentPin } from './sppActiveDeploymentPin.js';
+import { openingsForSwSign } from './sppSwProverOpenings.js';
+import {
+  recordSppSignedPaymentEnvelope,
+  takeSppSignedPaymentEnvelope,
+} from './sppSignedPaymentSubmission.js';
 /**
  * SW-side handlers for spp-host bridge requests that must touch the vault or Nym.
  * Signatures and HTTP bodies only — never seeds or private keys on the wire.
@@ -16,6 +21,7 @@ import {
   SppSignerError,
   assertStellarTestnetPassphrase,
   bindSppAstrymPendingPaymentOpenings,
+  readSppPendingAstrymPaymentIntent,
   revokeSppSignApprovals,
   sppKeyDerivationDomainFromMessage,
   waitForSppKeyDerivationApproval,
@@ -187,6 +193,7 @@ function allowlistedSppPaymentSubmission(body: string): string | null {
     const poolPayment = contract === ASTRYM_TESTNET_XLM_POOL_CONTRACT && fn === 'transact';
     const registryRegister = contract === ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY && fn === 'register';
     if (!poolPayment && !registryRegister) return null;
+    if (poolPayment && !takeSppSignedPaymentEnvelope(params.transaction)) return null;
     return JSON.stringify({
       jsonrpc: '2.0',
       id: entry.id,
@@ -573,13 +580,26 @@ export async function handleSppHostSignRequest(
     if (!kdfApprovalToken && !storageUnlockToken) await assertLiveSession();
     if (
       (kind === 'transaction' || kind === 'auth_entry')
-      && request.payload.noteOpenings
+      && readSppPendingAstrymPaymentIntent(address)
     ) {
+      const openings = await openingsForSwSign(kind, input, address);
+      if (
+        request.payload.noteOpenings
+        && (
+          request.payload.noteOpenings.ownNoteKeyHex.toLowerCase() !== openings.ownNoteKeyHex
+          || request.payload.noteOpenings.recipientNoteKeyHex.toLowerCase() !== openings.recipientNoteKeyHex
+        )
+      ) {
+        throw new SppSignerError(
+          'SPP_POOL_ECONOMICS_NOT_VERIFIED: host note keys do not match the pinned registry',
+          'INVALID_REQUEST',
+        );
+      }
       bindSppAstrymPendingPaymentOpenings({
         account: address,
         kind,
         payload: input,
-        openings: request.payload.noteOpenings,
+        openings,
       });
     }
     const gate = createContextualSignatureGate('require-prior-approval');
@@ -659,6 +679,7 @@ export async function handleSppHostSignRequest(
         const result = await adapter.signTransaction(input, { address, networkPassphrase });
         signatureBase64 =
           typeof result === 'string' ? result : result.signedTxXdr;
+        recordSppSignedPaymentEnvelope(signatureBase64, address);
         break;
       }
       case 'auth_entry': {
