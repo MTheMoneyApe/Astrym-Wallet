@@ -58,8 +58,11 @@ describe('nym-mixfetch packaging assert', () => {
     expect(JSON.stringify(manifest)).not.toContain('<all_urls>');
     expect(manifest.content_security_policy.extension_pages).toContain('wasm-unsafe-eval');
     expect(manifest.content_security_policy.extension_pages).toContain("worker-src 'self'");
-    // MV3 extension_pages CSP: no remote script hosts; connect-src may use https.
-    expect(manifest.content_security_policy.extension_pages).toContain("connect-src 'self' https:");
+    // MV3 extension_pages CSP: no remote script hosts; connect-src is an allowlist.
+    expect(manifest.content_security_policy.extension_pages).toContain('https://soroban-testnet.stellar.org');
+    expect(manifest.content_security_policy.extension_pages).toContain('https://astrym-testnet-bootnode-astrym.vercel.app');
+    expect(manifest.content_security_policy.extension_pages).toContain('https://validator.nymtech.net');
+    expect(manifest.content_security_policy.extension_pages).not.toMatch(/connect-src[^;]*\shttps:(\s|;|$)/);
     expect(manifest.content_security_policy.extension_pages).not.toMatch(/script-src[^;]*https:\/\//);
     expect(manifest.content_security_policy.extension_pages).not.toMatch(
       /(?<!wasm-)unsafe-eval/,
