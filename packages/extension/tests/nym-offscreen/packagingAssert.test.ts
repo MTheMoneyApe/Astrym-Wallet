@@ -58,8 +58,9 @@ describe('nym-mixfetch packaging assert', () => {
     expect(JSON.stringify(manifest)).not.toContain('<all_urls>');
     expect(manifest.content_security_policy.extension_pages).toContain('wasm-unsafe-eval');
     expect(manifest.content_security_policy.extension_pages).toContain("worker-src 'self'");
-    // MV3 extension_pages CSP: no remote script hosts; network gated by host_permissions.
-    expect(manifest.content_security_policy.extension_pages).not.toMatch(/https:\/\//);
+    // MV3 extension_pages CSP: no remote script hosts; connect-src may use https.
+    expect(manifest.content_security_policy.extension_pages).toContain("connect-src 'self' https:");
+    expect(manifest.content_security_policy.extension_pages).not.toMatch(/script-src[^;]*https:\/\//);
     expect(manifest.content_security_policy.extension_pages).not.toMatch(
       /(?<!wasm-)unsafe-eval/,
     );

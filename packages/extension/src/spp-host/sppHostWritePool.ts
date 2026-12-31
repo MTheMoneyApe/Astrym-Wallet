@@ -18,9 +18,15 @@ import type {
   SppPrivatePool,
   SppPrivatePoolResult,
 } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
-import { assertSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  isSppAstrymTestnetPinnedTarget,
+  assertSppTestnetBroadcastAuthorized,
+} from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { assertSppPoolPaymentEconomicsBound } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
-import { maxFeeStroopsForOperation } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
+import {
+  assertSppTestnetPaymentAmountBound,
+  maxFeeStroopsForOperation,
+} from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
 import { runWithSppHostFeeScope } from './sppHostFeeScope.js';
 import {
   SppMultiAccountSequenceTracker,
@@ -305,7 +311,11 @@ export async function executeSppHostWritePool(
   }
 
   try {
-    assertSppPoolPaymentEconomicsBound(operation);
+    if (isSppAstrymTestnetPinnedTarget({ poolContract: payload.poolContract })) {
+      assertSppTestnetPaymentAmountBound(operation, payload.amountStroops);
+    } else {
+      assertSppPoolPaymentEconomicsBound(operation);
+    }
   } catch (cause) {
     abortSequenceInFlight(sequenceBegun);
     return failureResult(

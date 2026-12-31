@@ -10,7 +10,12 @@ import {
   mintSppSignApproval,
   revokeSppSignApprovals,
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
-import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  isSppAstrymTestnetPinnedTarget,
+  isSppBroadcastOpenForTarget,
+  isSppTestnetBroadcastAuthorized,
+} from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import { assertSppTestnetPaymentAmountBound } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
 import { assertSppOperatorApprovalTestnetOnly } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
 import { tokenContractIdForEnabledPool } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import { resolveSppContractConfigForPool } from '../../shared/sppDeploymentConfig.js';
@@ -90,7 +95,10 @@ export function createSppPrivatePaymentHandler(deps: {
     }
     assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
     const { address } = await resolveActiveStellarAddress(deps.keyManager);
-    if (!isSppTestnetBroadcastAuthorized()) {
+    if (
+      !isSppTestnetBroadcastAuthorized()
+      && !isSppBroadcastOpenForTarget({ poolContract: payload.poolContract })
+    ) {
       revokeSppSignApprovals(address);
       throw Object.assign(
         new Error(
@@ -105,9 +113,12 @@ export function createSppPrivatePaymentHandler(deps: {
         { name: 'UNAUTHORIZED', code: 'BROADCAST_AWAITING_APPROVAL' },
       );
     }
-    // BLOCKED: this throws for deposit, transfer, and withdraw. The mint below
-    // is not a payment authorization and does not run while the throw stands.
-    assertSppPoolPaymentEconomicsBound(payload.operation);
+    if (isSppAstrymTestnetPinnedTarget({ poolContract: payload.poolContract })) {
+      assertSppTestnetPaymentAmountBound(payload.operation, payload.amountStroops);
+    } else {
+      // Non-Astrym pools stay fail-closed until a quote binds recipient and fee.
+      assertSppPoolPaymentEconomicsBound(payload.operation);
+    }
     const maxFeeStroops = payload.maxFeeStroops ?? maxFeeStroopsForOperation(payload.operation);
     const tokenContractId = tokenContractIdForEnabledPool(
       resolveSppContractConfigForPool(payload.poolContract),

@@ -28,6 +28,8 @@ vi.mock('webextension-polyfill', () => ({
 
 vi.mock('@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js', () => ({
   isSppTestnetBroadcastAuthorized: () => spies.broadcastAuthorized(),
+  isSppBroadcastOpenForTarget: () => spies.broadcastAuthorized(),
+  isSppAstrymTestnetPinnedTarget: () => false,
 }));
 
 vi.mock('../../../src/background/spp/sppBoundAccount.js', () => ({

@@ -19,8 +19,15 @@ import {
 } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
-import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  isSppBroadcastOpenForTarget,
+  isSppTestnetBroadcastAuthorized,
+} from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
 import { NETHERMIND_PUBLIC_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
+import {
+  resolveStoredSppContractConfig,
+  resolveSppXlmPoolForConfig,
+} from '../../shared/sppDeploymentConfig.js';
 import { ASTRYM_TESTNET_DEPLOYMENTS } from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 import { STELLAR_SOROBAN_TESTNET_RPC } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import {
@@ -36,10 +43,31 @@ import { parseSppStorageUnlockMessage, sppStorageUnlockOriginFromUrl } from '@so
 import { resolveActiveStellarAddress } from './sppBoundAccount.js';
 import {
   SPP_AUTO_PREPARE_INTENT_KEY,
+  SPP_CONTRACT_CONFIG_KEY,
+  SPP_POOL_CONTRACT_KEY,
   SPP_PREPARE_STATUS_KEY,
   type SppAutoPrepareIntent,
   type SppPrepareStatus,
 } from '../../shared/sppPrepareStatus.js';
+
+async function liveSppBroadcastOpen(): Promise<boolean> {
+  if (isSppTestnetBroadcastAuthorized()) return true;
+  try {
+    const stored = await browser.storage.local.get([SPP_CONTRACT_CONFIG_KEY, SPP_POOL_CONTRACT_KEY]);
+    const config = resolveStoredSppContractConfig(stored[SPP_CONTRACT_CONFIG_KEY] ?? null);
+    const pool = typeof stored[SPP_POOL_CONTRACT_KEY] === 'string'
+      ? stored[SPP_POOL_CONTRACT_KEY]
+      : config
+        ? resolveSppXlmPoolForConfig(config)
+        : null;
+    return isSppBroadcastOpenForTarget({
+      poolContract: pool,
+      registryContractId: config?.public_key_registry ?? null,
+    });
+  } catch {
+    return false;
+  }
+}
 
 /** Testnet passphrase (keep in sync with Networks.TESTNET). */
 const STELLAR_TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
@@ -460,14 +488,19 @@ export async function handleSppHostSignRequest(
       if (status?.phase !== 'ready' || status.generation !== generation ||
           intent?.autoRun !== true || intent.generation !== generation ||
           active.address !== address || active.index !== index || request.payload.address !== address ||
-          nym.mode !== 'nym' || !nym.connected || (!registration && !isSppTestnetBroadcastAuthorized())) {
+          nym.mode !== 'nym' || !nym.connected || (!registration && !(await liveSppBroadcastOpen()))) {
         revokeSppSignApprovals(address);
         revokeSppPaymentApprovals(address);
         revokeSppOperatorApprovals(address);
         throw new Error('SPP signing session expired or disconnected');
       }
     };
-    if (!registration && !kdfApprovalToken && !storageUnlockToken && !isSppTestnetBroadcastAuthorized()) {
+    if (
+      !registration
+      && !kdfApprovalToken
+      && !storageUnlockToken
+      && !(await liveSppBroadcastOpen())
+    ) {
       const revoked = revokeSppSignApprovals();
       revokeSppPaymentApprovals();
       revokeSppOperatorApprovals();

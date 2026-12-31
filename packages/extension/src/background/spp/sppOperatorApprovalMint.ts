@@ -142,7 +142,10 @@ function paymentPresentationOf(
     case 'deposit':
     case 'transfer':
     case 'withdraw': {
-      if (!request.paymentIntent || !request.binding.paymentApprovalId) {
+      if (!request.paymentIntent) {
+        unauthorized('SPP operator approval for a payment requires a live E2 payment approval');
+      }
+      if (!request.binding.paymentApprovalId && request.paymentIntent.economics) {
         unauthorized('SPP operator approval for a payment requires a live E2 payment approval');
       }
       return {

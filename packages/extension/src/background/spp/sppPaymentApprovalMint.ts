@@ -16,7 +16,11 @@ import {
   type SppPaymentApprovalSession,
   type SppPaymentApprovalView,
 } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
-import { isSppTestnetBroadcastAuthorized } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import {
+  isSppAstrymTestnetPinnedTarget,
+  isSppTestnetBroadcastAuthorized,
+} from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import { assertSppTestnetPaymentAmountBound } from '@solanym/wallet-core/src/stellar/spp/sppFeePolicy.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
@@ -136,6 +140,28 @@ export async function mintTrustedSppPaymentApproval(
     unauthorized('SPP payment approval account does not match the live session');
   }
   assertLiveApprovalLease();
+  if (
+    !request.intent.economics
+    && isSppAstrymTestnetPinnedTarget({ poolContract: request.intent.poolContractId })
+  ) {
+    if (
+      request.intent.operation !== 'deposit'
+      && request.intent.operation !== 'transfer'
+      && request.intent.operation !== 'withdraw'
+    ) {
+      unauthorized('SPP payment confirmation is limited to pool payments');
+    }
+    try {
+      assertSppTestnetPaymentAmountBound(request.intent.operation, request.intent.amountStroops);
+    } catch (cause) {
+      unauthorized(cause instanceof Error ? cause.message : 'SPP_AMOUNT_BOUND');
+    }
+    return {
+      approvalId: `astrym-confirm-${request.prepareGeneration}-${request.intent.operation}`,
+      broadcastAuthorized: false,
+      paymentsAvailable: false,
+    };
+  }
   const approvalId = mintSppPaymentApproval(request.intent, session, nowMs);
   return {
     approvalId,

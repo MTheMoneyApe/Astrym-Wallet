@@ -26,7 +26,9 @@ import {
 } from '@solanym/wallet-core/src/stellar/spp/sppContractConfig.js';
 import { classifySppDeploymentOwnership } from '@solanym/wallet-core/src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import {
+  ASTRYM_TESTNET_DEFAULT_BOOTNODE_URL,
   getDefaultSppDeploymentConfig,
+  inferSppDeploymentTargetFromConfig,
   isPinnedSppTestnetConfig,
   isTestnetPassphrase,
   resolveSppXlmPoolForConfig,
@@ -372,6 +374,8 @@ async function runSppHostAutoPrepareForIntent(
         });
         return;
       }
+    } else if (inferSppDeploymentTargetFromConfig(contractConfig) === 'astrym-testnet') {
+      bootnodeUrl = validateSppBootnodeUrl(ASTRYM_TESTNET_DEFAULT_BOOTNODE_URL);
     }
     const userAddress = await resolveActiveStellarAddress();
     if (!userAddress) {
