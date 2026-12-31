@@ -1,0 +1,230 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  Account,
+  Address,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  nativeToScVal,
+  xdr,
+} from '@stellar/stellar-sdk';
+import { sppFieldPublicAmount } from '../../../src/stellar/spp/sppEconomicsBinding.js';
+import { SPP_POOL_APPLICATION_FEE_STROOPS } from '../../../src/stellar/spp/sppFeePolicy.js';
+import {
+  ASTRYM_TESTNET_TOKEN_CONTRACT,
+  ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+} from '../../../src/stellar/spp/nethermind/astrymTestnet.js';
+import {
+  authorizeSppSignature,
+  mintSppSignApproval,
+  resetSppSignApprovalsForTests,
+  type SppSignIntent,
+} from '../../../src/stellar/spp/sppSignGate.js';
+import { resetSppBroadcastGateForTests } from '../../../src/stellar/spp/sppBroadcastGate.js';
+
+const ACCOUNT = 'GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6';
+const OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
+const POOL = ASTRYM_TESTNET_XLM_POOL_CONTRACT;
+const TOKEN = ASTRYM_TESTNET_TOKEN_CONTRACT;
+const FEE = BigInt(SPP_POOL_APPLICATION_FEE_STROOPS);
+const LOGICAL = 25n;
+
+afterEach(() => {
+  resetSppSignApprovalsForTests();
+  resetSppBroadcastGateForTests();
+});
+
+function scMap(entries: Array<[string, xdr.ScVal]>): xdr.ScVal {
+  const sorted = [...entries].sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
+  return xdr.ScVal.scvMap(sorted.map(([key, val]) => new xdr.ScMapEntry({
+    key: xdr.ScVal.scvSymbol(key),
+    val,
+  })));
+}
+
+function proofOf(extAmount: bigint): xdr.ScVal {
+  return scMap([
+    ['asp_membership_root', nativeToScVal(5n, { type: 'u256' })],
+    ['asp_non_membership_root', nativeToScVal(6n, { type: 'u256' })],
+    ['ext_data_hash', xdr.ScVal.scvBytes(Buffer.alloc(32, 9))],
+    ['input_nullifiers', xdr.ScVal.scvVec([
+      nativeToScVal(3n, { type: 'u256' }),
+      nativeToScVal(4n, { type: 'u256' }),
+    ])],
+    ['output_commitment0', nativeToScVal(11n, { type: 'u256' })],
+    ['output_commitment1', nativeToScVal(12n, { type: 'u256' })],
+    ['proof', scMap([
+      ['a', xdr.ScVal.scvBytes(Buffer.alloc(64, 1))],
+      ['b', xdr.ScVal.scvBytes(Buffer.alloc(128, 2))],
+      ['c', xdr.ScVal.scvBytes(Buffer.alloc(64, 3))],
+    ])],
+    ['public_amount', nativeToScVal(sppFieldPublicAmount(extAmount - FEE), { type: 'u256' })],
+    ['root', nativeToScVal(7n, { type: 'u256' })],
+  ]);
+}
+
+function extOf(amount: bigint, recipient: string): xdr.ScVal {
+  return scMap([
+    ['encrypted_output0', xdr.ScVal.scvBytes(Buffer.from([4]))],
+    ['encrypted_output1', xdr.ScVal.scvBytes(Buffer.from([5]))],
+    ['ext_amount', nativeToScVal(amount, { type: 'i256' })],
+    ['recipient', Address.fromString(recipient).toScVal()],
+  ]);
+}
+
+function shape(operation: 'deposit' | 'transfer' | 'withdraw'): {
+  extAmount: bigint;
+  recipient: string;
+  approvedRecipient: string | null;
+} {
+  switch (operation) {
+    case 'deposit':
+      return { extAmount: LOGICAL + FEE, recipient: POOL, approvedRecipient: null };
+    case 'transfer':
+      return { extAmount: 0n, recipient: POOL, approvedRecipient: OTHER };
+    case 'withdraw':
+      return { extAmount: -LOGICAL, recipient: OTHER, approvedRecipient: OTHER };
+    default: {
+      const unexpected: never = operation;
+      throw new Error(String(unexpected));
+    }
+  }
+}
+
+function txOf(
+  operation: 'deposit' | 'transfer' | 'withdraw',
+  extAmount: bigint,
+  recipient: string,
+): string {
+  const sender = Address.fromString(ACCOUNT).toScVal();
+  const proof = proofOf(extAmount);
+  const ext = extOf(extAmount, recipient);
+  const subs = operation === 'deposit'
+    ? [new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: Address.fromString(TOKEN).toScAddress(),
+          functionName: 'transfer',
+          args: [sender, Address.fromString(POOL).toScVal(), nativeToScVal(extAmount, { type: 'i128' })],
+        }),
+      ),
+      subInvocations: [],
+    })]
+    : [];
+  const invocation = new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(POOL).toScAddress(),
+        functionName: 'transact',
+        args: [proof, ext, sender],
+      }),
+    ),
+    subInvocations: subs,
+  });
+  const credentials = new xdr.SorobanAddressCredentials({
+    address: Address.fromString(ACCOUNT).toScAddress(),
+    nonce: xdr.Int64(11n),
+    signatureExpirationLedger: 150,
+    signature: xdr.ScVal.scvVec([]),
+  });
+  return new TransactionBuilder(new Account(ACCOUNT, '10'), {
+    fee: '100',
+    networkPassphrase: Networks.TESTNET,
+  }).addOperation(Operation.invokeContractFunction({
+    contract: POOL,
+    function: 'transact',
+    args: [proof, ext, sender],
+    auth: [new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(credentials),
+      rootInvocation: invocation,
+    })],
+  })).setTimeout(30).build().toXDR();
+}
+
+function intentOf(operation: 'deposit' | 'transfer' | 'withdraw'): SppSignIntent {
+  const built = shape(operation);
+  return {
+    operation,
+    amountStroops: LOGICAL.toString(),
+    recipient: built.approvedRecipient,
+    networkPassphrase: Networks.TESTNET,
+    poolContractId: POOL,
+    registryContractId: null,
+    tokenContractId: operation === 'deposit' ? TOKEN : null,
+    registerNoteKeyHex: null,
+    registerEncryptionKeyHex: null,
+    registerNoteKeyProofHex: null,
+    registerEncryptionKeySignatureHex: null,
+    registerOwnerSignatureHex: null,
+    maxFeeStroops: '15000000',
+    minResourceFeeStroops: null,
+    account: ACCOUNT,
+    exactMessage: null,
+  };
+}
+
+function authorize(operation: 'deposit' | 'transfer' | 'withdraw', tx: string): void {
+  mintSppSignApproval(intentOf(operation));
+  authorizeSppSignature({
+    kind: 'transaction',
+    input: tx,
+    boundAccount: ACCOUNT,
+    networkPassphrase: Networks.TESTNET,
+  });
+}
+
+describe('Astrym Testnet on-chain approval matching', () => {
+  it('matches a deposit approval to ext_amount logical plus pool fee and pool recipient', () => {
+    const built = shape('deposit');
+    expect(() => authorize('deposit', txOf('deposit', built.extAmount, built.recipient))).not.toThrow();
+  });
+
+  it('rejects a deposit whose ext_amount or recipient does not match the pool effect', () => {
+    mintSppSignApproval(intentOf('deposit'));
+    expect(() => authorizeSppSignature({
+      kind: 'transaction',
+      input: txOf('deposit', LOGICAL, POOL),
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    })).toThrow(/no matching prior approval|does not match/);
+    resetSppSignApprovalsForTests();
+    mintSppSignApproval(intentOf('deposit'));
+    expect(() => authorizeSppSignature({
+      kind: 'transaction',
+      input: txOf('deposit', LOGICAL + FEE, ACCOUNT),
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    })).toThrow(/no matching prior approval|does not match|recipient/);
+  });
+
+  it('matches a transfer approval to ext_amount 0 and pool recipient', () => {
+    const built = shape('transfer');
+    expect(() => authorize('transfer', txOf('transfer', built.extAmount, built.recipient))).not.toThrow();
+  });
+
+  it('rejects a transfer whose recipient is the private G address instead of the pool', () => {
+    mintSppSignApproval(intentOf('transfer'));
+    expect(() => authorizeSppSignature({
+      kind: 'transaction',
+      input: txOf('transfer', 0n, OTHER),
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    })).toThrow(/no matching prior approval|does not match|recipient/);
+  });
+
+  it('matches a withdraw approval to negative logical ext_amount and the approved public recipient', () => {
+    const built = shape('withdraw');
+    expect(() => authorize('withdraw', txOf('withdraw', built.extAmount, built.recipient))).not.toThrow();
+  });
+
+  it('rejects a withdraw whose recipient does not match the approved public address', () => {
+    mintSppSignApproval(intentOf('withdraw'));
+    expect(() => authorizeSppSignature({
+      kind: 'transaction',
+      input: txOf('withdraw', -LOGICAL, ACCOUNT),
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    })).toThrow(/no matching prior approval|does not match|recipient/);
+  });
+});
+

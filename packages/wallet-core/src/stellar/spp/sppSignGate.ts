@@ -2196,6 +2196,10 @@ function envelopeMatchesIntent(facts: SignatureFacts, intent: SppSignIntent): bo
       return false;
     }
   }
+  const onChain = astrymOnChainEffect(intent);
+  if (onChain) {
+    return facts.amountStroops === onChain.amount && facts.recipient === onChain.recipient;
+  }
   if (facts.amountStroops === null || facts.amountStroops !== BigInt(intent.amountStroops ?? '0')) {
     return false;
   }
@@ -2231,10 +2235,17 @@ function assertInvocationAgainstIntent(
     return;
   }
   const ext = readTransactArgs(invocation.args, account);
+  const onChain = intent.economics ? null : astrymOnChainEffect(intent);
   const expectedAmount = intent.economics
     ? BigInt(intent.economics.extAmountStroops)
-    : BigInt(intent.amountStroops ?? '0');
-  const expectedTo = intent.economics ? intent.economics.extRecipient : expectedRecipient(intent);
+    : onChain
+      ? onChain.amount
+      : BigInt(intent.amountStroops ?? '0');
+  const expectedTo = intent.economics
+    ? intent.economics.extRecipient
+    : onChain
+      ? onChain.recipient
+      : expectedRecipient(intent);
   if (ext.amount !== expectedAmount || ext.recipient !== expectedTo) {
     throw new SppSignerError('Invocation amount or recipient does not match the approved intent');
   }
@@ -2281,6 +2292,39 @@ function contractForOperation(intent: SppSignIntent): string {
         throw new SppSignerError('Pool intent is missing poolContractId', 'INVALID_REQUEST');
       }
       return intent.poolContractId;
+    default: {
+      const unexpected: never = intent.operation;
+      throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
+    }
+  }
+}
+
+/**
+ * On-chain transact effect for a no-economics Astrym Testnet approval.
+ * Logical UI amounts are not the ext_amount the pool invocation carries.
+ */
+function astrymOnChainEffect(
+  intent: SppSignIntent,
+): { amount: bigint; recipient: string } | null {
+  if (
+    intent.economics
+    || !isSppAstrymTestnetPinnedTarget({ poolContract: intent.poolContractId })
+    || intent.amountStroops === null
+    || !intent.poolContractId
+  ) {
+    return null;
+  }
+  const logical = BigInt(intent.amountStroops);
+  const fee = BigInt(poolApplicationFeeStroops(intent.operation));
+  switch (intent.operation) {
+    case 'deposit':
+      return { amount: logical + fee, recipient: intent.poolContractId };
+    case 'transfer':
+      return { amount: 0n, recipient: intent.poolContractId };
+    case 'withdraw':
+      return { amount: -logical, recipient: intent.recipient ?? intent.account };
+    case 'register_public_keys':
+      return null;
     default: {
       const unexpected: never = intent.operation;
       throw new SppSignerError(`Unknown SPP operation ${String(unexpected)}`, 'INVALID_REQUEST');
