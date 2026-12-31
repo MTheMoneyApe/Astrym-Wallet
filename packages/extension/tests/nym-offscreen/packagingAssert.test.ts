@@ -60,7 +60,7 @@ describe('nym-mixfetch packaging assert', () => {
     expect(manifest.content_security_policy.extension_pages).toContain("worker-src 'self'");
     // MV3 extension_pages CSP: no remote script hosts; network gated by host_permissions.
     expect(manifest.content_security_policy.extension_pages).toBe(
-      "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self'; connect-src 'self' https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org https://rpc.ankr.com https://astrym-testnet-bootnode-astrym.vercel.app https://validator.nymtech.net https://nym-node-cli.devrel.nymte.ch:9001 wss://nym-node-cli.devrel.nymte.ch:9001 http://127.0.0.1:8080 http://localhost:8080 http://127.0.0.1:4173 http://localhost:4173",
+      "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self'; connect-src 'self' https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org https://rpc.ankr.com https://astrym-testnet-bootnode-astrym.vercel.app https://validator.nymtech.net https://nym-node-cli.devrel.nymte.ch:9001 wss://nym-node-cli.devrel.nymte.ch:9001 http://127.0.0.1:8080 http://localhost:8080",
     );
     expect(manifest.content_security_policy.extension_pages).not.toMatch(/script-src[^;]*https:\/\//);
     expect(manifest.content_security_policy.extension_pages).not.toMatch(/localhost:\*|127\.0\.0\.1:\*/);
@@ -85,14 +85,18 @@ describe('nym-mixfetch packaging assert', () => {
   it('built manifest connect-src contains the pinned gateway wss origin', () => {
     const sourcePath = resolve(__dirname, '../../public/manifest.json');
     const builtPath = resolve(__dirname, '../../dist/manifest.json');
-    const manifestPath = existsSync(builtPath) ? builtPath : sourcePath;
+    const requireBuilt = process.env['SPP_REQUIRE_BUILT_MANIFEST'] === '1';
+    if (requireBuilt) {
+      expect(existsSync(builtPath), `missing ${builtPath}`).toBe(true);
+    }
+    const manifestPath = requireBuilt ? builtPath : sourcePath;
     expect(existsSync(manifestPath), `missing ${manifestPath}`).toBe(true);
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     const csp = manifest.content_security_policy.extension_pages as string;
     const connectSrc = csp.split(';').map((part: string) => part.trim()).find((part: string) => part.startsWith('connect-src '));
     expect(connectSrc).toContain(NYM_VERIFIED_GATEWAY.wssOrigin);
     expect(connectSrc).toContain('https://validator.nymtech.net');
-    if (existsSync(builtPath)) {
+    if (requireBuilt) {
       const built = JSON.parse(readFileSync(builtPath, 'utf8'));
       expect(built.content_security_policy.extension_pages).toContain(NYM_VERIFIED_GATEWAY.wssOrigin);
     }

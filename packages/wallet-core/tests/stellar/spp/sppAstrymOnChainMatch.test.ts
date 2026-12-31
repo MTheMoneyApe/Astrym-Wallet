@@ -19,8 +19,8 @@ import {
   assertSppSignatureStillPermitted,
   authorizeSppSignature,
   bindSppAstrymPendingPaymentOpenings,
-  clearSppAstrymTestnetSignOpen,
   mintSppSignApproval,
+  signDigestWithSppGate,
   readSppPaymentEconomicsQuote,
   resetSppSignApprovalsForTests,
   sppSignPermissionEpoch,
@@ -398,12 +398,30 @@ describe('Astrym Testnet on-chain approval matching', () => {
     expect(() => authorize('withdraw', txOf('withdraw', withdraw.extAmount, withdraw.recipient))).toThrow(/missing note opening/);
   });
 
-  it('clears the Astrym Testnet sign window after one authorization', () => {
-    authorizeOpened('withdraw');
-    const authorization = { permissionEpoch: sppSignPermissionEpoch() };
-    expect(() => assertSppSignatureStillPermitted(authorization.permissionEpoch)).not.toThrow();
-    clearSppAstrymTestnetSignOpen();
-    clearSppAstrymTestnetSignOpen();
+  it('clears the Astrym Testnet sign window after one authorization', async () => {
+    const built = shape('withdraw');
+    const output0 = opening(leKey(2), 0n, leKey(3));
+    const output1 = opening(leKey(2), 7n, leKey(4));
+    const tx = txOf('withdraw', built.extAmount, built.recipient, commit(output0), commit(output1));
+    const quoted = readSppPaymentEconomicsQuote(tx, ACCOUNT, 'withdraw', null);
+    const intent = intentOf('withdraw');
+    intent.economics = {
+      ...quoted,
+      ownNoteKeyHex: leKey(2),
+      recipientNoteKeyHex: leKey(2),
+      expectedChangeStroops: '7',
+      output0,
+      output1,
+    };
+    optIn();
+    mintSppSignApproval(intent);
+    await signDigestWithSppGate({
+      kind: 'transaction',
+      input: tx,
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+      signer: { signDigest: async () => new Uint8Array(64) },
+    });
     expect(() => assertSppSignatureStillPermitted(sppSignPermissionEpoch())).toThrow(/execution permission is off/);
   });
 });

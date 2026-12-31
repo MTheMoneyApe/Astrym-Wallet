@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sppNoteCommitment } from '@solanym/wallet-core/src/stellar/spp/sppNoteCommitment.js';
 import {
+  readSppHostProverCapturesForTests,
   rememberSppHostProverCaptureForTests,
   resetSppHostProverOpeningsForTests,
 } from '../../src/spp-host/sppHostProverOpenings.js';
@@ -26,6 +27,11 @@ describe('SPP prover opening capture', () => {
       recipientNoteKeys: [`0x${leKey(5)}`, null],
       samples: [Array.from(Buffer.from(blinding, 'hex'))],
     });
-    expect(commit(25n, leKey(5), blinding)).toHaveLength(64);
+    const stored = readSppHostProverCapturesForTests();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.outputAmounts).toEqual(['25', '7']);
+    expect(stored[0]?.recipientNoteKeys[0]).toBe(`0x${leKey(5)}`);
+    expect(commit(25n, leKey(5), blinding)).toMatch(/^[0-9a-f]{64}$/);
+    expect(commit(25n, leKey(5), blinding)).not.toBe(commit(25n, leKey(6), blinding));
   });
 });
