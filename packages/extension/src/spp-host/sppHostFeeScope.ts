@@ -41,6 +41,11 @@ export function resetSppHostFeeScopeForTests(): void {
   active = null;
 }
 
+/** Active payment scope, or null when no payment is executing. */
+export function readSppHostFeeScope(): SppHostFeeScope | null {
+  return active;
+}
+
 function requireScope(): SppHostFeeScope {
   if (!active) {
     throw new Error('SPP host signature refused: no active fee scope');

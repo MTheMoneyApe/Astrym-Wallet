@@ -65,6 +65,7 @@ import {
   decodeTransactEconomics,
   sppFieldPublicAmount,
   sppPaymentIntentDigest,
+  type SppNoteOpening,
   type SppPoolEconomicsBinding,
 } from './sppEconomicsBinding.js';
 
@@ -219,6 +220,17 @@ type StoredApproval = {
    * pair with a separate auth-entry signature.
    */
   authorizationId: string | null;
+  /** Openings bound at sign time for a no-economics Astrym Testnet approval. */
+  noteOpenings: SppBoundNoteOpenings | null;
+};
+
+/** Output openings verified against the transaction being signed. */
+export type SppBoundNoteOpenings = {
+  ownNoteKeyHex: string;
+  recipientNoteKeyHex: string;
+  expectedChangeStroops: string;
+  output0: SppNoteOpening;
+  output1: SppNoteOpening;
 };
 
 const pending: StoredApproval[] = [];
@@ -753,6 +765,7 @@ export function assertSppAstrymPublicPaymentEconomics(
     transactArgs: xdr.ScVal[] | null;
     contractId: string | null;
   },
+  boundOpenings: SppBoundNoteOpenings | null = null,
 ): void {
   if (
     intent.operation !== 'deposit'
@@ -816,7 +829,7 @@ export function assertSppAstrymPublicPaymentEconomics(
       || intent.operation === 'transfer'
       || intent.operation === 'withdraw'
     ) {
-      const openings = intent.economics;
+      const openings = boundOpenings ?? intent.economics;
       if (!openings?.output0 || !openings.output1) {
         throw new SppEconomicsError('missing note opening');
       }
@@ -1207,8 +1220,109 @@ export function mintSppSignApproval(intent: SppSignIntent, nowMs: number = Date.
     expiresAtMs: nowMs + APPROVAL_TTL_MS,
     used: { message: false, transaction: false, auth_entry: false },
     authorizationId: null,
+    noteOpenings: null,
   });
   return id;
+}
+
+/**
+ * Bind verified output openings onto the single unused Astrym payment approval.
+ * The openings must open the commitments in the payload being signed.
+ */
+export function bindSppAstrymPendingPaymentOpenings(input: {
+  account: string;
+  kind: 'transaction' | 'auth_entry';
+  payload: string;
+  openings: SppBoundNoteOpenings;
+}): void {
+  const nowMs = Date.now();
+  for (let i = pending.length - 1; i >= 0; i -= 1) {
+    if (pending[i]!.expiresAtMs <= nowMs) pending.splice(i, 1);
+  }
+  const matches = pending.filter((row) => (
+    row.intent.account === input.account
+    && !row.intent.economics
+    && (row.intent.operation === 'deposit' || row.intent.operation === 'transfer' || row.intent.operation === 'withdraw')
+    && !row.used[input.kind]
+  ));
+  if (matches.length !== 1) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: payment openings need exactly one unused approval',
+      'INVALID_REQUEST',
+    );
+  }
+  const row = matches[0]!;
+  if (!isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(row.intent.poolContractId))) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: openings are limited to the pinned Astrym Testnet pool',
+      'INVALID_REQUEST',
+    );
+  }
+  const prepared = prepareSignature(input.kind, input.payload, input.account, Networks.TESTNET);
+  const facts = prepared.facts;
+  if (!facts.transactArgs || facts.transactArgs.length !== 3) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: signed payload is missing transact arguments',
+      'INVALID_REQUEST',
+    );
+  }
+  let quotedCommitments: { outputCommitment0Hex: string; outputCommitment1Hex: string; encryptedOutput0Sha256: string; encryptedOutput1Sha256: string };
+  try {
+    const decoded = decodeTransactEconomics(
+      facts.transactArgs[0]!,
+      facts.transactArgs[1]!,
+      facts.transactArgs[2]!,
+      input.account,
+    );
+    quotedCommitments = decoded;
+    if (
+      row.intent.operation !== 'deposit'
+      && row.intent.operation !== 'transfer'
+      && row.intent.operation !== 'withdraw'
+    ) {
+      throw new SppSignerError(
+        'SPP_POOL_ECONOMICS_NOT_VERIFIED: openings apply only to pool payments',
+        'INVALID_REQUEST',
+      );
+    }
+    assertSppOutputOpenings({
+      operation: row.intent.operation,
+      approvedAmount: BigInt(row.intent.amountStroops ?? '0'),
+      ownNoteKeyHex: input.openings.ownNoteKeyHex,
+      recipientNoteKeyHex: input.openings.recipientNoteKeyHex,
+      expectedChangeStroops: BigInt(input.openings.expectedChangeStroops),
+      output0: input.openings.output0,
+      output1: input.openings.output1,
+      commitment0Hex: quotedCommitments.outputCommitment0Hex,
+      commitment1Hex: quotedCommitments.outputCommitment1Hex,
+      encryptedOutput0Sha256: quotedCommitments.encryptedOutput0Sha256,
+      encryptedOutput1Sha256: quotedCommitments.encryptedOutput1Sha256,
+    });
+  } catch (error) {
+    rethrowEconomics(error);
+  }
+  const normalized: SppBoundNoteOpenings = {
+    ownNoteKeyHex: input.openings.ownNoteKeyHex.toLowerCase(),
+    recipientNoteKeyHex: input.openings.recipientNoteKeyHex.toLowerCase(),
+    expectedChangeStroops: input.openings.expectedChangeStroops,
+    output0: {
+      notePublicKeyHex: input.openings.output0.notePublicKeyHex.toLowerCase(),
+      amountStroops: input.openings.output0.amountStroops,
+      blindingHex: input.openings.output0.blindingHex.toLowerCase(),
+    },
+    output1: {
+      notePublicKeyHex: input.openings.output1.notePublicKeyHex.toLowerCase(),
+      amountStroops: input.openings.output1.amountStroops,
+      blindingHex: input.openings.output1.blindingHex.toLowerCase(),
+    },
+  };
+  if (row.noteOpenings && JSON.stringify(row.noteOpenings) !== JSON.stringify(normalized)) {
+    throw new SppSignerError(
+      'SPP_POOL_ECONOMICS_NOT_VERIFIED: payment openings changed between signatures',
+      'INVALID_REQUEST',
+    );
+  }
+  row.noteOpenings = normalized;
 }
 
 /** Test-only. Production has no message that clears used approvals. */
@@ -2188,7 +2302,7 @@ function consumeSignatureSlot(chosen: StoredApproval, facts: SignatureFacts, kin
         authTreeXdr: facts.economicTreeXdr,
         transactArgs: facts.transactArgs,
         contractId: facts.contractId,
-      });
+      }, chosen.noteOpenings);
     } else {
       assertSppPoolPaymentEconomicsBound(chosen.intent.operation, {
         intent: chosen.intent,
@@ -2673,6 +2787,7 @@ export function registrationVerifier(input: {
         approval = {
           id: input.id, intent: freezeIntent(intent), mintedAtMs: Date.now(), expiresAtMs: input.expiresAtMs,
           used: { message: true, transaction: false, auth_entry: false }, authorizationId: null,
+          noteOpenings: null,
         };
       }
       if (!factsMatchIntent(f, approval.intent, kind)) throw new SppSignerError('Registration proof changed');

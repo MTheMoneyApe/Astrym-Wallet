@@ -14,6 +14,7 @@ import { createContextualSignatureGate } from '@solanym/wallet-core/src/stellar/
 import {
   SppSignerError,
   assertStellarTestnetPassphrase,
+  bindSppAstrymPendingPaymentOpenings,
   revokeSppSignApprovals,
   sppKeyDerivationDomainFromMessage,
   waitForSppKeyDerivationApproval,
@@ -568,6 +569,17 @@ export async function handleSppHostSignRequest(
     }
 
     if (!kdfApprovalToken && !storageUnlockToken) await assertLiveSession();
+    if (
+      (kind === 'transaction' || kind === 'auth_entry')
+      && request.payload.noteOpenings
+    ) {
+      bindSppAstrymPendingPaymentOpenings({
+        account: address,
+        kind,
+        payload: input,
+        openings: request.payload.noteOpenings,
+      });
+    }
     const gate = createContextualSignatureGate('require-prior-approval');
     const adapter = new SppWalletSignerAdapter({
       signer: deps.signer,

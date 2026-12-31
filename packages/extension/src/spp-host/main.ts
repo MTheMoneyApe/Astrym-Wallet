@@ -36,6 +36,9 @@ import {
   type SppPrepareStatus,
 } from '../shared/sppPrepareStatus.js';
 import { paintHostUserStatus, prepareSppHostLocale } from './sppHostLocale.js';
+import { installSppHostProverOpeningCapture } from './sppHostProverOpenings.js';
+
+installSppHostProverOpeningCapture();
 
 // SW ↔ host private-payment bridge (no secrets on the channel).
 installSppHostBridgeListener();

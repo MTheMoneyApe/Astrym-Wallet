@@ -239,6 +239,29 @@ export async function readSppHostAccountSnapshot(): Promise<SppHostAccountSnapsh
   });
 }
 
+/** Note public keys used to open payment outputs. Hex is lowercase, no 0x prefix. */
+export async function readSppHostOpeningKeys(recipient: string | null): Promise<{
+  ownNoteKeyHex: string;
+  recipientNoteKeyHex: string;
+}> {
+  const { client, account, userAddress, rpcUrl } = await requireBound();
+  return withSppHostNymFetchProxy(rpcUrl, async () => {
+    const keys = await account.privacyKeys();
+    const ownNoteKeyHex = keyHex(keys.notePublicKey);
+    if (!ownNoteKeyHex) throw new Error('SPP note public key is missing');
+    if (!recipient || recipient === userAddress) {
+      return { ownNoteKeyHex, recipientNoteKeyHex: ownNoteKeyHex };
+    }
+    await client.sync();
+    const lookup = await client.recipientLookup(recipient);
+    const recipientNoteKeyHex = lookup?.entry && lookup.entry.address === recipient
+      ? keyHex(lookup.entry.noteKey)
+      : null;
+    if (!recipientNoteKeyHex) throw new Error('SPP recipient note key is missing');
+    return { ownNoteKeyHex, recipientNoteKeyHex };
+  });
+}
+
 export async function lookupSppRecipient(address: string): Promise<SppRecipientLookupResult> {
   const trimmed = address.trim();
   const { client, rpcUrl } = await requireBound();

@@ -18,6 +18,7 @@ import {
 import {
   assertSppSignatureStillPermitted,
   authorizeSppSignature,
+  bindSppAstrymPendingPaymentOpenings,
   clearSppAstrymTestnetSignOpen,
   mintSppSignApproval,
   readSppPaymentEconomicsQuote,
@@ -309,6 +310,54 @@ describe('Astrym Testnet on-chain approval matching', () => {
   it('fails closed on transfer when note openings are missing', () => {
     const built = shape('transfer');
     expect(() => authorize('transfer', txOf('transfer', built.extAmount, built.recipient))).toThrow(/missing note opening/);
+  });
+
+  it('binds default-path transfer openings to the signed output commitments', () => {
+    const built = shape('transfer');
+    const output0 = opening(leKey(5), LOGICAL, leKey(3));
+    const output1 = opening(leKey(2), 7n, leKey(4));
+    const tx = txOf('transfer', built.extAmount, built.recipient, commit(output0), commit(output1));
+    optIn();
+    mintSppSignApproval(intentOf('transfer'));
+    bindSppAstrymPendingPaymentOpenings({
+      account: ACCOUNT,
+      kind: 'transaction',
+      payload: tx,
+      openings: {
+        ownNoteKeyHex: leKey(2),
+        recipientNoteKeyHex: leKey(5),
+        expectedChangeStroops: '7',
+        output0,
+        output1,
+      },
+    });
+    expect(() => authorizeSppSignature({
+      kind: 'transaction',
+      input: tx,
+      boundAccount: ACCOUNT,
+      networkPassphrase: Networks.TESTNET,
+    })).not.toThrow();
+  });
+
+  it('rejects default-path openings whose commitment does not match the opened note', () => {
+    const built = shape('transfer');
+    const output0 = opening(leKey(5), LOGICAL, leKey(3));
+    const output1 = opening(leKey(2), 7n, leKey(4));
+    const tx = txOf('transfer', built.extAmount, built.recipient, commit(output0), commit(output1));
+    optIn();
+    mintSppSignApproval(intentOf('transfer'));
+    expect(() => bindSppAstrymPendingPaymentOpenings({
+      account: ACCOUNT,
+      kind: 'transaction',
+      payload: tx,
+      openings: {
+        ownNoteKeyHex: leKey(2),
+        recipientNoteKeyHex: leKey(5),
+        expectedChangeStroops: '7',
+        output0: opening(leKey(5), LOGICAL + 1n, leKey(3)),
+        output1,
+      },
+    })).toThrow(/commitment|opening|SPP_POOL_ECONOMICS/);
   });
 
   it('rejects a transfer whose recipient is the private G address instead of the pool', () => {
