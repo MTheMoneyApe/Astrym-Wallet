@@ -127,11 +127,15 @@ export async function publishSppPrepareStatus(
   const prevRaw = area ? await area.get(SPP_PREPARE_STATUS_KEY) : {};
   const prev = (prevRaw[SPP_PREPARE_STATUS_KEY] as SppPrepareStatus | undefined) ??
     createIdleSppPrepareStatus();
+  const explicitGeneration = patch.generation;
+  const generation = Number.isSafeInteger(explicitGeneration) && (explicitGeneration ?? 0) > 0
+    ? explicitGeneration as number
+    : (prev.generation ?? 0) + 1;
   const next: SppPrepareStatus = {
     ...prev,
     ...patch,
     updatedAt: Date.now(),
-    generation: (prev.generation ?? 0) + 1,
+    generation,
   };
   if (area) {
     await area.set({ [SPP_PREPARE_STATUS_KEY]: next });

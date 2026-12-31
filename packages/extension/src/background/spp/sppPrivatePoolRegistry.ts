@@ -1,6 +1,6 @@
 import type { SppPrivatePool } from '@solanym/wallet-core/src/stellar/spp/sppNymOption.js';
 import type { SppHostPoolLifecycleState } from '../../shared/sppHostBridge.js';
-import { publishSppPrepareStatus, readStoredPoolContract } from './sppAutoPrepare.js';
+import { publishSppPrepareStatus, readSppPrepareStatus, readStoredPoolContract } from './sppAutoPrepare.js';
 
 /**
  * In-memory registry for the background realm.
@@ -51,12 +51,16 @@ export function noteSppHostLifecycle(input: {
   }
   // Mirror verified host lifecycle into wallet prepare status (no invented ready).
   void readStoredPoolContract()
-    .then((poolContract) => {
+    .then(async (poolContract) => {
       if (input.state === 'write_pool_ready') {
+        const current = await readSppPrepareStatus();
         return publishSppPrepareStatus({
           phase: 'ready',
           message: input.message ?? 'PrivatePool verificado en el host.',
           poolContract,
+          ...(current && Number.isSafeInteger(current.generation) && current.generation > 0
+            ? { generation: current.generation }
+            : {}),
         });
       }
       if (input.state === 'cleared') {
