@@ -96,11 +96,16 @@ export async function withSppHostNymFetchProxy<T>(
     if (!result.ok) {
       throw new Error(`SPP Nym fetch proxy failed (${result.code}): ${result.message}`);
     }
-    return new Response(result.bodyText, {
+    const response = new Response(result.bodyText, {
       status: result.status,
       statusText: result.statusText,
       headers: result.headers,
     });
+    Object.defineProperty(response, 'url', {
+      value: new URL(url, globalThis.location?.href).href,
+      configurable: true,
+    });
+    return response;
   };
 
   active = { rpcUrl, send, count: 1, restore: () => { globalThis.fetch = previous; } };

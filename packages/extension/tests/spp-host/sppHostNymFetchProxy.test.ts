@@ -58,6 +58,29 @@ describe('withSppHostNymFetchProxy', () => {
     expect(clearnet).not.toHaveBeenCalled();
   });
 
+  it('sets the proxied Response url to the absolute request URL', async () => {
+    const send = vi.fn().mockImplementation(async (message: { id: string }) => ({
+      channel: SPP_HOST_BRIDGE_CHANNEL,
+      type: 'SPP_HOST_NYM_FETCH_RESULT',
+      id: message.id,
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' },
+      bodyText: '{}',
+    }));
+    const rpcUrl = 'https://soroban-testnet.stellar.org';
+    const responseUrl = await withSppHostNymFetchProxy(
+      rpcUrl,
+      async () => {
+        const res = await fetch(rpcUrl, { method: 'POST', body: '{}' });
+        return res.url;
+      },
+      send,
+    );
+    expect(responseUrl).toBe(new URL(rpcUrl).href);
+  });
+
   it('leaves other origins on the previous fetch', async () => {
     const send = vi.fn();
     const clearnet = vi.fn().mockResolvedValue(new Response('other'));
