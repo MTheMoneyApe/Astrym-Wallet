@@ -3,6 +3,7 @@ import { Address, xdr } from '@stellar/stellar-sdk';
 import {
   astrymRegistryLedgerKey,
   noteKeyFromRegistryEntry,
+  noteKeyFromRegistryLookup,
 } from '../../../src/background/spp/sppAstrymRegistryLookup.js';
 import { ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY } from '@solanym/wallet-core/src/stellar/spp/nethermind/astrymTestnet.js';
 
@@ -48,5 +49,36 @@ describe('Astrym registry note-key lookup', () => {
       val: xdr.ScVal.scvMap([]),
     }));
     expect(noteKeyFromRegistryEntry(entry.toXDR('base64'))).toBeNull();
+  });
+
+  it('accepts exactly one registry entry for the requested account', () => {
+    const noteKey = Buffer.alloc(32, 7);
+    const entry = xdr.LedgerEntryData.contractData(contractDataEntry({
+      ext: xdr.ExtensionPoint.v0(),
+      contract: Address.fromString(ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY).toScAddress(),
+      key: xdr.ScVal.scvVec([
+        xdr.ScVal.scvSymbol('Registration'),
+        Address.fromString(ACCOUNT).toScVal(),
+      ]),
+      durability: xdr.ContractDataDurability.persistent,
+      val: xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol('note_key'),
+          val: xdr.ScVal.scvBytes(noteKey),
+        }),
+      ]),
+    }));
+    const xdr64 = entry.toXDR('base64');
+    const key = astrymRegistryLedgerKey(ACCOUNT);
+    expect(noteKeyFromRegistryLookup(ACCOUNT, [{ key, xdr: xdr64 }])).toBe(noteKey.toString('hex'));
+    expect(() => noteKeyFromRegistryLookup(ACCOUNT, [])).toThrow(/exactly one entry/);
+    expect(() => noteKeyFromRegistryLookup(ACCOUNT, [
+      { key, xdr: xdr64 },
+      { key, xdr: xdr64 },
+    ])).toThrow(/exactly one entry/);
+    expect(() => noteKeyFromRegistryLookup(ACCOUNT, [{
+      key: astrymRegistryLedgerKey('GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H'),
+      xdr: xdr64,
+    }])).toThrow(/does not match the requested account/);
   });
 });

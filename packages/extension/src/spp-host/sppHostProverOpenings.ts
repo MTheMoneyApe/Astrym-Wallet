@@ -29,9 +29,12 @@ type CapturedPlan = {
 const captures: CapturedPlan[] = [];
 let installed = false;
 
-function workerPathname(scriptURL: string): string | null {
+function packagedWorkerUrl(scriptURL: string): URL | null {
   try {
-    return new URL(scriptURL, globalThis.location?.href).pathname;
+    const parsed = new URL(scriptURL, globalThis.location?.href);
+    const origin = globalThis.location?.origin;
+    if (!origin || parsed.origin !== origin) return null;
+    return parsed;
   } catch {
     return null;
   }
@@ -52,7 +55,8 @@ export function installSppHostProverOpeningCapture(): void {
   const NativeWorker = Worker;
   const Wrapped = function (this: Worker, scriptURL: string | URL, options?: WorkerOptions) {
     const url = String(scriptURL);
-    const pathname = workerPathname(url);
+    const packaged = packagedWorkerUrl(url);
+    const pathname = packaged?.pathname ?? null;
     if (pathname === '/spp/dist/workers/prover-worker.js') {
       const wrapper = new URL('/spp-prover-openings-worker.js', url);
       wrapper.searchParams.set('src', url);

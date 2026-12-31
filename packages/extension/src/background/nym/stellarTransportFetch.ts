@@ -105,6 +105,10 @@ function isAllowlistedHorizonTarget(url: string): boolean {
     return false;
   }
   const pathOnly = normalizeHorizonBase(`${parsed.origin}${parsed.pathname}`);
+  if (parsed.hostname.toLowerCase() === 'rpc.ankr.com') {
+    const allowed = normalizeHorizonBase('https://rpc.ankr.com/http/stellar_testnet_horizon');
+    if (pathOnly !== allowed && !pathOnly.startsWith(`${allowed}/`)) return false;
+  }
   if (isRefusedMainnetHorizonTarget(pathOnly)) return false;
   return STELLAR_NYM_HORIZON_EFFECTIVE_ALLOWLIST.some((base) => {
     const normalized = normalizeHorizonBase(base);

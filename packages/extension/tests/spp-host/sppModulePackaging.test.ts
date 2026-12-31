@@ -63,6 +63,9 @@ describe('SPP module packaging', () => {
     expect(host).toContain("type: 'module'");
     expect(host).toContain("pathname === '/spp/dist/workers/prover-worker.js'");
     expect(host).toContain("pathname === '/spp/dist/workers/storage-worker.js'");
+    expect(host).toContain('parsed.origin !== origin');
+    const openings = readFileSync(join(EXT_ROOT, 'public/spp-prover-openings-worker.js'), 'utf8');
+    expect(openings).toContain('sourceUrl.origin !== self.location.origin');
     for (const rel of workers) {
       const built = join(DIST, rel);
       const sourcePath = existsSync(built) ? built : join(EXT_ROOT, 'public', rel);

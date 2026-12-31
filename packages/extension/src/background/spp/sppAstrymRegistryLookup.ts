@@ -23,6 +23,45 @@ export function astrymRegistryLedgerKey(account: string): string {
   })).toXDR('base64');
 }
 
+function registryEntryMatchesAccount(entryXdr: string, account: string): boolean {
+  const entry = xdr.LedgerEntryData.fromXDR(entryXdr, 'base64');
+  if (entry.type !== 'contractData') return false;
+  const data = entry.contractData;
+  if (Address.fromScAddress(data.contract).toString() !== ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY) return false;
+  if (data.durability.name !== 'persistent') return false;
+  const key = data.key;
+  if (key.type !== 'scvVec' || !key.vec || key.vec.length !== 2) return false;
+  const tag = key.vec[0];
+  const owner = key.vec[1];
+  if (!tag || tag.type !== 'scvSymbol' || tag.sym.toString() !== 'Registration') return false;
+  if (!owner) return false;
+  try {
+    return Address.fromScVal(owner).toString() === account;
+  } catch {
+    return false;
+  }
+}
+
+/** Accept exactly one registry entry whose key is the requested account. */
+export function noteKeyFromRegistryLookup(
+  account: string,
+  entries: Array<{ key?: string; xdr?: string }> | undefined,
+): string {
+  if (!entries || entries.length !== 1) {
+    throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: registry lookup did not return exactly one entry');
+  }
+  const entry = entries[0]!;
+  const expectedKey = astrymRegistryLedgerKey(account);
+  if (entry.key !== expectedKey || typeof entry.xdr !== 'string' || !registryEntryMatchesAccount(entry.xdr, account)) {
+    throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: registry entry does not match the requested account');
+  }
+  const noteKey = noteKeyFromRegistryEntry(entry.xdr);
+  if (!noteKey) {
+    throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: registry note key is missing');
+  }
+  return noteKey;
+}
+
 export function noteKeyFromRegistryEntry(entryXdr: string): string | null {
   const entry = xdr.LedgerEntryData.fromXDR(entryXdr, 'base64');
   if (entry.type !== 'contractData') return null;
@@ -59,16 +98,11 @@ export async function fetchAstrymRegistryNoteKey(account: string): Promise<strin
     throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: registry lookup failed');
   }
   const payload = await response.json() as {
-    result?: { entries?: Array<{ xdr?: string }> };
+    result?: { entries?: Array<{ key?: string; xdr?: string }> };
     error?: unknown;
   };
-  const entryXdr = payload.result?.entries?.[0]?.xdr;
-  if (payload.error || typeof entryXdr !== 'string') {
+  if (payload.error) {
     throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: account is not registered');
   }
-  const noteKey = noteKeyFromRegistryEntry(entryXdr);
-  if (!noteKey) {
-    throw new Error('SPP_POOL_ECONOMICS_NOT_VERIFIED: registry note key is missing');
-  }
-  return noteKey;
+  return noteKeyFromRegistryLookup(account, payload.result?.entries);
 }

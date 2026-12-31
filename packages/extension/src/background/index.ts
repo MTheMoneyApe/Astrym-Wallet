@@ -300,7 +300,19 @@ function initBackgroundSynchronous() {
         const workerUrl = typeof sender?.url === 'string' ? sender.url : '';
         let workerPath = '';
         try { workerPath = new URL(workerUrl).pathname; } catch { workerPath = ''; }
-        if (sender?.id !== browser.runtime.id || workerPath !== '/spp-prover-openings-worker.js') {
+        let workerOrigin = '';
+        let extensionOrigin = '';
+        try {
+          workerOrigin = new URL(workerUrl).origin;
+          extensionOrigin = new URL(browser.runtime.getURL('/')).origin;
+        } catch {
+          workerOrigin = '';
+        }
+        if (
+          sender?.id !== browser.runtime.id
+          || workerPath !== '/spp-prover-openings-worker.js'
+          || workerOrigin !== extensionOrigin
+        ) {
           return Promise.resolve({ ok: false, code: 'UNAUTHORIZED' });
         }
         const payload = (message as { payload?: { outputAmounts?: unknown; recipientNoteKeys?: unknown; samples?: unknown } }).payload;

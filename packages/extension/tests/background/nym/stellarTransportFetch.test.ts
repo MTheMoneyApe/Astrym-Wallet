@@ -127,6 +127,17 @@ describe('createStellarTransportFetch', () => {
     expect(omitted?.[1]?.body).toBe(JSON_RPC_BODY);
   });
 
+  it('refuses Ankr paths outside the Testnet Horizon prefix', async () => {
+    const { fetchViaRouter, fetchImpl } = nymHarness();
+    await expect(
+      fetchImpl('https://rpc.ankr.com/http/stellar_horizon/accounts/GABC', { method: 'GET' }),
+    ).rejects.toThrow(/non-allowlisted host: rpc\.ankr\.com/);
+    await expect(
+      fetchImpl('https://rpc.ankr.com/rpc/stellar_testnet', { method: 'GET' }),
+    ).rejects.toThrow(/non-allowlisted host: rpc\.ankr\.com/);
+    expect(fetchViaRouter).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-allowlisted host and does not call the router', async () => {
     const { fetchViaRouter, fetchImpl } = nymHarness();
     await expect(
