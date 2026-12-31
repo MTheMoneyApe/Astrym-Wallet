@@ -136,7 +136,7 @@ function methodShape(method: Method, amount = 25n) {
     case 'deposit':
       return {
         extAmount: amount + FEE,
-        extRecipient: ACCOUNT,
+        extRecipient: POOL,
         logical: amount.toString(),
         approvedRecipient: null as string | null,
       };

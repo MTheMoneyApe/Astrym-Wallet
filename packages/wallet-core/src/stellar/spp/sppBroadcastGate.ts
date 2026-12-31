@@ -3,8 +3,17 @@
  * and on-chain registerPublicKeys). Default OFF until an operator explicitly
  * authorizes a concrete approval packet (accounts, amounts, fees, operation).
  *
+ * The pinned Astrym Testnet pool and registry are authorized without that
+ * process-local flag. Every other pool, including Nethermind Testnet, stays
+ * fail-closed unless the flag is set.
+ *
  * Public-network denylist: this gate authorizes Testnet only. Never invent success when the gate refuses.
  */
+
+import {
+  ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
+  ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+} from './nethermind/astrymTestnet.js';
 
 export type SppBroadcastApprovalPacket = {
   network: 'testnet';
@@ -30,6 +39,28 @@ export function isSppTestnetBroadcastAuthorized(): boolean {
   return authorized;
 }
 
+/** True only for the pinned Astrym Testnet pool or public-key registry. */
+export function isSppAstrymTestnetPinnedTarget(input: {
+  poolContract?: string | null;
+  registryContractId?: string | null;
+}): boolean {
+  return (
+    input.poolContract === ASTRYM_TESTNET_XLM_POOL_CONTRACT
+    || input.registryContractId === ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY
+  );
+}
+
+/**
+ * Process-local authorization, or the pinned Astrym Testnet target.
+ * Nethermind and unknown contracts stay closed while the flag is off.
+ */
+export function isSppBroadcastOpenForTarget(input: {
+  poolContract?: string | null;
+  registryContractId?: string | null;
+}): boolean {
+  return authorized || isSppAstrymTestnetPinnedTarget(input);
+}
+
 export function setSppTestnetBroadcastAuthorized(value: boolean): void {
   authorized = value === true;
 }
@@ -49,7 +80,7 @@ export function assertSppTestnetBroadcastAuthorized(
   packet: SppBroadcastApprovalPacket,
 ): void {
   rememberSppBroadcastApprovalPacket(packet);
-  if (!authorized) {
+  if (!isSppBroadcastOpenForTarget({ poolContract: packet.poolContract })) {
     throw new Error(
       [
         'SPP_BROADCAST_AWAITING_APPROVAL:',

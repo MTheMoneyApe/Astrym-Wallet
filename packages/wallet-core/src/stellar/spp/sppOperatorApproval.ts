@@ -13,6 +13,8 @@ import {
   verifySppPaymentEconomicsIntent,
   type SppSignIntent,
 } from './sppSignGate.js';
+import { isSppAstrymTestnetPinnedTarget } from './sppBroadcastGate.js';
+import { assertSppTestnetPaymentAmountBound } from './sppFeePolicy.js';
 import {
   verifySppPaymentApproval,
   type SppPaymentApprovalPresentation,
@@ -181,6 +183,77 @@ function normalizeRegister(binding: SppOperatorApprovalBinding): SppOperatorAppr
   });
 }
 
+function normalizeAstrymPaymentConfirmation(
+  binding: SppOperatorApprovalBinding,
+  payment: SppPaymentApprovalPresentation,
+): SppOperatorApprovalBinding {
+  const intent = payment.intent;
+  if (
+    intent.operation !== 'deposit'
+    && intent.operation !== 'transfer'
+    && intent.operation !== 'withdraw'
+  ) {
+    throw new SppSignerError(
+      'SPP operator approval action does not match the payment confirmation',
+      'UNAUTHORIZED',
+    );
+  }
+  if (intent.operation !== binding.action) {
+    throw new SppSignerError(
+      'SPP operator approval action does not match the payment confirmation',
+      'UNAUTHORIZED',
+    );
+  }
+  if (intent.account !== binding.account || payment.session.account !== binding.account) {
+    throw new SppSignerError(
+      'SPP operator approval account does not match the payment confirmation',
+      'UNAUTHORIZED',
+    );
+  }
+  if (payment.session.generation !== binding.generation) {
+    throw new SppSignerError(
+      'SPP operator approval generation does not match the payment confirmation',
+      'UNAUTHORIZED',
+    );
+  }
+  assertSppOperatorApprovalTestnetOnly(intent.networkPassphrase);
+  assertSppOperatorApprovalTestnetOnly(payment.session.networkPassphrase);
+  try {
+    assertSppTestnetPaymentAmountBound(intent.operation, intent.amountStroops);
+  } catch (error) {
+    throw new SppSignerError(
+      error instanceof Error ? error.message : 'SPP_AMOUNT_BOUND',
+      'INVALID_REQUEST',
+    );
+  }
+  if (
+    binding.poolContractId !== intent.poolContractId
+    || binding.amountStroops !== intent.amountStroops
+    || binding.recipient !== intent.recipient
+    || binding.maxFeeStroops !== intent.maxFeeStroops
+  ) {
+    throw new SppSignerError(
+      'SPP operator approval payment fields do not match the payment confirmation',
+      'UNAUTHORIZED',
+    );
+  }
+  return freezeBinding({
+    action: intent.operation,
+    account: intent.account,
+    networkPassphrase: Networks.TESTNET,
+    generation: binding.generation,
+    registryContractId: null,
+    poolContractId: intent.poolContractId,
+    amountStroops: intent.amountStroops,
+    recipient: intent.recipient,
+    maxFeeStroops: intent.maxFeeStroops,
+    paymentApprovalId: binding.paymentApprovalId,
+    economicsDigestHex: null,
+    registerNoteKeyHex: null,
+    registerEncryptionKeyHex: null,
+  });
+}
+
 function normalizePayment(
   binding: SppOperatorApprovalBinding,
   payment: SppPaymentApprovalPresentation | undefined,
@@ -191,6 +264,13 @@ function normalizePayment(
       'SPP operator approval for a payment cannot carry registration keys',
       'INVALID_REQUEST',
     );
+  }
+  if (
+    payment
+    && !payment.intent.economics
+    && isSppAstrymTestnetPinnedTarget({ poolContract: payment.intent.poolContractId })
+  ) {
+    return normalizeAstrymPaymentConfirmation(binding, payment);
   }
   if (!binding.paymentApprovalId || !payment) {
     throw new SppSignerError(
