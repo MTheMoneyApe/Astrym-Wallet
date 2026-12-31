@@ -117,3 +117,14 @@ export function isSppAstrymPaymentConfirmationId(id: string | null | undefined):
 export function resetSppAstrymPaymentConfirmationsForTests(): void {
   pending.length = 0;
 }
+
+/** Drop stored Astrym payment confirmations on lock, reset, or account switch. */
+export function revokeSppAstrymPaymentConfirmations(account?: string): void {
+  if (!account) {
+    pending.length = 0;
+    return;
+  }
+  for (let i = pending.length - 1; i >= 0; i -= 1) {
+    if (pending[i]!.intent.account === account) pending.splice(i, 1);
+  }
+}

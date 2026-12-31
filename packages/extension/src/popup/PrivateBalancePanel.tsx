@@ -165,8 +165,9 @@ export function PrivateBalancePanel({
           className="btn-secondary"
           data-testid="private-balance-opt-out"
           onClick={() => {
-            void chrome.storage.local.remove(SPP_TESTNET_PAYMENTS_OPT_IN_KEY);
-            setPaymentsOptIn(false);
+            void sendIpcMessage('SPP_SET_TESTNET_PAYMENTS_OPT_IN', { enabled: false }).then(() => {
+              setPaymentsOptIn(false);
+            });
           }}
         >
           {t('Disable Testnet private payments')}
@@ -177,8 +178,9 @@ export function PrivateBalancePanel({
           className="btn-primary"
           data-testid="private-balance-opt-in"
           onClick={() => {
-            void chrome.storage.local.set({ [SPP_TESTNET_PAYMENTS_OPT_IN_KEY]: true });
-            setPaymentsOptIn(true);
+            void sendIpcMessage('SPP_SET_TESTNET_PAYMENTS_OPT_IN', { enabled: true }).then(() => {
+              setPaymentsOptIn(true);
+            });
           }}
         >
           {t('Enable Testnet private payments')}

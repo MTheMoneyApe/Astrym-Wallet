@@ -16,6 +16,9 @@ import browser from 'webextension-polyfill';
 import { isTrustedWalletPageUrl } from '../trustedWalletOrigin.js';
 import { revokeSppPaymentApprovals } from '@solanym/wallet-core/src/stellar/spp/sppPaymentApproval.js';
 import { revokeSppOperatorApprovals } from '@solanym/wallet-core/src/stellar/spp/sppOperatorApproval.js';
+import { revokeSppAstrymPaymentConfirmations } from '../spp/sppAstrymPaymentConfirmation.js';
+import { setSppAstrymTestnetPaymentsOptIn } from '@solanym/wallet-core/src/stellar/spp/sppBroadcastGate.js';
+import { SPP_TESTNET_PAYMENTS_OPT_IN_KEY } from '../../shared/sppPrepareStatus.js';
 
 type ActiveAccountIndexWriter = Pick<ActiveAccountManager, 'setActiveAccountIndex'>;
 
@@ -176,6 +179,9 @@ export function createResetWalletHandler(vaultService: VaultService) {
       stateCoordinator.beginReset();
       revokeSppPaymentApprovals();
       revokeSppOperatorApprovals();
+      revokeSppAstrymPaymentConfirmations();
+      await browser.storage.local.remove(SPP_TESTNET_PAYMENTS_OPT_IN_KEY);
+      setSppAstrymTestnetPaymentsOptIn(false);
 
       // 4. Write marker (Must happen before ANY destructive operation)
       try {
