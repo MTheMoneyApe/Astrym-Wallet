@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   assertSppTestnetBroadcastAuthorized,
   getLastSppBroadcastApprovalPacket,
@@ -6,6 +6,7 @@ import {
   isSppBroadcastOpenForTarget,
   isSppTestnetBroadcastAuthorized,
   resetSppBroadcastGateForTests,
+  setSppActiveDeploymentPin,
   setSppAstrymTestnetPaymentsOptIn,
   setSppTestnetBroadcastAuthorized,
 } from '../../../src/stellar/spp/sppBroadcastGate.js';
@@ -15,6 +16,10 @@ import {
 } from '../../../src/stellar/spp/nethermind/astrymTestnet.js';
 import { NETHERMIND_PUBLIC_XLM_POOL_CONTRACT } from '../../../src/stellar/spp/nethermind/nethermindPublicTestnet.js';
 import { assertSppTestnetPaymentAmountBound } from '../../../src/stellar/spp/sppFeePolicy.js';
+
+beforeEach(() => {
+  resetSppBroadcastGateForTests();
+});
 
 afterEach(() => {
   resetSppBroadcastGateForTests();
@@ -90,6 +95,17 @@ describe('sppBroadcastGate', () => {
         preparedAt: '2026-12-31T00:00:00.000Z',
       }),
     ).not.toThrow();
+  });
+
+  it('refuses the pinned pool when the deployment config in use has a different ledger', () => {
+    setSppAstrymTestnetPaymentsOptIn(true);
+    setSppActiveDeploymentPin({
+      poolContract: ASTRYM_TESTNET_XLM_POOL_CONTRACT,
+      registryContractId: ASTRYM_TESTNET_PUBLIC_KEY_REGISTRY,
+      deploymentLedger: 1,
+      kdfDomain: 'Astrym',
+    });
+    expect(isSppBroadcastOpenForTarget(astrymTestnetPinInputForPool(ASTRYM_TESTNET_XLM_POOL_CONTRACT))).toBe(false);
   });
 
   it('keeps Nethermind and unknown pools fail-closed while the process-local flag stays off', () => {

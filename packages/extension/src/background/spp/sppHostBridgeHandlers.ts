@@ -1,5 +1,6 @@
 import { registrationFor, recordRegistrationEnvelope, takeRegistrationSubmission } from './sppRegistrationSession.js';
 import { hydrateSppTestnetPaymentsOptIn } from './sppTestnetPaymentsOptIn.js';
+import { hydrateSppActiveDeploymentPin } from './sppActiveDeploymentPin.js';
 /**
  * SW-side handlers for spp-host bridge requests that must touch the vault or Nym.
  * Signatures and HTTP bodies only — never seeds or private keys on the wire.
@@ -59,6 +60,7 @@ import {
 
 async function liveSppBroadcastOpen(): Promise<boolean> {
   if (isSppTestnetBroadcastAuthorized()) return true;
+  await hydrateSppActiveDeploymentPin();
   try {
     const stored = await browser.storage.local.get([SPP_CONTRACT_CONFIG_KEY, SPP_POOL_CONTRACT_KEY]);
     const config = resolveStoredSppContractConfig(stored[SPP_CONTRACT_CONFIG_KEY] ?? null);

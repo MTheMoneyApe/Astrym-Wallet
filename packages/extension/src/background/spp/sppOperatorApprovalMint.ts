@@ -27,6 +27,7 @@ import {
   consumeSppAstrymPaymentConfirmation,
   verifySppAstrymPaymentConfirmation,
 } from './sppAstrymPaymentConfirmation.js';
+import { hydrateSppActiveDeploymentPin } from './sppActiveDeploymentPin.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
@@ -209,6 +210,7 @@ export async function mintTrustedSppOperatorApproval(
     unauthorized('SPP operator approval is Testnet-only; Public network is rejected');
   }
   assertLiveApprovalLease(startedEpoch, session.account);
+  await hydrateSppActiveDeploymentPin();
   if (
     request.paymentIntent
     && !request.paymentIntent.economics
@@ -263,6 +265,7 @@ export async function verifyTrustedSppOperatorApproval(
   const session = await readLiveOperatorSession(keyManager, request.binding.generation);
   assertBindingMatchesLiveSession(request, session.account);
   assertLiveApprovalLease(startedEpoch, session.account);
+  await hydrateSppActiveDeploymentPin();
   if (
     request.paymentIntent
     && !request.paymentIntent.economics

@@ -35,6 +35,7 @@ import {
 import { getSppPrivatePool, getSppHostLifecycle } from '../spp/sppPrivatePoolRegistry.js';
 import { readAllowlistedGetTransactionStatus } from '../spp/sppSubmissionReconcile.js';
 import { hydrateSppTestnetPaymentsOptIn } from '../spp/sppTestnetPaymentsOptIn.js';
+import { hydrateSppActiveDeploymentPin } from '../spp/sppActiveDeploymentPin.js';
 
 export function createSppPrivatePaymentHandler(deps: {
   keyManager: KeyManager;
@@ -97,6 +98,7 @@ export function createSppPrivatePaymentHandler(deps: {
     }
     assertSppOperatorApprovalTestnetOnly(Networks.TESTNET);
     await hydrateSppTestnetPaymentsOptIn();
+    await hydrateSppActiveDeploymentPin();
     const { address } = await resolveActiveStellarAddress(deps.keyManager);
     if (
       !isSppTestnetBroadcastAuthorized()

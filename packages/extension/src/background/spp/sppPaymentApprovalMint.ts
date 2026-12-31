@@ -27,6 +27,7 @@ import {
   mintSppAstrymPaymentConfirmation,
   verifySppAstrymPaymentConfirmation,
 } from './sppAstrymPaymentConfirmation.js';
+import { hydrateSppActiveDeploymentPin } from './sppActiveDeploymentPin.js';
 import type { SppSignIntent } from '@solanym/wallet-core/src/stellar/spp/sppSignGate.js';
 import type { KeyManager } from '@solanym/wallet-core/src/keyManager/KeyManager.js';
 import { getNymRuntimeController } from '../nym/NymRuntimeController.js';
@@ -146,6 +147,7 @@ export async function mintTrustedSppPaymentApproval(
     unauthorized('SPP payment approval account does not match the live session');
   }
   assertLiveApprovalLease();
+  await hydrateSppActiveDeploymentPin();
   if (
     !request.intent.economics
     && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))
@@ -187,6 +189,7 @@ export async function verifyTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
+  await hydrateSppActiveDeploymentPin();
   if (!request.intent.economics && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))) {
     verifySppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
     return {
@@ -212,6 +215,7 @@ export async function consumeTrustedSppPaymentApproval(
   assertExecutionGatesRemainOff();
   const session = await readLivePaymentSession(keyManager, request.prepareGeneration);
   assertLiveApprovalLease();
+  await hydrateSppActiveDeploymentPin();
   if (!request.intent.economics && isSppAstrymTestnetPinnedTarget(astrymTestnetPinInputForPool(request.intent.poolContractId))) {
     consumeSppAstrymPaymentConfirmation(approvalId, request.intent, session, nowMs);
     return {

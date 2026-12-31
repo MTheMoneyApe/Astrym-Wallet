@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   Account,
   Address,
@@ -37,6 +37,10 @@ const POOL = ASTRYM_TESTNET_XLM_POOL_CONTRACT;
 const TOKEN = ASTRYM_TESTNET_TOKEN_CONTRACT;
 const FEE = BigInt(SPP_POOL_APPLICATION_FEE_STROOPS);
 const LOGICAL = 25n;
+
+beforeEach(() => {
+  resetSppBroadcastGateForTests();
+});
 
 afterEach(() => {
   resetSppSignApprovalsForTests();
